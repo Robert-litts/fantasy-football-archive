@@ -81,6 +81,7 @@ type application struct {
 	config         config
 	logger         *slog.Logger
 	queries        *db.Queries
+	teamByID       teamByIDGetter
 	sleeperQueries sleeperQueryStore
 	archive        *archive.Service
 	sessionStore   sessions.Store

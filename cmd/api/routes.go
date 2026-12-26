@@ -27,7 +27,7 @@ func (app *application) routes() http.Handler {
 	router.HandlerFunc(http.MethodGet, "/api/v1/leagues", app.listLeaguesHandler)
 	router.HandlerFunc(http.MethodGet, "/api/v1/leagues/:id", app.showLeagueHandler)
 	router.HandlerFunc(http.MethodGet, "/api/v1/leagues/:id/teams", app.apiListLeagueTeamsHandler)
-	router.HandlerFunc(http.MethodGet, "/api/v1/leagues/:id/teams/:id", app.showTeamHandler)
+	router.HandlerFunc(http.MethodGet, "/api/v1/leagues/:id/teams/:teamId", app.showTeamHandler)
 	router.HandlerFunc(http.MethodGet, "/api/v1/leagues/:id/drafts", app.apiListLeagueDraftsHandler)
 	router.HandlerFunc(http.MethodGet, "/api/v1/leagues/:id/matchups", app.apiListLeagueMatchupsHandler)
 
@@ -36,11 +36,11 @@ func (app *application) routes() http.Handler {
 	router.HandlerFunc(http.MethodGet, "/v1/leagues", app.listLeaguesHandler)
 	router.HandlerFunc(http.MethodGet, "/v1/leagues/:id", app.showLeagueHandler)
 	router.HandlerFunc(http.MethodGet, "/v1/leagues/:id/teams", app.apiListLeagueTeamsHandler)
-	router.HandlerFunc(http.MethodGet, "/v1/leagues/:id/teams/:id", app.showTeamHandler)
+	router.HandlerFunc(http.MethodGet, "/v1/leagues/:id/teams/:teamId", app.showTeamHandler)
 	router.HandlerFunc(http.MethodGet, "/v1/leagues/:id/drafts", app.listDraftHandler)
 	router.HandlerFunc(http.MethodGet, "/v1/leagues/:id/matchups", app.apiListLeagueMatchupsHandler)
 	//router.HandlerFunc(http.MethodPost, "/v1/users", app.registerUserHandler)
-	router.HandlerFunc(http.MethodGet, "/login", app.loginTemplHandler)
+	router.HandlerFunc(http.MethodGet, "/login", app.requireAuthenticated(app.loginTemplHandler))
 
 	// Auth routes own browser login, callback, and logout redirects.
 	router.HandlerFunc(http.MethodGet, "/auth/:provider/callback", app.HandleCallback)
@@ -105,7 +105,7 @@ func (app *application) routes() http.Handler {
 	router.HandlerFunc(http.MethodGet, "/stats", app.requireAuthenticated(app.statsHandler))
 	router.HandlerFunc(http.MethodGet, "/rules", app.requireAuthenticated(app.rulesHandler))
 
-	router.HandlerFunc(http.MethodGet, "/matchups/week/:week", app.matchupWeekHandler)
+	router.HandlerFunc(http.MethodGet, "/matchups/week/:week", app.requireAuthenticated(app.matchupWeekHandler))
 
 	return app.recoverPanic(router)
 }

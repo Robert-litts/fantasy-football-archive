@@ -21,13 +21,21 @@ import (
 
 type envelope map[string]any
 
-func (app *application) readIDParam(r *http.Request) (int64, error) {
+func (app *application) readNamedIDParam(r *http.Request, name string) (int64, error) {
 	params := httprouter.ParamsFromContext(r.Context())
-	id, err := strconv.ParseInt(params.ByName("id"), 10, 64)
+	id, err := strconv.ParseInt(params.ByName(name), 10, 64)
 	if err != nil || id < 1 {
-		return 0, errors.New("invalid ID parameter")
+		return 0, fmt.Errorf("invalid %s parameter", name)
 	}
 	return id, nil
+}
+
+func (app *application) readIDParam(r *http.Request) (int64, error) {
+	return app.readNamedIDParam(r, "id")
+}
+
+func (app *application) readTeamIDParam(r *http.Request) (int64, error) {
+	return app.readNamedIDParam(r, "teamId")
 }
 
 func (app *application) readWeekParam(r *http.Request) (int64, error) {
