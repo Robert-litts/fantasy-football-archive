@@ -137,25 +137,6 @@ func (app *application) appTeamsTableFragmentHandler(w http.ResponseWriter, r *h
 	}
 }
 
-func (app *application) teamBoardDisplayHandler(w http.ResponseWriter, r *http.Request) {
-	page, err := app.teamsPageData(r)
-	if err != nil {
-		app.handleTeamsPageError(w, r, err)
-		return
-	}
-
-	if r.Header.Get("HX-Request") == "true" {
-		if err := templates.TeamsTable(page).Render(r.Context(), w); err != nil {
-			app.serverErrorResponse(w, r, err)
-		}
-		return
-	}
-
-	if err := templates.Base(templates.Teams(page)).Render(r.Context(), w); err != nil {
-		app.serverErrorResponse(w, r, err)
-	}
-}
-
 func (app *application) teamsPageData(r *http.Request) (teamsview.PageData, error) {
 	qs := r.URL.Query()
 	selectedLeagueKey := strings.TrimSpace(qs.Get("id"))

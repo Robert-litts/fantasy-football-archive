@@ -87,41 +87,6 @@ func (app *application) apiListLeagueDraftsHandler(w http.ResponseWriter, r *htt
 	}
 }
 
-func (app *application) listDraftHandler(w http.ResponseWriter, r *http.Request) {
-	id, err := app.readIDParam(r)
-	if err != nil {
-		app.notFoundResponse(w, r)
-		return
-	}
-
-	if r.Header.Get("HX-Request") == "true" {
-		page, err := buildDraftsPageData(r.Context(), app.archive, app.queries, app.sleeperQueries, espnDraftSelectionKey(id))
-		if err != nil {
-			app.handleDraftsPageError(w, r, err)
-			return
-		}
-		if err := templates.DraftContent(page).Render(r.Context(), w); err != nil {
-			app.serverErrorResponse(w, r, err)
-		}
-		return
-	}
-
-	draftBoard, err := app.queries.GetDraftBoardWithSummary(r.Context(), int32(id))
-	if err != nil {
-		app.logger.Error("database error", "error", err)
-		if err == sql.ErrNoRows {
-			app.notFoundResponse(w, r)
-			return
-		}
-		app.serverErrorResponse(w, r, err)
-		return
-	}
-
-	if err := app.writeJSON(w, http.StatusOK, envelope{"drafts": draftBoard}, nil); err != nil {
-		app.serverErrorResponse(w, r, err)
-	}
-}
-
 func (app *application) draftBoardHandler(w http.ResponseWriter, r *http.Request) {
 	id, err := app.readIDParam(r)
 	if err != nil {
@@ -160,44 +125,6 @@ func (app *application) appDraftsPageHandler(w http.ResponseWriter, r *http.Requ
 	}
 
 	if err := templates.Drafts(page).Render(r.Context(), w); err != nil {
-		app.serverErrorResponse(w, r, err)
-	}
-}
-
-func (app *application) draftsListHandler(w http.ResponseWriter, r *http.Request) {
-	page, err := app.draftsPageData(r)
-	if err != nil {
-		app.handleDraftsPageError(w, r, err)
-		return
-	}
-
-	if r.Header.Get("HX-Request") == "true" {
-		if err := templates.Drafts(page).Render(r.Context(), w); err != nil {
-			app.serverErrorResponse(w, r, err)
-		}
-		return
-	}
-
-	if err := templates.Base(templates.Drafts(page)).Render(r.Context(), w); err != nil {
-		app.serverErrorResponse(w, r, err)
-	}
-}
-
-func (app *application) draftDisplayHandler(w http.ResponseWriter, r *http.Request) {
-	page, err := app.draftsPageData(r)
-	if err != nil {
-		app.handleDraftsPageError(w, r, err)
-		return
-	}
-
-	if r.Header.Get("HX-Request") == "true" {
-		if err := templates.DraftContent(page).Render(r.Context(), w); err != nil {
-			app.serverErrorResponse(w, r, err)
-		}
-		return
-	}
-
-	if err := templates.Base(templates.Drafts(page)).Render(r.Context(), w); err != nil {
 		app.serverErrorResponse(w, r, err)
 	}
 }

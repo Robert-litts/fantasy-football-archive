@@ -69,25 +69,6 @@ func (app *application) apiListLeagueMatchupsHandler(w http.ResponseWriter, r *h
 	}
 }
 
-func (app *application) matchupTableHandler(w http.ResponseWriter, r *http.Request) {
-	page, err := app.matchupsPageData(r, 0)
-	if err != nil {
-		app.handleMatchupsPageError(w, r, err)
-		return
-	}
-
-	if r.Header.Get("HX-Request") == "true" {
-		if err := templates.MatchupsContent(page).Render(r.Context(), w); err != nil {
-			app.serverErrorResponse(w, r, err)
-		}
-		return
-	}
-
-	if err := templates.Base(templates.Matchups(page)).Render(r.Context(), w); err != nil {
-		app.serverErrorResponse(w, r, err)
-	}
-}
-
 func (app *application) appMatchupsPageHandler(w http.ResponseWriter, r *http.Request) {
 	page, err := app.matchupsPageData(r, 0)
 	if err != nil {
@@ -108,31 +89,6 @@ func (app *application) appMatchupsTableFragmentHandler(w http.ResponseWriter, r
 	}
 
 	if err := templates.MatchupsContent(page).Render(r.Context(), w); err != nil {
-		app.serverErrorResponse(w, r, err)
-	}
-}
-
-func (app *application) matchupWeekHandler(w http.ResponseWriter, r *http.Request) {
-	week, err := app.readWeekParam(r)
-	if err != nil {
-		app.notFoundResponse(w, r)
-		return
-	}
-
-	page, err := app.matchupsPageData(r, int32(week))
-	if err != nil {
-		app.handleMatchupsPageError(w, r, err)
-		return
-	}
-
-	if r.Header.Get("HX-Request") == "true" {
-		if err := templates.WeekTable(page.SelectedWeekRows).Render(r.Context(), w); err != nil {
-			app.serverErrorResponse(w, r, err)
-		}
-		return
-	}
-
-	if err := templates.Base(templates.Matchups(page)).Render(r.Context(), w); err != nil {
 		app.serverErrorResponse(w, r, err)
 	}
 }

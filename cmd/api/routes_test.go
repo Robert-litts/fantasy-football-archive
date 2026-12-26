@@ -64,10 +64,26 @@ func TestUnauthenticatedAppRoutesRedirectToLogin(t *testing.T) {
 
 	tests := []string{
 		"/app",
+		"/app/index",
+		"/app/dashboard",
+		"/app/home",
 		"/app/leagues",
+		"/app/teams",
+		"/app/matchups",
+		"/app/drafts",
+		"/app/drafts/1",
+		"/app/draftboard",
+		"/app/stats",
+		"/app/rules",
+		"/app/diagnostics/sleeper",
+		"/app/fragments/user-info",
 		"/app/fragments/leagues-table",
-		"/matchups/week/1",
-		"/login",
+		"/app/fragments/teams-table",
+		"/app/fragments/matchups-table",
+		"/app/fragments/matchups-week/1",
+		"/app/fragments/draft-page",
+		"/app/fragments/draft-board",
+		"/app/fragments/draft-board/1",
 	}
 
 	for _, path := range tests {
@@ -186,21 +202,110 @@ func TestShowTeamRouteUsesTeamIDParamAndChecksLeague(t *testing.T) {
 	}
 }
 
-func TestLoginTemplHandlerDefaultsToGuestWhenSessionNameMissing(t *testing.T) {
+func TestRetiredCompatibilityRoutesReturnNotFound(t *testing.T) {
 	app := newTestApplication()
 	app.sessionStore = authenticatedTestStore{}
 
-	req := httptest.NewRequest(http.MethodGet, "/login", nil)
-	rr := httptest.NewRecorder()
-
-	app.routes().ServeHTTP(rr, req)
-
-	if rr.Code != http.StatusOK {
-		t.Fatalf("got status %d; want %d", rr.Code, http.StatusOK)
+	retiredPaths := []string{
+		"/login",
+		"/v1/auth/auth0",
+		"/v1/auth/auth0/callback",
+		"/v1/auth/auth0/logout",
+		"/v1/dashboard",
+		"/v1/dashboard/refresh",
+		"/v1/dashboard/leagues",
+		"/v1/dashboard/leagues/refresh",
+		"/v1/dashboard/index",
+		"/home",
+		"/leagues",
+		"/teams",
+		"/teamboard",
+		"/matchups",
+		"/matchups/week/1",
+		"/drafts",
+		"/drafts/1",
+		"/draftboard",
+		"/stats",
+		"/rules",
 	}
-	if !strings.Contains(rr.Body.String(), "Hello, Guest") {
-		t.Fatalf("got body %q; want Hello, Guest", rr.Body.String())
+
+	for _, path := range retiredPaths {
+		t.Run(path, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, path, nil)
+			rr := httptest.NewRecorder()
+
+			app.routes().ServeHTTP(rr, req)
+
+			if rr.Code != http.StatusNotFound {
+				t.Fatalf("got status %d; want %d", rr.Code, http.StatusNotFound)
+			}
+			if got := rr.Header().Get("Content-Type"); got != "application/json" {
+				t.Fatalf("got Content-Type %q; want application/json", got)
+			}
+		})
 	}
+}
+
+func TestV1JSONAPIAliasesRemainAvailable(t *testing.T) {
+	t.Run("/v1/healthcheck", func(t *testing.T) {
+		app := newTestApplication()
+		req := httptest.NewRequest(http.MethodGet, "/v1/healthcheck", nil)
+		rr := httptest.NewRecorder()
+
+		app.routes().ServeHTTP(rr, req)
+
+		if rr.Code != http.StatusOK {
+			t.Fatalf("got status %d; want %d", rr.Code, http.StatusOK)
+		}
+		if got := rr.Header().Get("Content-Type"); got != "application/json" {
+			t.Fatalf("got Content-Type %q; want application/json", got)
+		}
+		if !strings.Contains(rr.Body.String(), `"status": "available"`) {
+			t.Fatalf("response body does not contain health status: %s", rr.Body.String())
+		}
+	})
+
+	t.Run("/v1/leagues/7/teams/42", func(t *testing.T) {
+		stub := &teamByIDStub{
+			team: db.GetTeamByIdRow{
+				ID:       42,
+				LeagueID: 7,
+			},
+		}
+		app := newTestApplication()
+		app.teamByID = stub
+
+		req := httptest.NewRequest(http.MethodGet, "/v1/leagues/7/teams/42", nil)
+		rr := httptest.NewRecorder()
+
+		app.routes().ServeHTTP(rr, req)
+
+		if rr.Code != http.StatusOK {
+			t.Fatalf("got status %d; want %d", rr.Code, http.StatusOK)
+		}
+		if got := rr.Header().Get("Content-Type"); got != "application/json" {
+			t.Fatalf("got Content-Type %q; want application/json", got)
+		}
+		if stub.calledID != 42 {
+			t.Fatalf("GetTeamById called with %d; want 42", stub.calledID)
+		}
+	})
+
+	t.Run("/v1/leagues/invalid/drafts ignores HX-Request and returns JSON 404", func(t *testing.T) {
+		app := newTestApplication()
+		req := httptest.NewRequest(http.MethodGet, "/v1/leagues/invalid/drafts", nil)
+		req.Header.Set("HX-Request", "true")
+		rr := httptest.NewRecorder()
+
+		app.routes().ServeHTTP(rr, req)
+
+		if rr.Code != http.StatusNotFound {
+			t.Fatalf("got status %d; want %d", rr.Code, http.StatusNotFound)
+		}
+		if got := rr.Header().Get("Content-Type"); got != "application/json" {
+			t.Fatalf("got Content-Type %q; want application/json", got)
+		}
+	})
 }
 
 func TestDashboardAndUserInfoHandleMissingSessionClaims(t *testing.T) {
