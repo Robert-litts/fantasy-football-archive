@@ -44,11 +44,7 @@ templ Leagues(page archive.LeagueList) {
 					</div>
 				}
 				<div class="overflow-x-auto rounded-xl border border-slate-800">
-					<div
-						id="leagues-list"
-						hx-get="/app/fragments/leagues-table"
-						hx-trigger="load, every 30s"
-					>
+					<div id="leagues-list">
 						@LeaguesTable(page.Leagues)
 					</div>
 				</div>
@@ -100,7 +96,7 @@ templ LeaguesTable(leagues []archive.LeagueSummary) {
 			}
 			if len(leagues) == 0 {
 				<tr>
-					<td colspan="7" class="px-5 py-8 text-center text-sm text-slate-500">No leagues found.</td>
+					<td colspan="6" class="px-5 py-8 text-center text-sm text-slate-500">No leagues found.</td>
 				</tr>
 			}
 		</tbody>

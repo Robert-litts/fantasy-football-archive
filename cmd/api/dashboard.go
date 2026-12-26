@@ -14,12 +14,7 @@ func (app *application) appDashboardPageHandler(w http.ResponseWriter, r *http.R
 	}
 
 	namePtr, emailPtr, providerPtr := dashboardSessionValues(session.Values)
-	err = templates.Base(
-		templates.Dashboard(namePtr, emailPtr, providerPtr),
-	).Render(r.Context(), w)
-	if err != nil {
-		app.serverErrorResponse(w, r, err)
-	}
+	app.renderAppPage(w, r, "/app/dashboard", templates.Dashboard(namePtr, emailPtr, providerPtr))
 }
 
 func (app *application) appUserInfoFragmentHandler(w http.ResponseWriter, r *http.Request) {

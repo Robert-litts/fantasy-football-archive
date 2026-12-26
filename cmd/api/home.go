@@ -37,11 +37,7 @@ func (app *application) homeHandler(w http.ResponseWriter, r *http.Request) {
 		seasonResults.SleeperMessage = "Season results are temporarily unavailable"
 	}
 
-	err = templates.Home(yearsRunning, startTime, seasonResults).Render(r.Context(), w)
-
-	if err != nil {
-		app.serverErrorResponse(w, r, err)
-	}
+	app.renderAppPage(w, r, "/app/home", templates.Home(yearsRunning, startTime, seasonResults))
 }
 
 func resolveStartTime(ctx context.Context, app *application) time.Time {

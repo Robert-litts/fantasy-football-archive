@@ -100,21 +100,15 @@ func (app *application) draftBoardHandler(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	if r.Header.Get("HX-Request") == "true" {
-		if r.Header.Get("HX-Target") == "draftboard-container" {
-			err = templates.DraftBoard(page).Render(r.Context(), w)
-		} else {
-			err = templates.Drafts(page).Render(r.Context(), w)
-		}
-		if err != nil {
+	if isHTMXPartialRequest(r) && r.Header.Get("HX-Target") == "draftboard-container" {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		if err := templates.DraftBoard(page).Render(r.Context(), w); err != nil {
 			app.serverErrorResponse(w, r, err)
 		}
 		return
 	}
 
-	if err := templates.Base(templates.Drafts(page)).Render(r.Context(), w); err != nil {
-		app.serverErrorResponse(w, r, err)
-	}
+	app.renderAppPage(w, r, "/app/drafts", templates.Drafts(page))
 }
 
 func (app *application) appDraftsPageHandler(w http.ResponseWriter, r *http.Request) {
@@ -124,6 +118,17 @@ func (app *application) appDraftsPageHandler(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	app.renderAppPage(w, r, "/app/drafts", templates.Drafts(page))
+}
+
+func (app *application) appDraftsPageFragmentHandler(w http.ResponseWriter, r *http.Request) {
+	page, err := app.draftsPageData(r)
+	if err != nil {
+		app.handleDraftsPageError(w, r, err)
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := templates.Drafts(page).Render(r.Context(), w); err != nil {
 		app.serverErrorResponse(w, r, err)
 	}

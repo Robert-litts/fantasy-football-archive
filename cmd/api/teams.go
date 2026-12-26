@@ -120,9 +120,7 @@ func (app *application) teamDisplayHandler(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	if err := templates.Teams(page).Render(r.Context(), w); err != nil {
-		app.serverErrorResponse(w, r, err)
-	}
+	app.renderAppPage(w, r, "/app/teams", templates.Teams(page))
 }
 
 func (app *application) appTeamsTableFragmentHandler(w http.ResponseWriter, r *http.Request) {

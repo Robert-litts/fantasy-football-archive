@@ -54,16 +54,7 @@ func (app *application) statsHandler(w http.ResponseWriter, r *http.Request) {
 		app.logger.Warn("stats aggregation warning", "warning", warning)
 	}
 
-	if r.Header.Get("HX-Request") == "true" {
-		if err := templates.Stats(pageData).Render(r.Context(), w); err != nil {
-			app.serverErrorResponse(w, r, err)
-		}
-		return
-	}
-
-	if err := templates.Base(templates.Stats(pageData)).Render(r.Context(), w); err != nil {
-		app.serverErrorResponse(w, r, err)
-	}
+	app.renderAppPage(w, r, "/app/stats", templates.Stats(pageData))
 }
 
 type statsPageBuild struct {

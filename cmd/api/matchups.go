@@ -76,9 +76,7 @@ func (app *application) appMatchupsPageHandler(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	if err := templates.Matchups(page).Render(r.Context(), w); err != nil {
-		app.serverErrorResponse(w, r, err)
-	}
+	app.renderAppPage(w, r, "/app/matchups", templates.Matchups(page))
 }
 
 func (app *application) appMatchupsTableFragmentHandler(w http.ResponseWriter, r *http.Request) {

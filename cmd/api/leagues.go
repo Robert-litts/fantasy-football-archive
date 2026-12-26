@@ -130,12 +130,7 @@ func (app *application) appLeaguesPageHandler(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	err = templates.Base(
-		templates.Leagues(page),
-	).Render(r.Context(), w)
-	if err != nil {
-		app.serverErrorResponse(w, r, err)
-	}
+	app.renderAppPage(w, r, "/app/leagues", templates.Leagues(page))
 }
 
 func (app *application) appLeaguesTableFragmentHandler(w http.ResponseWriter, r *http.Request) {
@@ -153,7 +148,5 @@ func (app *application) appLeaguesTableFragmentHandler(w http.ResponseWriter, r 
 }
 
 func (app *application) leaguesIndexHandler(w http.ResponseWriter, r *http.Request) {
-	component := templates.Index()
-	//component := templates.LeaguesPage()
-	component.Render(r.Context(), w)
+	http.Redirect(w, r, "/app/home", http.StatusSeeOther)
 }
