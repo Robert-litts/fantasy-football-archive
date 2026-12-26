@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"flag"
 	"fmt"
+	"log"
 	"log/slog"
 	"net/http"
 	"os"
@@ -13,7 +14,6 @@ import (
 
 	"github.com/Robert-litts/fantasy-football-archive/internal/archive"
 	"github.com/Robert-litts/fantasy-football-archive/internal/db"
-	"github.com/Robert-litts/fantasy-football-archive/internal/mailer"
 	"github.com/Robert-litts/fantasy-football-archive/internal/sleeperdb"
 	"github.com/go-redis/redis/v8"
 	"github.com/gorilla/sessions"
@@ -72,7 +72,6 @@ type config struct {
 		baseCallbackURL string
 		providers       map[string]ProviderConfig
 	}
-	sessionKey          string
 	sleeperLeagueID     string
 	sleeperMainLeagueID string
 }
@@ -85,7 +84,6 @@ type application struct {
 	sleeperQueries sleeperQueryStore
 	archive        *archive.Service
 	sessionStore   sessions.Store
-	mailer         *mailer.Mailer
 	wg             sync.WaitGroup
 	authManager    *AuthManager
 	redisClient    *redis.Client
@@ -95,32 +93,35 @@ type application struct {
 
 func main() {
 	// Load environment variables
-	sleeperLeagueID, sleeperMainLeagueID, baseCallbackURL, port, env, ownerAliases, ownerIdentitiesFile, dsn, sleeperDSN, dbMaxOpenConns, dbMaxIdleConns, dbMaxIdleTime, sessionKey, sendGridKey, redisAddr, redisPassword, redisDB := loadEnvironment()
+	envCfg, err := loadEnvironment()
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	var cfg config
 
 	//Command line flags, default values set via .env variables
-	flag.IntVar(&cfg.port, "port", port, "API Server Port")
-	flag.StringVar(&cfg.env, "env", env, "Environment (development|staging|production)")
-	flag.StringVar(&cfg.db.dsn, "db-dsn", dsn, "PostgreSQL DSN")
-	flag.StringVar(&cfg.sleeperDB.dsn, "sleeper-db-dsn", sleeperDSN, "Sleeper archive PostgreSQL DSN")
-	flag.IntVar(&cfg.db.maxOpenConns, "db-max-open-conns", dbMaxOpenConns, "PostgreSQL max open connections")
-	flag.IntVar(&cfg.db.maxIdleConns, "db-max-idle-conns", dbMaxIdleConns, "PostgreSQL max idle connections")
-	flag.DurationVar(&cfg.db.maxIdleTime, "db-max-idle-time", dbMaxIdleTime, "PostgreSQL max connection idle time")
+	flag.IntVar(&cfg.port, "port", envCfg.port, "API Server Port")
+	flag.StringVar(&cfg.env, "env", envCfg.env, "Environment (development|staging|production)")
+	flag.StringVar(&cfg.db.dsn, "db-dsn", envCfg.dsn, "PostgreSQL DSN")
+	flag.StringVar(&cfg.sleeperDB.dsn, "sleeper-db-dsn", envCfg.sleeperDSN, "Sleeper archive PostgreSQL DSN")
+	flag.IntVar(&cfg.db.maxOpenConns, "db-max-open-conns", envCfg.dbMaxOpenConns, "PostgreSQL max open connections")
+	flag.IntVar(&cfg.db.maxIdleConns, "db-max-idle-conns", envCfg.dbMaxIdleConns, "PostgreSQL max idle connections")
+	flag.DurationVar(&cfg.db.maxIdleTime, "db-max-idle-time", envCfg.dbMaxIdleTime, "PostgreSQL max connection idle time")
 	flag.Parse()
 
 	cfg.sleeperDB.maxOpenConns = cfg.db.maxOpenConns
 	cfg.sleeperDB.maxIdleConns = cfg.db.maxIdleConns
 	cfg.sleeperDB.maxIdleTime = cfg.db.maxIdleTime
 
-	cfg.sleeperLeagueID = sleeperLeagueID
-	cfg.sleeperMainLeagueID = sleeperMainLeagueID
-	cfg.ownerAliases = ownerAliases
-	cfg.ownerIdentitiesFile = ownerIdentitiesFile
-	cfg.redis.addr = redisAddr
-	cfg.redis.password = redisPassword
-	cfg.redis.db = redisDB
-	cfg.auth.baseCallbackURL = baseCallbackURL
+	cfg.sleeperLeagueID = envCfg.sleeperLeagueID
+	cfg.sleeperMainLeagueID = envCfg.sleeperMainLeagueID
+	cfg.ownerAliases = envCfg.ownerAliases
+	cfg.ownerIdentitiesFile = envCfg.ownerIdentitiesFile
+	cfg.redis.addr = envCfg.redisAddr
+	cfg.redis.password = envCfg.redisPassword
+	cfg.redis.db = envCfg.redisDB
+	cfg.auth.baseCallbackURL = envCfg.baseCallbackURL
 	cfg.auth.providers = map[string]ProviderConfig{
 		"auth0": {
 			Name:            "auth0",
@@ -157,7 +158,7 @@ func main() {
 		Path:     "/",
 		MaxAge:   3600 * 24, // 24 hours
 		HttpOnly: true,
-		Secure:   env == "production", // Only secure in production
+		Secure:   envCfg.env == "production", // Only secure in production
 	})
 
 	dbConn, err := openDB(cfg.db)
@@ -201,8 +202,6 @@ func main() {
 		os.Exit(1)
 	}
 
-	cfg.sessionKey = sessionKey
-
 	app := &application{
 		config:         cfg,
 		logger:         logger,
@@ -210,7 +209,6 @@ func main() {
 		sleeperQueries: sleeperQueries,
 		archive:        archive.New(queries, queries, sleeperQueries, sleeperQueries, cfg.ownerAliases, cfg.sleeperMainLeagueID),
 		sessionStore:   store,
-		mailer:         mailer.New(sendGridKey, "FFArchive <robert@litts.org>", logger),
 		authManager:    NewAuthManager(),
 		redisClient:    redisClient,
 		draftTime:      NewDraftTimeLookup(logger),

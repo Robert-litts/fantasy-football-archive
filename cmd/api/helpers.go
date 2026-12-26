@@ -120,77 +120,99 @@ func parseOwnerAliasesJSON(raw string) (map[string]string, error) {
 	return normalizeOwnerAliasMap(aliases, "OWNER_ALIASES_JSON")
 }
 
-func loadEnvironment() (string, string, string, int, string, map[string]string, string, string, string, int, int, time.Duration, string, string, string, string, int) {
+type envConfig struct {
+	sleeperLeagueID     string
+	sleeperMainLeagueID string
+	baseCallbackURL     string
+	port                int
+	env                 string
+	ownerAliases        map[string]string
+	ownerIdentitiesFile string
+	dsn                 string
+	sleeperDSN          string
+	dbMaxOpenConns      int
+	dbMaxIdleConns      int
+	dbMaxIdleTime       time.Duration
+	redisAddr           string
+	redisPassword       string
+	redisDB             int
+}
+
+func loadEnvironment() (envConfig, error) {
 	if err := godotenv.Load(); err != nil {
 		log.Println("No .env found, using system .env variables")
 	}
-	leagueID := os.Getenv("SLEEPER_LEAGUE_ID")
-	if leagueID == "" {
+	return loadEnvironmentFrom(os.Getenv)
+}
+
+func loadEnvironmentFrom(getenv func(string) string) (envConfig, error) {
+	var cfg envConfig
+
+	cfg.sleeperLeagueID = getenv("SLEEPER_LEAGUE_ID")
+	if cfg.sleeperLeagueID == "" {
 		log.Println("WARNING: SLEEPER_LEAGUE_ID environment variable not set; live draft time lookup will be skipped")
 	}
-	sleeperMainLeagueID := strings.TrimSpace(os.Getenv("SLEEPER_MAIN_LEAGUE_ID"))
-	baseCallbackURL := os.Getenv("BASE_CALLBACK_URL")
-	if baseCallbackURL == "" {
-		log.Fatal("Base Callback URL environment variable not set")
+	cfg.sleeperMainLeagueID = strings.TrimSpace(getenv("SLEEPER_MAIN_LEAGUE_ID"))
+	cfg.baseCallbackURL = getenv("BASE_CALLBACK_URL")
+	if cfg.baseCallbackURL == "" {
+		return envConfig{}, errors.New("BASE_CALLBACK_URL environment variable not set")
 	}
 
-	port, err := strconv.Atoi(os.Getenv("PORT"))
+	port, err := strconv.Atoi(getenv("PORT"))
 	if err != nil {
-		log.Fatal("PORT environment variable not set")
+		return envConfig{}, errors.New("PORT environment variable not set")
 	}
-	env := os.Getenv("ENV")
-	if env == "" {
-		log.Fatal("ENV environment variable not set")
+	cfg.port = port
+
+	cfg.env = getenv("ENV")
+	if cfg.env == "" {
+		return envConfig{}, errors.New("ENV environment variable not set")
 	}
 
-	ownerAliases, err := parseOwnerAliasesJSON(os.Getenv("OWNER_ALIASES_JSON"))
+	ownerAliases, err := parseOwnerAliasesJSON(getenv("OWNER_ALIASES_JSON"))
 	if err != nil {
-		log.Fatal(err)
+		return envConfig{}, err
 	}
-	ownerIdentitiesFile := ownerIdentitiesPathFromEnv()
+	cfg.ownerAliases = ownerAliases
+	cfg.ownerIdentitiesFile = ownerIdentitiesPathFromEnv(getenv)
 
-	dsn := os.Getenv("ESPN_DATABASE_URL")
-	if dsn == "" {
-		dsn = os.Getenv("DB_URL")
+	cfg.dsn = getenv("ESPN_DATABASE_URL")
+	if cfg.dsn == "" {
+		cfg.dsn = getenv("DB_URL")
 	}
-	if dsn == "" {
-		log.Fatal("ESPN_DATABASE_URL or DB_URL environment variable not set")
+	if cfg.dsn == "" {
+		return envConfig{}, errors.New("ESPN_DATABASE_URL or DB_URL environment variable not set")
 	}
 
-	sleeperDSN := os.Getenv("SLEEPER_DATABASE_URL")
+	cfg.sleeperDSN = getenv("SLEEPER_DATABASE_URL")
 
-	dbMaxOpenConns, err := strconv.Atoi(os.Getenv("DB_MAX_OPEN_CONNS"))
+	dbMaxOpenConns, err := strconv.Atoi(getenv("DB_MAX_OPEN_CONNS"))
 	if err != nil {
-		log.Fatal("DB_MAX_OPEN_CONNS environment variable not set")
+		return envConfig{}, errors.New("DB_MAX_OPEN_CONNS environment variable not set")
 	}
-	dbMaxIdleConns, err := strconv.Atoi(os.Getenv("DB_MAX_IDLE_CONNS"))
+	cfg.dbMaxOpenConns = dbMaxOpenConns
+
+	dbMaxIdleConns, err := strconv.Atoi(getenv("DB_MAX_IDLE_CONNS"))
 	if err != nil {
-		log.Fatal("DB_MAX_IDLE_CONNS environment variable not set")
+		return envConfig{}, errors.New("DB_MAX_IDLE_CONNS environment variable not set")
 	}
-	dbMaxIdleTime, err := time.ParseDuration(os.Getenv("DB_MAX_IDLE_TIME"))
+	cfg.dbMaxIdleConns = dbMaxIdleConns
+
+	dbMaxIdleTime, err := time.ParseDuration(getenv("DB_MAX_IDLE_TIME"))
 	if err != nil {
-		log.Fatal("DB_MAX_IDLE_TIME environment variable not set")
+		return envConfig{}, errors.New("DB_MAX_IDLE_TIME environment variable not set")
 	}
+	cfg.dbMaxIdleTime = dbMaxIdleTime
 
-	sessionKey := os.Getenv("SESSION_KEY")
-	if sessionKey == "" {
-		log.Fatal("SESSION_KEY must be set")
-	}
-
-	sendGridKey := os.Getenv("SENDGRID_API_KEY")
-	if sendGridKey == "" {
-		log.Fatal("SENDGRID_API_KEY environment variable is required")
-	}
-
-	redisAddr := os.Getenv("REDIS_ADDR")
-	redisPassword := os.Getenv("REDIS_PASSWORD")
-	redisDB, err := strconv.Atoi(os.Getenv("REDIS_DB"))
+	cfg.redisAddr = getenv("REDIS_ADDR")
+	cfg.redisPassword = getenv("REDIS_PASSWORD")
+	redisDB, err := strconv.Atoi(getenv("REDIS_DB"))
 	if err != nil {
-		log.Fatal("Failed to convert redisDB to int")
+		return envConfig{}, errors.New("failed to convert REDIS_DB to int")
 	}
+	cfg.redisDB = redisDB
 
-	//return the env variables
-	return leagueID, sleeperMainLeagueID, baseCallbackURL, port, env, ownerAliases, ownerIdentitiesFile, dsn, sleeperDSN, dbMaxOpenConns, dbMaxIdleConns, dbMaxIdleTime, sessionKey, sendGridKey, redisAddr, redisPassword, redisDB
+	return cfg, nil
 }
 
 func (app *application) invalidAuthenticationTokenResponse(w http.ResponseWriter, r *http.Request) {

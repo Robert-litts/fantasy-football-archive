@@ -153,7 +153,7 @@ docker compose build --no-cache api
 ```
 
 Release tags follow `vX.Y.Z`. The CI workflow runs on every push to `main` and
-`sleeper-integration` and on every pull request. Tagged releases additionally
+on every pull request. Tagged releases additionally
 rerun CI, publish an immutable Docker image, and wait for approval through the
 GitHub `production` environment before deploying. Production Compose must use
 the API image variable so the workflow can select the release tag exactly:

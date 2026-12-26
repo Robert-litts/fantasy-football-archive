@@ -32,7 +32,6 @@ COPY --from=builder /app/bin/api /api
 
 # Copy required template files (if not embedded)
 COPY --from=builder /app/templates /templates
-COPY --from=builder /app/internal/mailer/templates /internal/mailer/templates
 
 # Command to run
 ENTRYPOINT ["/api"]
