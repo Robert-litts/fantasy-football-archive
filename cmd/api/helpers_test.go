@@ -60,6 +60,9 @@ func TestLoadEnvironmentFromSucceedsWithoutMailerOrSessionKey(t *testing.T) {
 	if len(cfg.ownerAliases) != 0 {
 		t.Fatalf("ownerAliases = %v; want empty", cfg.ownerAliases)
 	}
+	if !cfg.espnPositionLookupEnabled {
+		t.Fatalf("espnPositionLookupEnabled = false; want true by default")
+	}
 }
 
 func TestLoadEnvironmentFromUsesDBURLFallbackAndParsesOptionalValues(t *testing.T) {
@@ -71,6 +74,7 @@ func TestLoadEnvironmentFromUsesDBURLFallbackAndParsesOptionalValues(t *testing.
 	env["SLEEPER_MAIN_LEAGUE_ID"] = "  67890  "
 	env["OWNER_IDENTITIES_FILE"] = "  /config/custom-owners.json  "
 	env["OWNER_ALIASES_JSON"] = `{"Old Name":"New Name"}`
+	env["ESPN_POSITION_LOOKUP_ENABLED"] = "false"
 
 	cfg, err := loadEnvironmentFrom(mapGetenv(env))
 	if err != nil {
@@ -95,6 +99,9 @@ func TestLoadEnvironmentFromUsesDBURLFallbackAndParsesOptionalValues(t *testing.
 	if got := cfg.ownerAliases["Old Name"]; got != "New Name" {
 		t.Fatalf("ownerAliases[Old Name] = %q; want New Name", got)
 	}
+	if cfg.espnPositionLookupEnabled {
+		t.Fatalf("espnPositionLookupEnabled = true; want false")
+	}
 }
 
 func TestLoadEnvironmentFromRejectsMissingOrInvalidVars(t *testing.T) {
@@ -112,6 +119,7 @@ func TestLoadEnvironmentFromRejectsMissingOrInvalidVars(t *testing.T) {
 		{name: "invalid DB_MAX_IDLE_CONNS", key: "DB_MAX_IDLE_CONNS", value: "nope"},
 		{name: "invalid DB_MAX_IDLE_TIME", key: "DB_MAX_IDLE_TIME", value: "forever"},
 		{name: "invalid REDIS_DB", key: "REDIS_DB", value: "zero"},
+		{name: "invalid ESPN_POSITION_LOOKUP_ENABLED", key: "ESPN_POSITION_LOOKUP_ENABLED", value: "maybe"},
 	}
 
 	for _, tc := range tests {

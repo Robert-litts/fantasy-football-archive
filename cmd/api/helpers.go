@@ -133,9 +133,10 @@ type envConfig struct {
 	dbMaxOpenConns      int
 	dbMaxIdleConns      int
 	dbMaxIdleTime       time.Duration
-	redisAddr           string
-	redisPassword       string
-	redisDB             int
+	redisAddr                 string
+	redisPassword             string
+	redisDB                   int
+	espnPositionLookupEnabled bool
 }
 
 func loadEnvironment() (envConfig, error) {
@@ -211,6 +212,16 @@ func loadEnvironmentFrom(getenv func(string) string) (envConfig, error) {
 		return envConfig{}, errors.New("failed to convert REDIS_DB to int")
 	}
 	cfg.redisDB = redisDB
+
+	espnPositionLookupEnabled := true
+	if raw := strings.TrimSpace(getenv("ESPN_POSITION_LOOKUP_ENABLED")); raw != "" {
+		parsed, err := strconv.ParseBool(raw)
+		if err != nil {
+			return envConfig{}, fmt.Errorf("invalid ESPN_POSITION_LOOKUP_ENABLED: %w", err)
+		}
+		espnPositionLookupEnabled = parsed
+	}
+	cfg.espnPositionLookupEnabled = espnPositionLookupEnabled
 
 	return cfg, nil
 }

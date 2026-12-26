@@ -3,14 +3,11 @@ package main
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
-	"time"
 
 	"github.com/Robert-litts/fantasy-football-archive/internal/archive"
 	"github.com/Robert-litts/fantasy-football-archive/internal/db"
@@ -36,17 +33,6 @@ type draftsSleeperPositionLister interface {
 }
 
 var errInvalidDraftsQuery = errors.New("invalid query parameters")
-
-var espnDraftPositionCache = struct {
-	sync.Mutex
-	positions map[string]string
-	misses    map[string]bool
-}{
-	positions: make(map[string]string),
-	misses:    make(map[string]bool),
-}
-
-var loadESPNAthletePositionsFunc = loadESPNAthletePositions
 
 func draftBoardDimensions(draftBoard []draftsview.PickRow) (int, int) {
 	maxRoundNum := int32(0)
@@ -94,7 +80,7 @@ func (app *application) draftBoardHandler(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	page, err := buildDraftsPageData(r.Context(), app.archive, app.queries, app.sleeperQueries, espnDraftSelectionKey(id))
+	page, err := buildDraftsPageData(r.Context(), app.archive, app.queries, app.sleeperQueries, app.espnPositions, espnDraftSelectionKey(id))
 	if err != nil {
 		app.handleDraftsPageError(w, r, err)
 		return
@@ -153,7 +139,7 @@ func (app *application) appDraftBoardByIDFragmentHandler(w http.ResponseWriter, 
 		return
 	}
 
-	page, err := buildDraftsPageData(r.Context(), app.archive, app.queries, app.sleeperQueries, espnDraftSelectionKey(id))
+	page, err := buildDraftsPageData(r.Context(), app.archive, app.queries, app.sleeperQueries, app.espnPositions, espnDraftSelectionKey(id))
 	if err != nil {
 		app.handleDraftsPageError(w, r, err)
 		return
@@ -170,7 +156,7 @@ func (app *application) draftsPageData(r *http.Request) (draftsview.PageData, er
 		return draftsview.PageData{}, errInvalidDraftsQuery
 	}
 
-	return buildDraftsPageData(r.Context(), app.archive, app.queries, app.sleeperQueries, selectedLeagueKey)
+	return buildDraftsPageData(r.Context(), app.archive, app.queries, app.sleeperQueries, app.espnPositions, selectedLeagueKey)
 }
 
 func normalizeDraftSelectionKey(value string) (string, error) {
@@ -208,6 +194,7 @@ func buildDraftsPageData(
 	archiveLister draftsArchiveLister,
 	espnLister draftsESPNLister,
 	sleeperLister draftsSleeperLister,
+	positionLookup ESPNAthletePositionLookup,
 	selectedLeagueKey string,
 ) (draftsview.PageData, error) {
 	page := draftsview.PageData{}
@@ -239,7 +226,7 @@ func buildDraftsPageData(
 	page.SelectedLeagueKey = archiveLeagueSelectionKey(selected)
 	page.TeamCount = selected.TeamCount
 
-	picks, sleeperMessage, err := loadDraftsForLeague(ctx, selected, espnLister, sleeperLister)
+	picks, sleeperMessage, err := loadDraftsForLeague(ctx, selected, espnLister, sleeperLister, positionLookup)
 	if sleeperMessage != "" {
 		page.SleeperMessage = sleeperMessage
 	}
@@ -261,6 +248,7 @@ func loadDraftsForLeague(
 	league archive.LeagueSummary,
 	espnLister draftsESPNLister,
 	sleeperLister draftsSleeperLister,
+	positionLookup ESPNAthletePositionLookup,
 ) ([]draftsview.PickRow, string, error) {
 	switch league.Provider {
 	case archive.ProviderESPN:
@@ -276,7 +264,7 @@ func loadDraftsForLeague(
 			return nil, "", err
 		}
 		picks := normalizeESPNDraftRows(rows)
-		applyESPNDraftPositionFallback(ctx, picks, sleeperPositionLister(sleeperLister))
+		applyESPNDraftPositionFallback(ctx, picks, sleeperPositionLister(sleeperLister), positionLookup)
 		return picks, "", nil
 
 	case archive.ProviderSleeper:
@@ -359,7 +347,7 @@ func sleeperPositionLister(sleeperLister draftsSleeperLister) draftsSleeperPosit
 	return positionLister
 }
 
-func applyESPNDraftPositionFallback(ctx context.Context, picks []draftsview.PickRow, sleeperPositionLister draftsSleeperPositionLister) {
+func applyESPNDraftPositionFallback(ctx context.Context, picks []draftsview.PickRow, sleeperPositionLister draftsSleeperPositionLister, positionLookup ESPNAthletePositionLookup) {
 	ids := make([]string, 0)
 	seen := make(map[string]bool)
 	for _, pick := range picks {
@@ -376,8 +364,8 @@ func applyESPNDraftPositionFallback(ctx context.Context, picks []draftsview.Pick
 
 	positions := loadSleeperPlayerPositions(ctx, sleeperPositionLister, ids)
 	missingIDs := missingDraftPositionIDs(ids, positions)
-	if len(missingIDs) > 0 {
-		apiPositions, err := loadESPNAthletePositionsFunc(ctx, missingIDs)
+	if len(missingIDs) > 0 && positionLookup != nil {
+		apiPositions, err := positionLookup.LookupPositions(ctx, missingIDs)
 		if err == nil {
 			for id, position := range apiPositions {
 				positions[id] = position
@@ -422,139 +410,6 @@ func missingDraftPositionIDs(espnIDs []string, positions map[string]string) []st
 		}
 	}
 	return missing
-}
-
-func loadESPNAthletePositions(ctx context.Context, espnIDs []string) (map[string]string, error) {
-	espnDraftPositionCache.Lock()
-	positions := make(map[string]string, len(espnIDs))
-	missingIDs := make([]string, 0)
-	for _, id := range espnIDs {
-		if position := espnDraftPositionCache.positions[id]; position != "" {
-			positions[id] = position
-			continue
-		}
-		if !espnDraftPositionCache.misses[id] {
-			missingIDs = append(missingIDs, id)
-		}
-	}
-	espnDraftPositionCache.Unlock()
-
-	if len(missingIDs) == 0 {
-		return positions, nil
-	}
-
-	fetched, misses, err := fetchESPNAthletePositions(ctx, missingIDs)
-	if err != nil {
-		return positions, err
-	}
-
-	espnDraftPositionCache.Lock()
-	for id, position := range fetched {
-		espnDraftPositionCache.positions[id] = position
-		positions[id] = position
-	}
-	for _, id := range misses {
-		espnDraftPositionCache.misses[id] = true
-	}
-	espnDraftPositionCache.Unlock()
-
-	return positions, nil
-}
-
-type espnAthlete struct {
-	ID       json.RawMessage `json:"id"`
-	Position json.RawMessage `json:"position"`
-}
-
-func fetchESPNAthletePositions(ctx context.Context, espnIDs []string) (map[string]string, []string, error) {
-	requestCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-
-	type athletePositionResult struct {
-		id       string
-		position string
-	}
-
-	positions := make(map[string]string, len(espnIDs))
-	misses := make([]string, 0)
-	results := make(chan athletePositionResult, len(espnIDs))
-	var wg sync.WaitGroup
-	sem := make(chan struct{}, 8)
-
-	for _, espnID := range espnIDs {
-		wg.Add(1)
-		go func(id string) {
-			defer wg.Done()
-			select {
-			case sem <- struct{}{}:
-				defer func() { <-sem }()
-			case <-requestCtx.Done():
-				results <- athletePositionResult{id: id}
-				return
-			}
-
-			position := fetchESPNAthletePosition(requestCtx, id)
-			results <- athletePositionResult{id: id, position: position}
-		}(espnID)
-	}
-
-	wg.Wait()
-	close(results)
-
-	for result := range results {
-		if result.position != "" {
-			positions[result.id] = result.position
-		} else {
-			misses = append(misses, result.id)
-		}
-	}
-	return positions, misses, nil
-}
-
-func fetchESPNAthletePosition(ctx context.Context, espnID string) string {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("https://sports.core.api.espn.com/v2/sports/football/leagues/nfl/athletes/%s?lang=en&region=us", espnID), nil)
-	if err != nil {
-		return ""
-	}
-
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return ""
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return ""
-	}
-
-	var athlete espnAthlete
-	if err := json.NewDecoder(resp.Body).Decode(&athlete); err != nil {
-		return ""
-	}
-	return espnAthletePosition(athlete.Position)
-}
-
-func espnAthletePosition(value json.RawMessage) string {
-	var position string
-	if err := json.Unmarshal(value, &position); err == nil {
-		return normalizeDraftPosition(position)
-	}
-
-	var object struct {
-		Abbreviation string `json:"abbreviation"`
-		Name         string `json:"name"`
-		DisplayName  string `json:"displayName"`
-	}
-	if err := json.Unmarshal(value, &object); err != nil {
-		return ""
-	}
-
-	if position := normalizeDraftPosition(object.Abbreviation); position != "" {
-		return position
-	}
-	if position := normalizeDraftPosition(object.Name); position != "" {
-		return position
-	}
-	return normalizeDraftPosition(object.DisplayName)
 }
 
 func sleeperDraftPlayerName(row sleeperdb.ListDraftPicksByLeagueRow) string {

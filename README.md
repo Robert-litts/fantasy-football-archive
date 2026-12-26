@@ -21,6 +21,11 @@ Checkout the rest of the background and motivations for this projcect [here](htt
 - **Live Sleeper call**: an optional draft-time lookup against
   `https://api.sleeper.app` for the home page draft schedule. It is bounded,
   read-only, and never blocks rendering.
+- **Live ESPN athlete position fallback**: an optional, bounded, read-only
+  lookup against `https://sports.core.api.espn.com` used only when a legacy
+  draftboard pick is missing a position in both the ESPN and Sleeper databases.
+  It caches hits and 404 misses with a bounded TTL/size and can be disabled with
+  `ESPN_POSITION_LOOKUP_ENABLED=false`; failures never block rendering.
 
 ## Prerequisites
 

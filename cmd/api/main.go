@@ -72,8 +72,9 @@ type config struct {
 		baseCallbackURL string
 		providers       map[string]ProviderConfig
 	}
-	sleeperLeagueID     string
-	sleeperMainLeagueID string
+	sleeperLeagueID           string
+	sleeperMainLeagueID       string
+	espnPositionLookupEnabled bool
 }
 
 type application struct {
@@ -88,6 +89,7 @@ type application struct {
 	authManager    *AuthManager
 	redisClient    *redis.Client
 	draftTime      DraftTimeLookup
+	espnPositions  ESPNAthletePositionLookup
 	seasonResults  func(*http.Request) (archive.SeasonResultList, error)
 }
 
@@ -116,6 +118,7 @@ func main() {
 
 	cfg.sleeperLeagueID = envCfg.sleeperLeagueID
 	cfg.sleeperMainLeagueID = envCfg.sleeperMainLeagueID
+	cfg.espnPositionLookupEnabled = envCfg.espnPositionLookupEnabled
 	cfg.ownerAliases = envCfg.ownerAliases
 	cfg.ownerIdentitiesFile = envCfg.ownerIdentitiesFile
 	cfg.redis.addr = envCfg.redisAddr
@@ -202,6 +205,13 @@ func main() {
 		os.Exit(1)
 	}
 
+	var espnPositions ESPNAthletePositionLookup
+	if cfg.espnPositionLookupEnabled {
+		espnPositions = NewESPNAthletePositionLookup(logger)
+	} else {
+		logger.Info("live ESPN athlete position lookup disabled via ESPN_POSITION_LOOKUP_ENABLED")
+	}
+
 	app := &application{
 		config:         cfg,
 		logger:         logger,
@@ -212,6 +222,7 @@ func main() {
 		authManager:    NewAuthManager(),
 		redisClient:    redisClient,
 		draftTime:      NewDraftTimeLookup(logger),
+		espnPositions:  espnPositions,
 	}
 	app.seasonResults = app.seasonResultsPage
 
