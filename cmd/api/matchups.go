@@ -37,6 +37,10 @@ type matchupsSleeperBracketLister interface {
 	ListPlayoffBracketMatchupsByLeague(context.Context, int64) ([]sleeperdb.PlayoffBracketMatchup, error)
 }
 
+type matchupsSleeperRosterLister interface {
+	ListRosterEntriesByLeagueAndWeek(context.Context, sleeperdb.ListRosterEntriesByLeagueAndWeekParams) ([]sleeperdb.ListRosterEntriesByLeagueAndWeekRow, error)
+}
+
 type sleeperChampionshipResolution struct {
 	FirstRosterID          int32
 	SecondRosterID         int32
@@ -105,6 +109,62 @@ func (app *application) appMatchupsWeekFragmentHandler(w http.ResponseWriter, r 
 	}
 
 	if err := templates.WeekTable(page.SelectedWeekRows).Render(r.Context(), w); err != nil {
+		app.serverErrorResponse(w, r, err)
+	}
+}
+
+func (app *application) appMatchupLineupsFragmentHandler(w http.ResponseWriter, r *http.Request) {
+	qs := r.URL.Query()
+	leagueKey := strings.TrimSpace(qs.Get("id"))
+	if leagueKey == "" {
+		app.badRequestResponse(w, r, errInvalidMatchupsQuery)
+		return
+	}
+	if _, _, err := parseArchiveLeagueSelectionKey(leagueKey); err != nil {
+		app.badRequestResponse(w, r, errInvalidMatchupsQuery)
+		return
+	}
+
+	week, err := strconv.ParseInt(strings.TrimSpace(qs.Get("week")), 10, 32)
+	if err != nil || week < 1 {
+		app.badRequestResponse(w, r, errInvalidMatchupsQuery)
+		return
+	}
+
+	homeRosterID, err := strconv.ParseInt(strings.TrimSpace(qs.Get("home")), 10, 32)
+	if err != nil || homeRosterID < 1 {
+		app.badRequestResponse(w, r, errInvalidMatchupsQuery)
+		return
+	}
+
+	var awayRosterID int64
+	if awayRaw := strings.TrimSpace(qs.Get("away")); awayRaw != "" {
+		awayRosterID, err = strconv.ParseInt(awayRaw, 10, 32)
+		if err != nil || awayRosterID < 0 {
+			app.badRequestResponse(w, r, errInvalidMatchupsQuery)
+			return
+		}
+	}
+
+	data, err := buildMatchupLineupsData(
+		r.Context(),
+		app.archive,
+		app.sleeperQueries,
+		app.sleeperQueries,
+		app.sleeperQueries,
+		app.sleeperQueries,
+		leagueKey,
+		int32(week),
+		int32(homeRosterID),
+		int32(awayRosterID),
+	)
+	if err != nil {
+		app.handleMatchupsPageError(w, r, err)
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := templates.MatchupLineupsPanel(data).Render(r.Context(), w); err != nil {
 		app.serverErrorResponse(w, r, err)
 	}
 }
@@ -196,6 +256,11 @@ func buildMatchupsPageData(
 		return page, err
 	}
 
+	for i := range matchups {
+		matchups[i].LeagueKey = page.SelectedLeagueKey
+		matchups[i].CanInspectLineups = selected.Provider == archive.ProviderSleeper && matchups[i].HomePresent && matchups[i].HomeRosterID > 0
+	}
+
 	page.Matchups = matchups
 	page.Weeks = buildMatchupWeekTabs(matchups)
 	page.ActiveWeek = selectedWeek
@@ -206,6 +271,211 @@ func buildMatchupsPageData(
 	page.SelectedWeekLoaded = page.ActiveWeek > 0
 
 	return page, nil
+}
+
+func buildMatchupLineupsData(
+	ctx context.Context,
+	archiveLister matchupsArchiveLister,
+	sleeperLister matchupsSleeperLister,
+	sleeperTeamLister matchupsSleeperTeamLister,
+	sleeperBracketLister matchupsSleeperBracketLister,
+	sleeperRosterLister matchupsSleeperRosterLister,
+	selectedLeagueKey string,
+	week int32,
+	homeRosterID int32,
+	awayRosterID int32,
+) (matchupsview.MatchupLineupsData, error) {
+	if archiveLister == nil {
+		return matchupsview.MatchupLineupsData{}, sql.ErrConnDone
+	}
+
+	leagueList, err := archiveLister.ListCanonicalLeagueSummaries(ctx)
+	if err != nil {
+		return matchupsview.MatchupLineupsData{}, err
+	}
+
+	selected, ok := findLeagueSummaryByKey(leagueList.Leagues, selectedLeagueKey)
+	if !ok {
+		return matchupsview.MatchupLineupsData{}, errInvalidMatchupsQuery
+	}
+
+	data := matchupsview.MatchupLineupsData{
+		LeagueKey:  archiveLeagueSelectionKey(selected),
+		LeagueName: selected.Name,
+		Season:     selected.Season,
+		Week:       week,
+		Home: matchupsview.TeamLineup{
+			TeamName: fmt.Sprintf("Roster %d", homeRosterID),
+			RosterID: homeRosterID,
+			Present:  true,
+		},
+		Away: matchupsview.TeamLineup{
+			RosterID: awayRosterID,
+			Present:  awayRosterID > 0,
+		},
+	}
+	if awayRosterID > 0 {
+		data.Away.TeamName = fmt.Sprintf("Roster %d", awayRosterID)
+	}
+
+	if selected.Provider == archive.ProviderESPN {
+		data.Message = "Weekly lineups are only available for archived Sleeper seasons."
+		return data, nil
+	}
+	if selected.Provider != archive.ProviderSleeper {
+		return data, fmt.Errorf("unsupported league provider %q", selected.Provider)
+	}
+	if sleeperRosterLister == nil {
+		data.Message = "Sleeper archive database is not configured."
+		return data, nil
+	}
+
+	rosterRows, err := sleeperRosterLister.ListRosterEntriesByLeagueAndWeek(ctx, sleeperdb.ListRosterEntriesByLeagueAndWeekParams{
+		LeagueID: selected.ID,
+		Week:     week,
+	})
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		data.Message = "Sleeper weekly lineups are temporarily unavailable."
+		return data, nil
+	}
+
+	// Best-effort team/matchup metadata enrichment so headers match the scoreboard.
+	if sleeperTeamLister != nil {
+		if teams, teamsErr := sleeperTeamLister.ListTeamsByLeague(ctx, selected.ID); teamsErr == nil {
+			teamsByRosterID := make(map[int32]sleeperdb.Team, len(teams))
+			for _, team := range teams {
+				teamsByRosterID[team.RosterID] = team
+			}
+			if team, found := teamsByRosterID[homeRosterID]; found {
+				data.Home.TeamName = sleeperMatchupTeamLabel(team, homeRosterID)
+				data.Home.Owner = sleeperTeamOwnerLabel(team)
+			}
+			if awayRosterID > 0 {
+				if team, found := teamsByRosterID[awayRosterID]; found {
+					data.Away.TeamName = sleeperMatchupTeamLabel(team, awayRosterID)
+					data.Away.Owner = sleeperTeamOwnerLabel(team)
+				}
+			}
+
+			if sleeperLister != nil {
+				if matchupRows, matchupsErr := sleeperLister.ListMatchupsByLeague(ctx, selected.ID); matchupsErr == nil {
+					var brackets []sleeperdb.PlayoffBracketMatchup
+					if sleeperBracketLister != nil {
+						if bracketRows, bracketErr := sleeperBracketLister.ListPlayoffBracketMatchupsByLeague(ctx, selected.ID); bracketErr == nil {
+							brackets = bracketRows
+						}
+					}
+					for _, row := range normalizeSleeperMatchups(matchupRows, teams, brackets) {
+						if row.Week != week {
+							continue
+						}
+						if row.HomeRosterID == homeRosterID && row.AwayRosterID == awayRosterID {
+							data.Home.TeamName = row.HomeTeamName
+							data.Home.Owner = row.HomeOwner
+							data.Home.Score = row.HomeScore
+							data.Home.Winner = row.HomeWinner
+							data.Away.TeamName = row.AwayTeamName
+							data.Away.Owner = row.AwayOwner
+							data.Away.Score = row.AwayScore
+							data.Away.Present = row.AwayPresent
+							data.Away.Winner = row.AwayWinner
+							break
+						}
+						if awayRosterID > 0 && row.HomeRosterID == awayRosterID && row.AwayRosterID == homeRosterID {
+							data.Home.TeamName = row.AwayTeamName
+							data.Home.Owner = row.AwayOwner
+							data.Home.Score = row.AwayScore
+							data.Home.Winner = row.AwayWinner
+							data.Away.TeamName = row.HomeTeamName
+							data.Away.Owner = row.HomeOwner
+							data.Away.Score = row.HomeScore
+							data.Away.Present = row.HomePresent
+							data.Away.Winner = row.HomeWinner
+							break
+						}
+					}
+				}
+			}
+		}
+	}
+
+	for _, row := range rosterRows {
+		player := matchupsview.LineupPlayer{
+			Name:       sleeperRosterPlayerName(row),
+			Position:   normalizeDraftPosition(row.Position.String),
+			RosterSlot: strings.TrimSpace(row.RosterSlot),
+			IsStarter:  row.IsStarter,
+		}
+		if row.RosterID == homeRosterID {
+			if row.IsStarter {
+				data.Home.Starters = append(data.Home.Starters, player)
+			} else {
+				data.Home.Bench = append(data.Home.Bench, player)
+			}
+		} else if awayRosterID > 0 && row.RosterID == awayRosterID {
+			if row.IsStarter {
+				data.Away.Starters = append(data.Away.Starters, player)
+			} else {
+				data.Away.Bench = append(data.Away.Bench, player)
+			}
+		}
+	}
+
+	sortLineupPlayers(data.Home.Starters)
+	sortLineupPlayers(data.Home.Bench)
+	sortLineupPlayers(data.Away.Starters)
+	sortLineupPlayers(data.Away.Bench)
+
+	if len(data.Home.Starters) == 0 && len(data.Home.Bench) == 0 && len(data.Away.Starters) == 0 && len(data.Away.Bench) == 0 {
+		data.Message = "Weekly lineups were not archived for this Sleeper week."
+	}
+
+	return data, nil
+}
+
+func sleeperRosterPlayerName(row sleeperdb.ListRosterEntriesByLeagueAndWeekRow) string {
+	firstName := strings.TrimSpace(row.FirstName.String)
+	lastName := strings.TrimSpace(row.LastName.String)
+	if firstName != "" || lastName != "" {
+		return strings.TrimSpace(strings.Join([]string{firstName, lastName}, " "))
+	}
+	return strings.TrimSpace(row.PlayerName)
+}
+
+func sortLineupPlayers(players []matchupsview.LineupPlayer) {
+	sort.Slice(players, func(i, j int) bool {
+		pi := lineupPositionOrder(players[i])
+		pj := lineupPositionOrder(players[j])
+		if pi != pj {
+			return pi < pj
+		}
+		return players[i].Name < players[j].Name
+	})
+}
+
+func lineupPositionOrder(player matchupsview.LineupPlayer) int {
+	slot := strings.ToUpper(strings.TrimSpace(player.RosterSlot))
+	if player.IsStarter && (slot == "FLEX" || slot == "W/R/T" || slot == "WR/RB/TE" || slot == "SUPER_FLEX" || slot == "REC_FLEX") {
+		return 5
+	}
+	switch strings.ToUpper(strings.TrimSpace(player.Position)) {
+	case "QB":
+		return 1
+	case "RB":
+		return 2
+	case "WR":
+		return 3
+	case "TE":
+		return 4
+	case "FLEX":
+		return 5
+	case "K":
+		return 6
+	case "D/ST", "DEF", "DST":
+		return 7
+	default:
+		return 8
+	}
 }
 
 func loadMatchupsForLeague(

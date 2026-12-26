@@ -4,6 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/Robert-litts/fantasy-football-archive/internal/archive"
@@ -410,6 +413,243 @@ func (s matchupsSleeperBracketsStub) ListPlayoffBracketMatchupsByLeague(_ contex
 		return rows, nil
 	}
 	return nil, sql.ErrNoRows
+}
+
+func TestBuildMatchupLineupsDataPartitionsStartersAndBench(t *testing.T) {
+	rosterStub := &matchupsSleeperRostersStub{
+		rows: []sleeperdb.ListRosterEntriesByLeagueAndWeekRow{
+			{LeagueID: 2001, Week: 5, RosterID: 1, PlayerName: "Bench WR", Position: sqlNullString("wr"), RosterSlot: "BN", IsStarter: false},
+			{LeagueID: 2001, Week: 5, RosterID: 1, PlayerName: "Star RB", Position: sqlNullString("rb"), RosterSlot: "RB", IsStarter: true},
+			{LeagueID: 2001, Week: 5, RosterID: 1, PlayerName: "Flex WR", Position: sqlNullString("wr"), RosterSlot: "FLEX", IsStarter: true},
+			{LeagueID: 2001, Week: 5, RosterID: 1, PlayerName: "drakemaye", FirstName: sqlNullString("Drake"), LastName: sqlNullString("Maye"), Position: sqlNullString("qb"), RosterSlot: "QB", IsStarter: true},
+			{LeagueID: 2001, Week: 5, RosterID: 2, PlayerName: "Away TE", Position: sqlNullString("te"), RosterSlot: "TE", IsStarter: true},
+			{LeagueID: 2001, Week: 5, RosterID: 9, PlayerName: "Other Team", Position: sqlNullString("qb"), RosterSlot: "QB", IsStarter: true},
+		},
+	}
+
+	data, err := buildMatchupLineupsData(
+		context.Background(),
+		matchupsArchiveStub{leagueList: archive.LeagueList{
+			Leagues:          []archive.LeagueSummary{{Provider: archive.ProviderSleeper, ID: 2001, Season: 2024, Name: "Main 2024"}},
+			SleeperAvailable: true,
+		}},
+		matchupsSleeperStub{rows: map[int64][]sleeperdb.Matchup{
+			2001: {
+				{Week: 5, MatchupID: 1, RosterID: 1, OpponentRosterID: sqlNullInt32(2), Points: "120.50"},
+				{Week: 5, MatchupID: 1, RosterID: 2, OpponentRosterID: sqlNullInt32(1), Points: "98.25"},
+			},
+		}},
+		matchupsSleeperTeamsStub{rows: map[int64][]sleeperdb.Team{
+			2001: {
+				{RosterID: 1, TeamName: "Home Squad", DisplayName: sqlNullString("Alice")},
+				{RosterID: 2, TeamName: "Away Squad", DisplayName: sqlNullString("Bob")},
+			},
+		}},
+		matchupsSleeperBracketsStub{},
+		rosterStub,
+		"sleeper:2001",
+		5,
+		1,
+		2,
+	)
+	if err != nil {
+		t.Fatalf("buildMatchupLineupsData returned error: %v", err)
+	}
+	if data.Message != "" {
+		t.Fatalf("unexpected Message: %q", data.Message)
+	}
+	if data.Home.TeamName != "Home Squad" || data.Home.Score != "120.50" || !data.Home.Winner {
+		t.Fatalf("Home = %+v, want Home Squad 120.50 winner", data.Home)
+	}
+	if data.Away.TeamName != "Away Squad" || data.Away.Score != "98.25" || data.Away.Winner || !data.Away.Present {
+		t.Fatalf("Away = %+v, want Away Squad 98.25 present non-winner", data.Away)
+	}
+	if len(data.Home.Starters) != 3 || data.Home.Starters[0].Name != "Drake Maye" || data.Home.Starters[1].Name != "Star RB" || data.Home.Starters[2].Name != "Flex WR" {
+		t.Fatalf("Home.Starters = %#v, want Drake Maye (QB), Star RB (RB), Flex WR (FLEX) order", data.Home.Starters)
+	}
+	if len(data.Home.Bench) != 1 || data.Home.Bench[0].Name != "Bench WR" {
+		t.Fatalf("Home.Bench = %#v, want Bench WR", data.Home.Bench)
+	}
+	if len(data.Away.Starters) != 1 || data.Away.Starters[0].Name != "Away TE" {
+		t.Fatalf("Away.Starters = %#v, want Away TE", data.Away.Starters)
+	}
+}
+
+func TestBuildMatchupLineupsDataHandlesESPNGracefully(t *testing.T) {
+	rosterStub := &matchupsSleeperRostersStub{}
+	data, err := buildMatchupLineupsData(
+		context.Background(),
+		matchupsArchiveStub{leagueList: archive.LeagueList{
+			Leagues: []archive.LeagueSummary{{Provider: archive.ProviderESPN, ID: 7, Season: 2020, Name: "ESPN 2020"}},
+		}},
+		nil, nil, nil, rosterStub,
+		"espn:7",
+		3, 1, 2,
+	)
+	if err != nil {
+		t.Fatalf("buildMatchupLineupsData returned error: %v", err)
+	}
+	if !strings.Contains(data.Message, "Sleeper") {
+		t.Fatalf("Message = %q, want ESPN fallback notice mentioning Sleeper", data.Message)
+	}
+	if rosterStub.called {
+		t.Fatal("Sleeper roster query should not be called for ESPN seasons")
+	}
+}
+
+func TestBuildMatchupLineupsDataHandlesEmptyAndUnavailableRosters(t *testing.T) {
+	archiveStub := matchupsArchiveStub{leagueList: archive.LeagueList{
+		Leagues:          []archive.LeagueSummary{{Provider: archive.ProviderSleeper, ID: 2001, Season: 2024, Name: "Main 2024"}},
+		SleeperAvailable: true,
+	}}
+
+	t.Run("nil store", func(t *testing.T) {
+		data, err := buildMatchupLineupsData(context.Background(), archiveStub, nil, nil, nil, nil, "sleeper:2001", 1, 1, 2)
+		if err != nil {
+			t.Fatalf("returned error: %v", err)
+		}
+		if !strings.Contains(data.Message, "not configured") {
+			t.Fatalf("Message = %q, want not configured", data.Message)
+		}
+	})
+
+	t.Run("query error", func(t *testing.T) {
+		data, err := buildMatchupLineupsData(context.Background(), archiveStub, nil, nil, nil, &matchupsSleeperRostersStub{err: errors.New("db down")}, "sleeper:2001", 1, 1, 2)
+		if err != nil {
+			t.Fatalf("returned error: %v", err)
+		}
+		if !strings.Contains(data.Message, "temporarily unavailable") {
+			t.Fatalf("Message = %q, want temporarily unavailable", data.Message)
+		}
+	})
+
+	t.Run("empty week", func(t *testing.T) {
+		data, err := buildMatchupLineupsData(context.Background(), archiveStub, nil, nil, nil, &matchupsSleeperRostersStub{}, "sleeper:2001", 1, 1, 2)
+		if err != nil {
+			t.Fatalf("returned error: %v", err)
+		}
+		if !strings.Contains(data.Message, "not archived") {
+			t.Fatalf("Message = %q, want not archived", data.Message)
+		}
+	})
+}
+
+func TestAppMatchupLineupsFragmentHandlerValidatesParamsAndRendersHTML(t *testing.T) {
+	app := newTestApplication()
+	app.sessionStore = authenticatedTestStore{}
+	app.archive = archive.New(
+		matchupsESPNLeagueStub{},
+		nil,
+		matchupsSleeperReportStub{reports: []sleeperdb.ListLeagueReportsRow{{LeagueID: 2001, SleeperLeagueID: "main-2024", CanonicalLeagueID: "main-2024", Season: 2024, Name: "Main 2024"}}},
+		nil, nil, "",
+	)
+	app.sleeperQueries = matchupsLineupsFullSleeperStub{
+		teams: []sleeperdb.Team{
+			{RosterID: 1, TeamName: "Home Squad"},
+			{RosterID: 2, TeamName: "Away Squad"},
+		},
+		matchups: []sleeperdb.Matchup{
+			{Week: 2, MatchupID: 1, RosterID: 1, OpponentRosterID: sqlNullInt32(2), Points: "110.00"},
+			{Week: 2, MatchupID: 1, RosterID: 2, OpponentRosterID: sqlNullInt32(1), Points: "95.00"},
+		},
+		rosters: []sleeperdb.ListRosterEntriesByLeagueAndWeekRow{
+			{LeagueID: 2001, Week: 2, RosterID: 1, PlayerName: "Josh Allen", Position: sqlNullString("QB"), RosterSlot: "QB", IsStarter: true},
+			{LeagueID: 2001, Week: 2, RosterID: 1, PlayerName: "Backup RB", Position: sqlNullString("RB"), RosterSlot: "BN", IsStarter: false},
+		},
+	}
+
+	handler := app.routes()
+
+	for _, bad := range []string{
+		"/app/fragments/matchups-lineups",
+		"/app/fragments/matchups-lineups?id=invalid&week=2&home=1&away=2",
+		"/app/fragments/matchups-lineups?id=sleeper:2001&week=0&home=1&away=2",
+		"/app/fragments/matchups-lineups?id=sleeper:2001&week=2&home=0&away=2",
+		"/app/fragments/matchups-lineups?id=sleeper:2001&week=2&home=1&away=-1",
+	} {
+		req := httptest.NewRequest(http.MethodGet, bad, nil)
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+		if rr.Code != http.StatusBadRequest {
+			t.Fatalf("%s: got status %d; want 400", bad, rr.Code)
+		}
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/app/fragments/matchups-lineups?id=sleeper:2001&week=2&home=1&away=2", nil)
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("got status %d; want 200 (body: %s)", rr.Code, rr.Body.String())
+	}
+	if got := rr.Header().Get("Content-Type"); got != "text/html; charset=utf-8" {
+		t.Fatalf("Content-Type = %q; want text/html; charset=utf-8", got)
+	}
+	body := rr.Body.String()
+	for _, want := range []string{"Week 2 Lineups", "Home Squad", "Josh Allen", "Backup RB", "Starters", "Bench"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("response missing %q", want)
+		}
+	}
+}
+
+type matchupsSleeperRostersStub struct {
+	rows   []sleeperdb.ListRosterEntriesByLeagueAndWeekRow
+	err    error
+	called bool
+}
+
+func (s *matchupsSleeperRostersStub) ListRosterEntriesByLeagueAndWeek(context.Context, sleeperdb.ListRosterEntriesByLeagueAndWeekParams) ([]sleeperdb.ListRosterEntriesByLeagueAndWeekRow, error) {
+	s.called = true
+	return s.rows, s.err
+}
+
+type matchupsESPNLeagueStub struct{}
+
+func (matchupsESPNLeagueStub) GetLeaguesAsc(context.Context, db.GetLeaguesAscParams) ([]db.League, error) {
+	return nil, nil
+}
+
+type matchupsSleeperReportStub struct {
+	reports []sleeperdb.ListLeagueReportsRow
+}
+
+func (s matchupsSleeperReportStub) ListLeagueReports(context.Context) ([]sleeperdb.ListLeagueReportsRow, error) {
+	return s.reports, nil
+}
+
+type matchupsLineupsFullSleeperStub struct {
+	teams    []sleeperdb.Team
+	matchups []sleeperdb.Matchup
+	brackets []sleeperdb.PlayoffBracketMatchup
+	rosters  []sleeperdb.ListRosterEntriesByLeagueAndWeekRow
+}
+
+func (s matchupsLineupsFullSleeperStub) ListLeagueReports(context.Context) ([]sleeperdb.ListLeagueReportsRow, error) {
+	return nil, nil
+}
+
+func (s matchupsLineupsFullSleeperStub) ListTeamsByLeague(context.Context, int64) ([]sleeperdb.Team, error) {
+	return s.teams, nil
+}
+
+func (s matchupsLineupsFullSleeperStub) ListDraftPicksByLeague(context.Context, int64) ([]sleeperdb.ListDraftPicksByLeagueRow, error) {
+	return nil, nil
+}
+
+func (s matchupsLineupsFullSleeperStub) ListPlayerPositionsByESPNIDs(context.Context, []string) ([]sleeperdb.PlayerPositionByESPNID, error) {
+	return nil, nil
+}
+
+func (s matchupsLineupsFullSleeperStub) ListMatchupsByLeague(context.Context, int64) ([]sleeperdb.Matchup, error) {
+	return s.matchups, nil
+}
+
+func (s matchupsLineupsFullSleeperStub) ListPlayoffBracketMatchupsByLeague(context.Context, int64) ([]sleeperdb.PlayoffBracketMatchup, error) {
+	return s.brackets, nil
+}
+
+func (s matchupsLineupsFullSleeperStub) ListRosterEntriesByLeagueAndWeek(context.Context, sleeperdb.ListRosterEntriesByLeagueAndWeekParams) ([]sleeperdb.ListRosterEntriesByLeagueAndWeekRow, error) {
+	return s.rosters, nil
 }
 
 func sqlNullInt32(v int32) sql.NullInt32 {
