@@ -83,6 +83,7 @@ func TestUnauthenticatedAppRoutesRedirectToLogin(t *testing.T) {
 		"/app/fragments/matchups-table",
 		"/app/fragments/matchups-week/1",
 		"/app/fragments/matchups-lineups",
+		"/app/fragments/matchups-bracket",
 		"/app/fragments/draft-page",
 		"/app/fragments/draft-board",
 		"/app/fragments/draft-board/1",

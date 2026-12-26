@@ -113,6 +113,19 @@ func (app *application) appMatchupsWeekFragmentHandler(w http.ResponseWriter, r 
 	}
 }
 
+func (app *application) appMatchupsBracketFragmentHandler(w http.ResponseWriter, r *http.Request) {
+	page, err := app.matchupsPageData(r, 0)
+	if err != nil {
+		app.handleMatchupsPageError(w, r, err)
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := templates.PlayoffBrackets(page.Brackets).Render(r.Context(), w); err != nil {
+		app.serverErrorResponse(w, r, err)
+	}
+}
+
 func (app *application) appMatchupLineupsFragmentHandler(w http.ResponseWriter, r *http.Request) {
 	qs := r.URL.Query()
 	leagueKey := strings.TrimSpace(qs.Get("id"))
@@ -189,7 +202,7 @@ func (app *application) matchupsPageData(r *http.Request, weekOverride int32) (m
 		}
 	}
 
-	return buildMatchupsPageData(
+	page, err := buildMatchupsPageData(
 		r.Context(),
 		app.archive,
 		app.queries,
@@ -199,6 +212,15 @@ func (app *application) matchupsPageData(r *http.Request, weekOverride int32) (m
 		selectedLeagueKey,
 		selectedWeek,
 	)
+	if err != nil {
+		return matchupsview.PageData{}, err
+	}
+	if strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("view")), "bracket") && page.SelectedLeague.Provider == archive.ProviderSleeper {
+		page.ActiveView = "bracket"
+	} else {
+		page.ActiveView = "weeks"
+	}
+	return page, nil
 }
 
 func (app *application) handleMatchupsPageError(w http.ResponseWriter, r *http.Request, err error) {
@@ -248,7 +270,7 @@ func buildMatchupsPageData(
 	page.SelectedLeague = selected
 	page.SelectedLeagueKey = archiveLeagueSelectionKey(selected)
 
-	matchups, sleeperMessage, err := loadMatchupsForLeague(ctx, selected, espnLister, sleeperLister, sleeperTeamLister, sleeperBracketLister)
+	matchups, brackets, sleeperMessage, err := loadMatchupsForLeague(ctx, selected, espnLister, sleeperLister, sleeperTeamLister, sleeperBracketLister)
 	if sleeperMessage != "" {
 		page.SleeperMessage = sleeperMessage
 	}
@@ -262,6 +284,8 @@ func buildMatchupsPageData(
 	}
 
 	page.Matchups = matchups
+	page.Brackets = brackets
+	page.ActiveView = "weeks"
 	page.Weeks = buildMatchupWeekTabs(matchups)
 	page.ActiveWeek = selectedWeek
 	if page.ActiveWeek == 0 && len(page.Weeks) > 0 {
@@ -485,54 +509,305 @@ func loadMatchupsForLeague(
 	sleeperLister matchupsSleeperLister,
 	sleeperTeamLister matchupsSleeperTeamLister,
 	sleeperBracketLister matchupsSleeperBracketLister,
-) ([]matchupsview.MatchupRow, string, error) {
+) ([]matchupsview.MatchupRow, matchupsview.PlayoffBracketsData, string, error) {
 	switch league.Provider {
 	case archive.ProviderESPN:
+		espnBrackets := matchupsview.PlayoffBracketsData{
+			Available: false,
+			Message:   "Playoff brackets are only archived for Sleeper seasons (2022+).",
+		}
 		if espnLister == nil {
-			return nil, "", sql.ErrConnDone
+			return nil, espnBrackets, "", sql.ErrConnDone
 		}
 
 		rows, err := espnLister.GetMatchupsByLeagueId(ctx, int32(league.ID))
 		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
-				return nil, "", nil
+				return nil, espnBrackets, "", nil
 			}
-			return nil, "", err
+			return nil, espnBrackets, "", err
 		}
-		return normalizeESPNMatchups(rows), "", nil
+		return normalizeESPNMatchups(rows), espnBrackets, "", nil
 
 	case archive.ProviderSleeper:
 		if sleeperLister == nil || sleeperTeamLister == nil {
-			return nil, "Sleeper archive database is not configured", nil
+			return nil, matchupsview.PlayoffBracketsData{
+				Available: false,
+				Message:   "Sleeper archive database is not configured.",
+			}, "Sleeper archive database is not configured", nil
 		}
 
 		matchups, err := sleeperLister.ListMatchupsByLeague(ctx, league.ID)
 		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
-				return nil, "", nil
+				return nil, matchupsview.PlayoffBracketsData{
+					Available: false,
+					Message:   "No playoff bracket has been archived for this Sleeper season yet.",
+				}, "", nil
 			}
-			return nil, "Sleeper matchup data is temporarily unavailable", nil
+			return nil, matchupsview.PlayoffBracketsData{
+				Available: false,
+				Message:   "Sleeper playoff bracket data is temporarily unavailable.",
+			}, "Sleeper matchup data is temporarily unavailable", nil
 		}
 
 		teams, err := sleeperTeamLister.ListTeamsByLeague(ctx, league.ID)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return nil, "Sleeper team labels are temporarily unavailable", nil
+			return nil, matchupsview.PlayoffBracketsData{
+				Available: false,
+				Message:   "Sleeper playoff bracket data is temporarily unavailable.",
+			}, "Sleeper team labels are temporarily unavailable", nil
 		}
 
 		var brackets []sleeperdb.PlayoffBracketMatchup
 		warning := ""
+		bracketUnavailableMsg := ""
 		if sleeperBracketLister != nil {
 			brackets, err = sleeperBracketLister.ListPlayoffBracketMatchupsByLeague(ctx, league.ID)
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				brackets = nil
 				warning = "Sleeper playoff bracket data is temporarily unavailable; championship labels may use final standings"
+				bracketUnavailableMsg = "Sleeper playoff bracket data is temporarily unavailable."
 			}
 		}
 
-		return normalizeSleeperMatchups(matchups, teams, brackets), warning, nil
+		normalized := normalizeSleeperMatchups(matchups, teams, brackets)
+		var bracketData matchupsview.PlayoffBracketsData
+		if bracketUnavailableMsg != "" {
+			bracketData = matchupsview.PlayoffBracketsData{
+				Available: false,
+				Message:   bracketUnavailableMsg,
+			}
+		} else {
+			bracketData = buildSleeperPlayoffBrackets(brackets, teams, normalized)
+		}
+
+		return normalized, bracketData, warning, nil
 	default:
-		return nil, "", fmt.Errorf("unsupported league provider %q", league.Provider)
+		return nil, matchupsview.PlayoffBracketsData{}, "", fmt.Errorf("unsupported league provider %q", league.Provider)
 	}
+}
+
+func buildSleeperPlayoffBrackets(brackets []sleeperdb.PlayoffBracketMatchup, teams []sleeperdb.Team, matchups []matchupsview.MatchupRow) matchupsview.PlayoffBracketsData {
+	if len(brackets) == 0 {
+		return matchupsview.PlayoffBracketsData{
+			Available: false,
+			Message:   "No playoff bracket has been archived for this Sleeper season yet.",
+		}
+	}
+
+	teamsByRosterID := make(map[int32]sleeperdb.Team, len(teams))
+	for _, team := range teams {
+		teamsByRosterID[team.RosterID] = team
+	}
+
+	playoffMatchupByPair := make(map[string]matchupsview.MatchupRow)
+	for _, m := range matchups {
+		if !m.IsPlayoff || !m.HomePresent || !m.AwayPresent {
+			continue
+		}
+		key := rosterPairKey(m.HomeRosterID, m.AwayRosterID)
+		if existing, ok := playoffMatchupByPair[key]; !ok || m.Week >= existing.Week {
+			playoffMatchupByPair[key] = m
+		}
+	}
+
+	var winnersRaw, consolationRaw []sleeperdb.PlayoffBracketMatchup
+	for _, b := range brackets {
+		if isSleeperWinnersBracket(b.BracketType) {
+			winnersRaw = append(winnersRaw, b)
+		} else {
+			consolationRaw = append(consolationRaw, b)
+		}
+	}
+
+	isToiletBowl := detectToiletBowl(consolationRaw, playoffMatchupByPair)
+	winners := groupBracketRounds(winnersRaw, true, false, teamsByRosterID, playoffMatchupByPair)
+	consolation := groupBracketRounds(consolationRaw, false, isToiletBowl, teamsByRosterID, playoffMatchupByPair)
+	if len(winners) == 0 && len(consolation) == 0 {
+		return matchupsview.PlayoffBracketsData{
+			Available: false,
+			Message:   "No playoff bracket has been archived for this Sleeper season yet.",
+		}
+	}
+
+	return matchupsview.PlayoffBracketsData{
+		Available:    true,
+		IsToiletBowl: isToiletBowl,
+		Winners:      winners,
+		Consolation:  consolation,
+	}
+}
+
+func detectToiletBowl(rows []sleeperdb.PlayoffBracketMatchup, playoffMatchupByPair map[string]matchupsview.MatchupRow) bool {
+	lowerScoreAdvances := 0
+	higherScoreAdvances := 0
+	for _, b := range rows {
+		if !b.Slot1RosterID.Valid || !b.Slot2RosterID.Valid || !b.WinnerRosterID.Valid {
+			continue
+		}
+		m, ok := playoffMatchupByPair[rosterPairKey(b.Slot1RosterID.Int32, b.Slot2RosterID.Int32)]
+		if !ok {
+			continue
+		}
+		cmp := compareScoreStrings(m.HomeScore, m.AwayScore)
+		if cmp == 0 {
+			continue
+		}
+		higherRosterID := m.HomeRosterID
+		if cmp < 0 {
+			higherRosterID = m.AwayRosterID
+		}
+		if b.WinnerRosterID.Int32 == higherRosterID {
+			higherScoreAdvances++
+		} else {
+			lowerScoreAdvances++
+		}
+	}
+	return lowerScoreAdvances > higherScoreAdvances
+}
+
+func groupBracketRounds(
+	rows []sleeperdb.PlayoffBracketMatchup,
+	isWinners bool,
+	isToiletBowl bool,
+	teamsByRosterID map[int32]sleeperdb.Team,
+	playoffMatchupByPair map[string]matchupsview.MatchupRow,
+) []matchupsview.BracketRound {
+	if len(rows) == 0 {
+		return nil
+	}
+
+	byRound := make(map[int32][]matchupsview.BracketMatchupCard)
+	var maxRound int32
+	for _, b := range rows {
+		if b.RoundNum > maxRound {
+			maxRound = b.RoundNum
+		}
+		slot1Name, slot1Owner := bracketSlotLabel(b.Slot1RosterID, b.Slot1SourceMatchupID, b.Slot1SourceResult, teamsByRosterID)
+		slot2Name, slot2Owner := bracketSlotLabel(b.Slot2RosterID, b.Slot2SourceMatchupID, b.Slot2SourceResult, teamsByRosterID)
+		card := matchupsview.BracketMatchupCard{
+			MatchupID:      b.MatchupID,
+			Placement:      b.Placement.Int32,
+			PlacementLabel: bracketPlacementLabel(isWinners, isToiletBowl, b.Placement),
+			IsChampionship: isWinners && b.Placement.Valid && b.Placement.Int32 == 1,
+			Slot1TeamName:  slot1Name,
+			Slot1Owner:     slot1Owner,
+			Slot2TeamName:  slot2Name,
+			Slot2Owner:     slot2Owner,
+		}
+		if b.WinnerRosterID.Valid {
+			card.Slot1Winner = b.Slot1RosterID.Valid && b.Slot1RosterID.Int32 == b.WinnerRosterID.Int32
+			card.Slot2Winner = b.Slot2RosterID.Valid && b.Slot2RosterID.Int32 == b.WinnerRosterID.Int32
+		}
+		if b.Slot1RosterID.Valid && b.Slot2RosterID.Valid {
+			key := rosterPairKey(b.Slot1RosterID.Int32, b.Slot2RosterID.Int32)
+			if m, ok := playoffMatchupByPair[key]; ok {
+				card.Week = m.Week
+				if m.HomeRosterID == b.Slot1RosterID.Int32 {
+					card.Slot1Score = m.HomeScore
+					card.Slot2Score = m.AwayScore
+				} else {
+					card.Slot1Score = m.AwayScore
+					card.Slot2Score = m.HomeScore
+				}
+			}
+		}
+		byRound[b.RoundNum] = append(byRound[b.RoundNum], card)
+	}
+
+	roundNums := make([]int32, 0, len(byRound))
+	for rn := range byRound {
+		roundNums = append(roundNums, rn)
+	}
+	sort.Slice(roundNums, func(i, j int) bool {
+		return roundNums[i] < roundNums[j]
+	})
+
+	rounds := make([]matchupsview.BracketRound, 0, len(roundNums))
+	for _, rn := range roundNums {
+		cards := byRound[rn]
+		sort.Slice(cards, func(i, j int) bool {
+			if cards[i].IsChampionship != cards[j].IsChampionship {
+				return cards[i].IsChampionship
+			}
+			pi, pj := cards[i].Placement, cards[j].Placement
+			if (pi == 0) != (pj == 0) {
+				return pi == 0
+			}
+			if pi != pj {
+				return pi < pj
+			}
+			return cards[i].MatchupID < cards[j].MatchupID
+		})
+		rounds = append(rounds, matchupsview.BracketRound{
+			RoundNum: rn,
+			Label:    bracketRoundLabel(isWinners, rn, maxRound),
+			Matchups: cards,
+		})
+	}
+	return rounds
+}
+
+func bracketSlotLabel(rosterID sql.NullInt32, sourceMatchupID sql.NullInt32, sourceResult sql.NullString, teamsByRosterID map[int32]sleeperdb.Team) (string, string) {
+	if rosterID.Valid {
+		team := teamsByRosterID[rosterID.Int32]
+		return sleeperMatchupTeamLabel(team, rosterID.Int32), sleeperTeamOwnerLabel(team)
+	}
+	if sourceMatchupID.Valid {
+		result := strings.ToLower(strings.TrimSpace(sourceResult.String))
+		switch result {
+		case "l", "loser":
+			return fmt.Sprintf("Loser of M%d", sourceMatchupID.Int32), ""
+		default:
+			return fmt.Sprintf("Winner of M%d", sourceMatchupID.Int32), ""
+		}
+	}
+	return "TBD", ""
+}
+
+func bracketRoundLabel(isWinners bool, roundNum, maxRound int32) string {
+	if isWinners {
+		if roundNum == maxRound {
+			return "Finals"
+		}
+		if maxRound >= 2 && roundNum == maxRound-1 {
+			return "Semifinals"
+		}
+	}
+	return fmt.Sprintf("Round %d", roundNum)
+}
+
+func bracketPlacementLabel(isWinners, isToiletBowl bool, placement sql.NullInt32) string {
+	if !placement.Valid || placement.Int32 <= 0 {
+		return ""
+	}
+	if isWinners {
+		switch placement.Int32 {
+		case 1:
+			return "Championship"
+		case 3:
+			return "3rd Place"
+		case 5:
+			return "5th Place"
+		default:
+			return fmt.Sprintf("Placement #%d", placement.Int32)
+		}
+	}
+	if isToiletBowl {
+		switch placement.Int32 {
+		case 1:
+			return "Toilet Bowl (Last Place)"
+		case 3:
+			return "3rd-to-Last"
+		default:
+			return fmt.Sprintf("Losers Placement #%d", placement.Int32)
+		}
+	}
+	if placement.Int32 == 1 {
+		return "Consolation Final"
+	}
+	return fmt.Sprintf("Consolation #%d", placement.Int32)
 }
 
 func normalizeESPNMatchups(rows []db.GetMatchupsByLeagueIdRow) []matchupsview.MatchupRow {

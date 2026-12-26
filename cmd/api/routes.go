@@ -68,6 +68,7 @@ func (app *application) routes() http.Handler {
 	router.HandlerFunc(http.MethodGet, "/app/fragments/matchups-table", app.requireAuthenticated(app.appMatchupsTableFragmentHandler))
 	router.HandlerFunc(http.MethodGet, "/app/fragments/matchups-week/:week", app.requireAuthenticated(app.appMatchupsWeekFragmentHandler))
 	router.HandlerFunc(http.MethodGet, "/app/fragments/matchups-lineups", app.requireAuthenticated(app.appMatchupLineupsFragmentHandler))
+	router.HandlerFunc(http.MethodGet, "/app/fragments/matchups-bracket", app.requireAuthenticated(app.appMatchupsBracketFragmentHandler))
 	router.HandlerFunc(http.MethodGet, "/app/fragments/draft-page", app.requireAuthenticated(app.appDraftsPageFragmentHandler))
 	router.HandlerFunc(http.MethodGet, "/app/fragments/draft-board", app.requireAuthenticated(app.appDraftBoardFragmentHandler))
 	router.HandlerFunc(http.MethodGet, "/app/fragments/draft-board/:id", app.requireAuthenticated(app.appDraftBoardByIDFragmentHandler))
