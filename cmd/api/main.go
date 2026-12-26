@@ -165,6 +165,7 @@ func main() {
 		MaxAge:   3600 * 24, // 24 hours
 		HttpOnly: true,
 		Secure:   envCfg.env == "production", // Only secure in production
+		SameSite: http.SameSiteLaxMode,
 	})
 
 	dbConn, err := openDB(cfg.db)

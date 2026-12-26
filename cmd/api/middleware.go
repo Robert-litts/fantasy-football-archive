@@ -22,10 +22,24 @@ func (app *application) recoverPanic(next http.Handler) http.Handler {
 
 func (app *application) requireAuthenticated(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		session, _ := app.sessionStore.Get(r, "auth-session")
-		authenticated, ok := session.Values["authenticated"].(bool)
+		session, err := app.sessionStore.Get(r, "auth-session")
+		if err != nil {
+			app.logger.Warn("failed to load session", "error", err)
+		}
 
-		if !ok || !authenticated {
+		var authenticated bool
+		if err == nil && session != nil {
+			val, ok := session.Values["authenticated"].(bool)
+			authenticated = ok && val
+		}
+
+		if !authenticated {
+			w.Header().Add("Vary", "HX-Request")
+			if isHTMXPartialRequest(r) {
+				w.Header().Set("HX-Redirect", "/")
+				w.WriteHeader(http.StatusOK)
+				return
+			}
 			// Redirect to login page if not authenticated
 			http.Redirect(w, r, "/", http.StatusSeeOther)
 			return

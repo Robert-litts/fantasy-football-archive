@@ -244,39 +244,6 @@ templ Stats(pageData appstats.PageData) {
 					</div>
 				</div>
 			</div>
-
-			<script>
-				(function() {
-					const root = document.getElementById("stats-tabs");
-					if (!root) {
-						return;
-					}
-					const buttons = root.querySelectorAll("[data-stats-tab-button]");
-					const panels = root.querySelectorAll("[data-stats-tab-panel]");
-
-					function setActiveTab(tabName) {
-						buttons.forEach(function(button) {
-							const isActive = button.dataset.statsTabButton === tabName;
-							button.setAttribute("aria-selected", isActive ? "true" : "false");
-							button.classList.toggle("bg-gray-800", isActive);
-							button.classList.toggle("text-white", isActive);
-							button.classList.toggle("border-blue-500", isActive);
-							button.classList.toggle("text-gray-400", !isActive);
-						});
-						panels.forEach(function(panel) {
-							panel.classList.toggle("hidden", panel.dataset.statsTabPanel !== tabName);
-						});
-					}
-
-					buttons.forEach(function(button) {
-						button.addEventListener("click", function() {
-							setActiveTab(button.dataset.statsTabButton);
-						});
-					});
-
-					setActiveTab(root.dataset.defaultTab || "overview");
-				})();
-			</script>
 		</div>
 	</div>
 }

@@ -81,6 +81,7 @@ yarn-error.log*
 # Generated static assets
 internal/static/css/*
 internal/static/js/*
+!internal/static/js/app.js
 
 # Local build output
 /tmp/

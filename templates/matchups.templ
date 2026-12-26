@@ -44,38 +44,6 @@ templ Matchups(page matchupsview.PageData) {
 				<div id="matchups-content">
 					@MatchupsContent(page)
 				</div>
-				<script>
-					if (!window.__matchupsWeekTabsActiveBound) {
-						window.__matchupsWeekTabsActiveBound = true;
-						document.body.addEventListener("click", function (event) {
-							var closeButton = event.target.closest("[data-close-lineup-panel]");
-							if (closeButton) {
-								var slot = closeButton.closest("[data-lineup-slot]");
-								if (slot) {
-									slot.innerHTML = "";
-								}
-								return;
-							}
-							var button = event.target.closest("[data-matchups-week-tab]");
-							if (!button) {
-								return;
-							}
-							var tabs = button.closest("#matchups-week-tabs");
-							if (!tabs) {
-								return;
-							}
-							tabs.querySelectorAll("[data-matchups-week-tab]").forEach(function (tab) {
-								var isActive = tab === button;
-								tab.className = isActive ? tab.dataset.activeClass : tab.dataset.inactiveClass;
-								tab.setAttribute("aria-selected", isActive ? "true" : "false");
-							});
-							var label = document.getElementById("matchups-active-week-label");
-							if (label) {
-								label.textContent = button.dataset.weekLabel;
-							}
-						});
-					}
-				</script>
 			</div>
 		</div>
 	</div>

@@ -9,7 +9,9 @@ import (
 	"time"
 
 	"github.com/Robert-litts/fantasy-football-archive/internal/archive"
+	matchupsview "github.com/Robert-litts/fantasy-football-archive/internal/matchupsview"
 	"github.com/Robert-litts/fantasy-football-archive/internal/sleeperdb"
+	appstats "github.com/Robert-litts/fantasy-football-archive/internal/stats"
 )
 
 func TestAppShellNavigationAndFooter(t *testing.T) {
@@ -143,4 +145,54 @@ func TestSleeperDiagnosticsTemplateRendersReportsAndEmptyState(t *testing.T) {
 		}
 		assertContains(t, out.String(), "No Sleeper archive leagues found.")
 	})
+}
+
+func TestTemplatesHaveNoInlineScriptsAndLoginHasNoInlineStyle(t *testing.T) {
+	assertOnlyExternalScripts := func(name, html string) {
+		t.Helper()
+		rest := html
+		for {
+			idx := strings.Index(strings.ToLower(rest), "<script")
+			if idx == -1 {
+				break
+			}
+			end := strings.Index(rest[idx:], ">")
+			if end == -1 {
+				t.Fatalf("%s has unclosed <script tag", name)
+			}
+			tag := rest[idx : idx+end+1]
+			if !strings.Contains(tag, `src="/static/`) {
+				t.Fatalf("%s contains inline or non-local script tag: %s", name, tag)
+			}
+			rest = rest[idx+end+1:]
+		}
+	}
+
+	var shellOut bytes.Buffer
+	if err := AppShell("/app/home", Rules()).Render(context.Background(), &shellOut); err != nil {
+		t.Fatalf("render AppShell: %v", err)
+	}
+	assertOnlyExternalScripts("AppShell", shellOut.String())
+	assertContains(t, shellOut.String(), `src="/static/js/app.js"`)
+
+	var matchupsOut bytes.Buffer
+	if err := Matchups(matchupsview.PageData{}).Render(context.Background(), &matchupsOut); err != nil {
+		t.Fatalf("render Matchups: %v", err)
+	}
+	assertOnlyExternalScripts("Matchups", matchupsOut.String())
+
+	var statsOut bytes.Buffer
+	if err := Stats(appstats.PageData{}).Render(context.Background(), &statsOut); err != nil {
+		t.Fatalf("render Stats: %v", err)
+	}
+	assertOnlyExternalScripts("Stats", statsOut.String())
+
+	var loginOut bytes.Buffer
+	if err := Login().Render(context.Background(), &loginOut); err != nil {
+		t.Fatalf("render Login: %v", err)
+	}
+	assertOnlyExternalScripts("Login", loginOut.String())
+	if strings.Contains(strings.ToLower(loginOut.String()), "<style") {
+		t.Fatalf("Login should not contain inline <style> tag")
+	}
 }

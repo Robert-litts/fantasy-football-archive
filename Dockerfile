@@ -30,8 +30,5 @@ COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 # Copy the binary from builder (with embedded static files)
 COPY --from=builder /app/bin/api /api
 
-# Copy required template files (if not embedded)
-COPY --from=builder /app/templates /templates
-
 # Command to run
 ENTRYPOINT ["/api"]

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/Robert-litts/fantasy-football-archive/internal/archive"
 	"github.com/Robert-litts/fantasy-football-archive/internal/sleeperdb"
+	"github.com/gorilla/sessions"
 )
 
 func newUITestApp() *application {
@@ -156,5 +158,73 @@ func TestAuthenticatedAppIndexRedirectsToHome(t *testing.T) {
 				t.Fatalf("Location = %q; want /app/home", got)
 			}
 		})
+	}
+}
+
+func TestRequireAuthenticatedIsHTMXAwareAndFailsClosed(t *testing.T) {
+	t.Run("htmx partial returns 200 HX-Redirect with empty body", func(t *testing.T) {
+		app := newTestApplication()
+		req := httptest.NewRequest(http.MethodGet, "/app/stats", nil)
+		req.Header.Set("HX-Request", "true")
+		rr := httptest.NewRecorder()
+		app.routes().ServeHTTP(rr, req)
+
+		if rr.Code != http.StatusOK {
+			t.Fatalf("got status %d; want 200", rr.Code)
+		}
+		if got := rr.Header().Get("HX-Redirect"); got != "/" {
+			t.Fatalf("HX-Redirect = %q; want /", got)
+		}
+		if !strings.Contains(rr.Header().Get("Vary"), "HX-Request") {
+			t.Fatalf("Vary = %q; want HX-Request", rr.Header().Get("Vary"))
+		}
+		if rr.Body.Len() != 0 {
+			t.Fatalf("expected empty body for HX-Redirect, got %q", rr.Body.String())
+		}
+	})
+
+	t.Run("htmx history restore uses 303 redirect", func(t *testing.T) {
+		app := newTestApplication()
+		req := httptest.NewRequest(http.MethodGet, "/app/stats", nil)
+		req.Header.Set("HX-Request", "true")
+		req.Header.Set("HX-History-Restore-Request", "true")
+		rr := httptest.NewRecorder()
+		app.routes().ServeHTTP(rr, req)
+
+		if rr.Code != http.StatusSeeOther || rr.Header().Get("Location") != "/" {
+			t.Fatalf("got (%d, %q); want (303, /)", rr.Code, rr.Header().Get("Location"))
+		}
+	})
+
+	t.Run("session store error fails closed", func(t *testing.T) {
+		app := newTestApplication()
+		app.sessionStore = failingSaveSessionStore{
+			base:   sessions.NewCookieStore([]byte("test-session-key")),
+			getErr: errors.New("session store error"),
+		}
+		req := httptest.NewRequest(http.MethodGet, "/app/stats", nil)
+		rr := httptest.NewRecorder()
+		app.routes().ServeHTTP(rr, req)
+
+		if rr.Code != http.StatusSeeOther || rr.Header().Get("Location") != "/" {
+			t.Fatalf("got (%d, %q); want (303, /)", rr.Code, rr.Header().Get("Location"))
+		}
+	})
+}
+
+func TestStaticAppJSIsEmbeddedAndServed(t *testing.T) {
+	app := newTestApplication()
+	req := httptest.NewRequest(http.MethodGet, "/static/js/app.js", nil)
+	rr := httptest.NewRecorder()
+	app.routes().ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("got status %d; want 200", rr.Code)
+	}
+	body := rr.Body.String()
+	for _, want := range []string{"data-stats-tab-button", "data-matchups-week-tab", "data-close-lineup-panel", "htmx:afterSwap"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("app.js missing %q", want)
+		}
 	}
 }
