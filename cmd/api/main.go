@@ -15,6 +15,7 @@ import (
 	"github.com/Robert-litts/fantasy-football-archive/internal/archive"
 	"github.com/Robert-litts/fantasy-football-archive/internal/db"
 	"github.com/Robert-litts/fantasy-football-archive/internal/sleeperdb"
+	appstats "github.com/Robert-litts/fantasy-football-archive/internal/stats"
 	"github.com/go-redis/redis/v8"
 	"github.com/gorilla/sessions"
 	_ "github.com/lib/pq"
@@ -92,6 +93,7 @@ type application struct {
 	draftTime      DraftTimeLookup
 	espnPositions  ESPNAthletePositionLookup
 	seasonResults  func(*http.Request) (archive.SeasonResultList, error)
+	statsPageData  func(context.Context) (appstats.PageData, error)
 }
 
 func main() {

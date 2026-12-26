@@ -14,6 +14,7 @@ import (
 	"github.com/Robert-litts/fantasy-football-archive/internal/sleeperdb"
 	appstats "github.com/Robert-litts/fantasy-football-archive/internal/stats"
 	"github.com/Robert-litts/fantasy-football-archive/templates"
+	"github.com/julienschmidt/httprouter"
 )
 
 type statsArchiveLister interface {
@@ -44,8 +45,15 @@ type statsSeasonLoad struct {
 	Warning error
 }
 
+func (app *application) loadStatsPageData(ctx context.Context) (appstats.PageData, error) {
+	if app.statsPageData != nil {
+		return app.statsPageData(ctx)
+	}
+	return buildStatsPageData(ctx, app.archive, app.queries, app.sleeperQueries, app.sleeperQueries, app.sleeperQueries, app.config.ownerAliases)
+}
+
 func (app *application) statsHandler(w http.ResponseWriter, r *http.Request) {
-	pageData, err := buildStatsPageData(r.Context(), app.archive, app.queries, app.sleeperQueries, app.sleeperQueries, app.sleeperQueries, app.config.ownerAliases)
+	pageData, err := app.loadStatsPageData(r.Context())
 	if err != nil {
 		app.serverErrorResponse(w, r, err)
 		return
@@ -55,6 +63,31 @@ func (app *application) statsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	app.renderAppPage(w, r, "/app/stats", templates.Stats(pageData))
+}
+
+func (app *application) ownerProfileHandler(w http.ResponseWriter, r *http.Request) {
+	ownerParam := strings.TrimSpace(httprouter.ParamsFromContext(r.Context()).ByName("owner"))
+	if ownerParam == "" {
+		app.notFoundResponse(w, r)
+		return
+	}
+
+	pageData, err := app.loadStatsPageData(r.Context())
+	if err != nil {
+		app.serverErrorResponse(w, r, err)
+		return
+	}
+	for _, warning := range pageData.Warnings {
+		app.logger.Warn("stats aggregation warning", "warning", warning)
+	}
+
+	profile, ok := pageData.FindOwnerProfile(ownerParam)
+	if !ok {
+		app.notFoundResponse(w, r)
+		return
+	}
+
+	app.renderAppPage(w, r, "/app/stats", templates.OwnerProfile(profile, pageData))
 }
 
 type statsPageBuild struct {

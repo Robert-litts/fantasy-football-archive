@@ -3,6 +3,9 @@ package main
 import (
 	"context"
 	"database/sql"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/Robert-litts/fantasy-football-archive/internal/archive"
@@ -244,5 +247,135 @@ func TestParseOptionalStatsPointsErrorsOnlyForPresentBlanks(t *testing.T) {
 	}
 	if got, err := parseOptionalStatsPoints("97.32", true); err != nil || got != 9732 {
 		t.Fatalf("parseOptionalStatsPoints(\"97.32\", true) = (%d, %v), want (9732, nil)", got, err)
+	}
+}
+
+func TestOwnerProfileHandlerDirectHTMXAndNotFound(t *testing.T) {
+	pageData := appstats.BuildPageDataFromSeasons([]appstats.SeasonInput{
+		{
+			Year: 2024,
+			Teams: []appstats.TeamInput{
+				{Owner: "Alice Smith", Wins: 1, Losses: 0, FinalStanding: 1, PointsFor: appstats.PointsFromWhole(120), PointsAgainst: appstats.PointsFromWhole(100)},
+				{Owner: "Bob Jones", Wins: 0, Losses: 1, FinalStanding: 2, PointsFor: appstats.PointsFromWhole(100), PointsAgainst: appstats.PointsFromWhole(120)},
+			},
+			Matchups: []appstats.MatchupInput{
+				{Week: 1, HomePresent: true, AwayPresent: true, HomeOwner: "Alice Smith", HomeScore: appstats.PointsFromWhole(120), AwayOwner: "Bob Jones", AwayScore: appstats.PointsFromWhole(100)},
+			},
+		},
+	}, nil)
+
+	app := newTestApplication()
+	app.sessionStore = authenticatedTestStore{}
+	app.statsPageData = func(context.Context) (appstats.PageData, error) {
+		return pageData, nil
+	}
+	handler := app.routes()
+
+	t.Run("direct full shell with url-encoded owner", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/app/stats/owners/Alice%20Smith", nil)
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+
+		if rr.Code != http.StatusOK {
+			t.Fatalf("got status %d; want 200", rr.Code)
+		}
+		body := rr.Body.String()
+		if !strings.Contains(body, "<!doctype html>") {
+			t.Fatalf("expected full AppShell on direct request")
+		}
+		if !strings.Contains(body, "Alice Smith") || !strings.Contains(body, "Bob Jones") {
+			t.Fatalf("missing owner profile content")
+		}
+		if !strings.Contains(body, `aria-current="page"`) || !strings.Contains(body, `href="/app/stats"`) {
+			t.Fatalf("expected Stats nav link active on owner profile")
+		}
+	})
+
+	t.Run("htmx partial swap", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/app/stats/owners/Alice%20Smith", nil)
+		req.Header.Set("HX-Request", "true")
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+
+		if rr.Code != http.StatusOK {
+			t.Fatalf("got status %d; want 200", rr.Code)
+		}
+		body := rr.Body.String()
+		if strings.Contains(strings.ToLower(body), "<!doctype html>") {
+			t.Fatalf("expected partial response without doctype")
+		}
+		if !strings.Contains(body, "Alice Smith") || !strings.Contains(body, `hx-swap-oob="outerHTML"`) {
+			t.Fatalf("missing partial content or OOB nav")
+		}
+	})
+
+	t.Run("unknown owner returns 404", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/app/stats/owners/Nobody", nil)
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+
+		if rr.Code != http.StatusNotFound {
+			t.Fatalf("got status %d; want 404", rr.Code)
+		}
+	})
+}
+
+func TestNormalizeSleeperStatsSeasonExcludesLosersBracketFromPlayoffsAndH2H(t *testing.T) {
+	teams := []sleeperdb.Team{
+		{LeagueID: 2001, RosterID: 1, OwnerID: "w1", DisplayName: sqlNullString("Alice"), TeamName: "Alice", Wins: 10, Losses: 4, PointsFor: "1500.00", PointsAgainst: "1300.00", FinalStanding: 1},
+		{LeagueID: 2001, RosterID: 2, OwnerID: "w2", DisplayName: sqlNullString("Bob"), TeamName: "Bob", Wins: 9, Losses: 5, PointsFor: "1450.00", PointsAgainst: "1320.00", FinalStanding: 2},
+		{LeagueID: 2001, RosterID: 3, OwnerID: "l1", DisplayName: sqlNullString("Carol"), TeamName: "Carol", Wins: 4, Losses: 10, PointsFor: "1200.00", PointsAgainst: "1450.00", FinalStanding: 3},
+		{LeagueID: 2001, RosterID: 4, OwnerID: "l2", DisplayName: sqlNullString("Dave"), TeamName: "Dave", Wins: 3, Losses: 11, PointsFor: "1150.00", PointsAgainst: "1480.00", FinalStanding: 4},
+	}
+	matchups := []sleeperdb.Matchup{
+		// Both games are tagged WINNERS_BRACKET in sleeper_archive.matchups.
+		{LeagueID: 2001, Week: 17, MatchupID: 1, RosterID: 1, OpponentRosterID: sqlNullInt32(2), Points: "150.00", IsPlayoff: true, MatchupType: "WINNERS_BRACKET"},
+		{LeagueID: 2001, Week: 17, MatchupID: 1, RosterID: 2, OpponentRosterID: sqlNullInt32(1), Points: "130.00", IsPlayoff: true, MatchupType: "WINNERS_BRACKET"},
+		{LeagueID: 2001, Week: 16, MatchupID: 2, RosterID: 3, OpponentRosterID: sqlNullInt32(4), Points: "90.00", IsPlayoff: true, MatchupType: "WINNERS_BRACKET"},
+		{LeagueID: 2001, Week: 16, MatchupID: 2, RosterID: 4, OpponentRosterID: sqlNullInt32(3), Points: "125.00", IsPlayoff: true, MatchupType: "WINNERS_BRACKET"},
+	}
+	brackets := []sleeperdb.PlayoffBracketMatchup{
+		{BracketType: "WINNERS_BRACKET", RoundNum: 1, MatchupID: 1, Placement: sqlNullInt32(1), Slot1RosterID: sqlNullInt32(1), Slot2RosterID: sqlNullInt32(2), WinnerRosterID: sqlNullInt32(1), LoserRosterID: sqlNullInt32(2)},
+		{BracketType: "LOSERS_BRACKET", RoundNum: 1, MatchupID: 1, Placement: sqlNullInt32(1), Slot1RosterID: sqlNullInt32(3), Slot2RosterID: sqlNullInt32(4), WinnerRosterID: sqlNullInt32(3), LoserRosterID: sqlNullInt32(4)},
+	}
+
+	seasonTeams, seasonMatchups, err := normalizeSleeperStatsSeason(
+		archive.LeagueSummary{Provider: archive.ProviderSleeper, ID: 2001, Season: 2024},
+		teams,
+		matchups,
+		brackets,
+	)
+	if err != nil {
+		t.Fatalf("normalizeSleeperStatsSeason: %v", err)
+	}
+	page := appstats.BuildPageDataFromSeasons([]appstats.SeasonInput{{
+		Year:     2024,
+		Teams:    seasonTeams,
+		Matchups: seasonMatchups,
+	}}, map[string]string{"w1": "Alice", "w2": "Bob", "l1": "Carol", "l2": "Dave"})
+
+	appearances := make(map[string]int, len(page.OwnerTotals))
+	for _, o := range page.OwnerTotals {
+		appearances[o.Owner] = o.PlayoffAppearances
+	}
+	if appearances["Alice"] != 1 || appearances["Bob"] != 1 {
+		t.Fatalf("winners bracket appearances = %#v, want Alice=1 Bob=1", appearances)
+	}
+	if appearances["Carol"] != 0 || appearances["Dave"] != 0 {
+		t.Fatalf("losers bracket appearances = %#v, want Carol=0 Dave=0", appearances)
+	}
+	if len(page.PlayoffOwnerTotals) != 2 {
+		t.Fatalf("PlayoffOwnerTotals len = %d, want 2 (Alice, Bob only)", len(page.PlayoffOwnerTotals))
+	}
+	carolProfile, ok := page.FindOwnerProfile("Carol")
+	if !ok {
+		t.Fatal("missing Carol profile")
+	}
+	if len(carolProfile.HeadToHead) != 0 {
+		t.Fatalf("Carol HeadToHead = %#v, want empty (losers bracket excluded)", carolProfile.HeadToHead)
+	}
+	aliceProfile, ok := page.FindOwnerProfile("Alice")
+	if !ok || len(aliceProfile.HeadToHead) != 1 || aliceProfile.HeadToHead[0].Opponent != "Bob" || aliceProfile.HeadToHead[0].PlayoffWins != 1 {
+		t.Fatalf("Alice HeadToHead = %#v, want 1 playoff win vs Bob", aliceProfile.HeadToHead)
 	}
 }

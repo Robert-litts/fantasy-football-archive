@@ -1,0 +1,229 @@
+package templates
+
+import (
+	"strconv"
+
+	appstats "github.com/Robert-litts/fantasy-football-archive/internal/stats"
+)
+
+templ OwnerProfile(profile appstats.OwnerProfile, pageData appstats.PageData) {
+	<div class="min-h-screen px-4 py-8 bg-gray-900 text-white">
+		<div class="max-w-7xl mx-auto space-y-8">
+			<div>
+				<a
+					href="/app/stats"
+					hx-get="/app/stats"
+					hx-target="#app-main"
+					hx-swap="innerHTML"
+					hx-push-url="true"
+					class="inline-flex items-center gap-2 rounded-full border border-slate-700 bg-slate-900 px-4 py-2 text-xs font-semibold uppercase tracking-[0.18em] text-slate-300 transition hover:border-amber-300/50 hover:text-amber-200"
+				>
+					← Back to stats
+				</a>
+			</div>
+
+			if pageData.SleeperMessage != "" {
+				<div role="status" class="rounded-2xl border border-amber-500/30 bg-amber-500/10 px-5 py-4 text-amber-100">
+					<div class="text-xs font-bold uppercase tracking-[0.22em]">
+						if pageData.SleeperAvailable {
+							Sleeper archive status
+						} else {
+							Sleeper archive unavailable
+						}
+					</div>
+					<div class="mt-1 text-sm">{ pageData.SleeperMessage }</div>
+				</div>
+			}
+
+			<div class="rounded-3xl border border-gray-700 bg-gradient-to-br from-gray-800 via-gray-900 to-gray-950 p-8 shadow-2xl">
+				<div class="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+					<div class="space-y-2">
+						<p class="text-xs font-semibold uppercase tracking-[0.3em] text-amber-300">Owner career profile</p>
+						<h1 class="text-4xl font-black tracking-tight text-white">{ profile.Owner }</h1>
+						<p class="text-sm text-gray-300">
+							Rank #{ strconv.Itoa(profile.Summary.Rank) } all-time · { strconv.Itoa(profile.Summary.Seasons) } seasons · { profile.Summary.PointsFor.String() } PF · { profile.Summary.PointsAgainst.String() } PA · { statsNumber(profile.Summary.AveragePointsFor) } avg PF/season
+						</p>
+					</div>
+					<div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+						<div class="rounded-2xl border border-gray-700 bg-gray-800/70 px-4 py-3 text-center">
+							<div class="text-xs uppercase tracking-wide text-gray-400">Record</div>
+							<div class="mt-1 text-xl font-bold text-white">{ statsRecordLine(profile.Summary.Wins, profile.Summary.Losses, profile.Summary.Ties) }</div>
+						</div>
+						<div class="rounded-2xl border border-gray-700 bg-gray-800/70 px-4 py-3 text-center">
+							<div class="text-xs uppercase tracking-wide text-gray-400">Win %</div>
+							<div class="mt-1 text-xl font-bold text-white">{ statsPct(profile.Summary.WinPct) }</div>
+						</div>
+						<div class="rounded-2xl border border-amber-400/30 bg-amber-500/10 px-4 py-3 text-center">
+							<div class="text-xs uppercase tracking-wide text-amber-200/80">Titles</div>
+							<div class="mt-1 text-xl font-bold text-amber-200">{ strconv.Itoa(profile.Summary.Titles) }</div>
+						</div>
+						<div class="rounded-2xl border border-gray-700 bg-gray-800/70 px-4 py-3 text-center">
+							<div class="text-xs uppercase tracking-wide text-gray-400">Playoffs</div>
+							<div class="mt-1 text-xl font-bold text-white">
+								{ strconv.Itoa(profile.Summary.PlayoffAppearances) }
+								if profile.HasPlayoffs {
+									<span class="block text-xs font-normal text-gray-400">({ statsPlayoffRecordLine(profile.Playoffs.Wins, profile.Playoffs.Losses) })</span>
+								}
+							</div>
+						</div>
+					</div>
+				</div>
+
+				if profile.FavoriteOpponent != nil || profile.Nemesis != nil {
+					<div class="mt-6 flex flex-wrap gap-3">
+						if profile.FavoriteOpponent != nil {
+							<div class="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-xs text-emerald-100">
+								<span class="font-bold uppercase tracking-[0.16em]">Favorite opponent:</span>
+								<a
+									href={ templ.SafeURL(ownerProfileURL(profile.FavoriteOpponent.Opponent)) }
+									hx-get={ ownerProfileURL(profile.FavoriteOpponent.Opponent) }
+									hx-target="#app-main"
+									hx-swap="innerHTML"
+									hx-push-url="true"
+									class="ml-1.5 font-semibold underline hover:text-white"
+								>{ profile.FavoriteOpponent.Opponent }</a>
+								<span class="ml-1.5">({ statsH2HRecord(*profile.FavoriteOpponent) })</span>
+							</div>
+						}
+						if profile.Nemesis != nil {
+							<div class="rounded-full border border-rose-500/30 bg-rose-500/10 px-4 py-2 text-xs text-rose-100">
+								<span class="font-bold uppercase tracking-[0.16em]">Nemesis:</span>
+								<a
+									href={ templ.SafeURL(ownerProfileURL(profile.Nemesis.Opponent)) }
+									hx-get={ ownerProfileURL(profile.Nemesis.Opponent) }
+									hx-target="#app-main"
+									hx-swap="innerHTML"
+									hx-push-url="true"
+									class="ml-1.5 font-semibold underline hover:text-white"
+								>{ profile.Nemesis.Opponent }</a>
+								<span class="ml-1.5">({ statsH2HRecord(*profile.Nemesis) })</span>
+							</div>
+						}
+					</div>
+				}
+			</div>
+
+			if profile.BestWeek != nil || profile.WorstWeek != nil || profile.BiggestWin != nil || profile.ClosestWin != nil {
+				<div class="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+					if profile.BestWeek != nil {
+						@StatsHighlightCard(*profile.BestWeek)
+					}
+					if profile.WorstWeek != nil {
+						@StatsHighlightCard(*profile.WorstWeek)
+					}
+					if profile.BiggestWin != nil {
+						@StatsHighlightCard(*profile.BiggestWin)
+					}
+					if profile.ClosestWin != nil {
+						@StatsHighlightCard(*profile.ClosestWin)
+					}
+				</div>
+			}
+
+			<div class="overflow-hidden rounded-3xl border border-gray-700 bg-gray-800/80 shadow-xl">
+				<div class="border-b border-gray-700 px-6 py-5">
+					<h2 class="text-2xl font-bold text-white">Head-to-head vs all opponents</h2>
+					<p class="mt-1 text-sm text-gray-400">Regular season and winners-bracket playoff matchups combined.</p>
+				</div>
+				<div class="overflow-x-auto">
+					<table class="min-w-full divide-y divide-gray-700">
+						<thead class="bg-gray-900/80">
+							<tr>
+								<th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-400">Opponent</th>
+								<th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-400">Record</th>
+								<th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-400">Playoffs</th>
+								<th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-400">Win %</th>
+								<th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-400">PF</th>
+								<th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-400">PA</th>
+								<th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-400">Diff</th>
+							</tr>
+						</thead>
+						<tbody class="divide-y divide-gray-700 bg-gray-800/60">
+							for _, cell := range profile.HeadToHead {
+								<tr class="transition-colors hover:bg-gray-700/40">
+									<td class="px-4 py-3 text-sm font-semibold text-white">
+										<a
+											href={ templ.SafeURL(ownerProfileURL(cell.Opponent)) }
+											hx-get={ ownerProfileURL(cell.Opponent) }
+											hx-target="#app-main"
+											hx-swap="innerHTML"
+											hx-push-url="true"
+											class="hover:text-amber-300 transition-colors"
+										>{ cell.Opponent }</a>
+									</td>
+									<td class="px-4 py-3 text-sm text-gray-200">{ statsH2HRecord(cell) }</td>
+									<td class="px-4 py-3 text-sm text-gray-300">
+										if cell.PlayoffWins + cell.PlayoffLosses > 0 {
+											{ statsPlayoffRecordLine(cell.PlayoffWins, cell.PlayoffLosses) }
+										} else {
+											—
+										}
+									</td>
+									<td class="px-4 py-3 text-sm text-gray-300">{ statsPct(cell.WinPct) }</td>
+									<td class="px-4 py-3 text-sm text-gray-300">{ cell.PointsFor.String() }</td>
+									<td class="px-4 py-3 text-sm text-gray-300">{ cell.PointsAgainst.String() }</td>
+									<td class={
+										"px-4 py-3 text-sm font-medium",
+										templ.KV("text-emerald-300", cell.PointsFor > cell.PointsAgainst),
+										templ.KV("text-rose-300", cell.PointsFor < cell.PointsAgainst),
+										templ.KV("text-gray-300", cell.PointsFor == cell.PointsAgainst),
+									}>
+										{ (cell.PointsFor - cell.PointsAgainst).String() }
+									</td>
+								</tr>
+							}
+							if len(profile.HeadToHead) == 0 {
+								<tr>
+									<td colspan="7" class="px-4 py-8 text-center text-sm text-gray-400">No head-to-head opponents recorded yet.</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			</div>
+
+			<div class="overflow-hidden rounded-3xl border border-gray-700 bg-gray-800/80 shadow-xl">
+				<div class="border-b border-gray-700 px-6 py-5">
+					<h2 class="text-2xl font-bold text-white">Season-by-season history</h2>
+					<p class="mt-1 text-sm text-gray-400">Complete archive of every season played, newest first.</p>
+				</div>
+				<div class="overflow-x-auto">
+					<table class="min-w-full divide-y divide-gray-700">
+						<thead class="bg-gray-900/80">
+							<tr>
+								<th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-400">Season</th>
+								<th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-400">Record</th>
+								<th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-400">Win %</th>
+								<th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-400">PF</th>
+								<th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-400">PA</th>
+								<th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-400">Finish</th>
+							</tr>
+						</thead>
+						<tbody class="divide-y divide-gray-700 bg-gray-800/60">
+							for _, season := range profile.Seasons {
+								<tr class="transition-colors hover:bg-gray-700/40">
+									<td class="px-4 py-3 text-sm font-semibold text-white">{ strconv.Itoa(season.Year) }</td>
+									<td class="px-4 py-3 text-sm text-gray-300">{ statsRecordLine(season.Wins, season.Losses, season.Ties) }</td>
+									<td class="px-4 py-3 text-sm text-gray-300">{ statsPct(season.WinPct) }</td>
+									<td class="px-4 py-3 text-sm text-gray-300">{ season.PointsFor.String() }</td>
+									<td class="px-4 py-3 text-sm text-gray-300">{ season.PointsAgainst.String() }</td>
+									<td class="px-4 py-3 text-sm text-gray-300">
+										{ strconv.Itoa(season.FinalStanding) }
+										if season.FinalStanding == 1 {
+											<span class="ml-2 rounded-full border border-amber-300/40 bg-amber-300/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.16em] text-amber-200">Champion</span>
+										}
+									</td>
+								</tr>
+							}
+							if len(profile.Seasons) == 0 {
+								<tr>
+									<td colspan="6" class="px-4 py-8 text-center text-sm text-gray-400">No seasons recorded.</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			</div>
+		</div>
+	</div>
+}

@@ -585,6 +585,7 @@ func normalizeSleeperMatchups(rows []sleeperdb.Matchup, teams []sleeperdb.Team, 
 	}
 
 	championship := resolveSleeperChampionship(brackets, teams)
+	bracketClass := classifySleeperBracketMatchupType(brackets)
 	rowsByKey := make(map[string]sleeperdb.Matchup, len(rows))
 	for _, row := range rows {
 		rowsByKey[sleeperMatchupRosterKey(row.Week, row.MatchupID, row.RosterID)] = row
@@ -649,7 +650,7 @@ func normalizeSleeperMatchups(rows []sleeperdb.Matchup, teams []sleeperdb.Team, 
 			AwayPresent:  awayPresent,
 			AwayWinner:   awayWinner,
 			IsPlayoff:    home.IsPlayoff,
-			MatchupType:  home.MatchupType,
+			MatchupType:  bracketClass.matchupTypeFor(home.RosterID, away.RosterID, awayPresent, home.IsPlayoff, home.MatchupType),
 		})
 	}
 
@@ -786,6 +787,70 @@ func (r sleeperChampionshipResolution) valid() bool {
 	return r.OfficialWinnerRosterID == r.FirstRosterID || r.OfficialWinnerRosterID == r.SecondRosterID
 }
 
+type sleeperBracketClassification struct {
+	hasBrackets    bool
+	winnersPairs   map[string]bool
+	losersPairs    map[string]bool
+	winnersRosters map[int32]bool
+	losersRosters  map[int32]bool
+}
+
+func classifySleeperBracketMatchupType(brackets []sleeperdb.PlayoffBracketMatchup) sleeperBracketClassification {
+	c := sleeperBracketClassification{
+		hasBrackets:    len(brackets) > 0,
+		winnersPairs:   make(map[string]bool),
+		losersPairs:    make(map[string]bool),
+		winnersRosters: make(map[int32]bool),
+		losersRosters:  make(map[int32]bool),
+	}
+	for _, b := range brackets {
+		pairs := c.losersPairs
+		rosters := c.losersRosters
+		if isSleeperWinnersBracket(b.BracketType) {
+			pairs = c.winnersPairs
+			rosters = c.winnersRosters
+		}
+		if b.Slot1RosterID.Valid && b.Slot2RosterID.Valid {
+			pairs[rosterPairKey(b.Slot1RosterID.Int32, b.Slot2RosterID.Int32)] = true
+		}
+		if b.WinnerRosterID.Valid && b.LoserRosterID.Valid {
+			pairs[rosterPairKey(b.WinnerRosterID.Int32, b.LoserRosterID.Int32)] = true
+		}
+		for _, id := range []sql.NullInt32{b.Slot1RosterID, b.Slot2RosterID, b.WinnerRosterID, b.LoserRosterID} {
+			if id.Valid && id.Int32 > 0 {
+				rosters[id.Int32] = true
+			}
+		}
+	}
+	return c
+}
+
+func (c sleeperBracketClassification) matchupTypeFor(homeRosterID, awayRosterID int32, awayPresent, isPlayoff bool, rawType string) string {
+	if !isPlayoff || !c.hasBrackets {
+		return rawType
+	}
+	if awayPresent {
+		pair := rosterPairKey(homeRosterID, awayRosterID)
+		if c.winnersPairs[pair] {
+			return "WINNERS_BRACKET"
+		}
+		if c.losersPairs[pair] {
+			return "LOSERS_BRACKET"
+		}
+		if len(c.losersRosters) > 0 && c.losersRosters[homeRosterID] && c.losersRosters[awayRosterID] && !c.winnersRosters[homeRosterID] && !c.winnersRosters[awayRosterID] {
+			return "LOSERS_BRACKET"
+		}
+		return rawType
+	}
+	if c.winnersRosters[homeRosterID] {
+		return "WINNERS_BRACKET"
+	}
+	if c.losersRosters[homeRosterID] || (len(c.winnersRosters) > 0 && len(c.losersRosters) > 0) {
+		return "LOSERS_BRACKET"
+	}
+	return rawType
+}
+
 func isSleeperWinnersBracket(bracketType string) bool {
 	normalized := strings.ToLower(strings.TrimSpace(bracketType))
 	return strings.Contains(normalized, "winner")
@@ -901,6 +966,9 @@ func matchupTypeLabel(isPlayoff, isChampionship bool, matchupType string, curren
 			return "Placement Game"
 		}
 		return fmt.Sprintf("Playoffs Round %d", round)
+	}
+	if isPlayoff && matchupType == "LOSERS_BRACKET" {
+		return "Losers Bracket"
 	}
 	if isPlayoff {
 		return fallback(matchupType, "Playoffs")

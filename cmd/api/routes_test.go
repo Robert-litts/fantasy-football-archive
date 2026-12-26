@@ -74,6 +74,7 @@ func TestUnauthenticatedAppRoutesRedirectToLogin(t *testing.T) {
 		"/app/drafts/1",
 		"/app/draftboard",
 		"/app/stats",
+		"/app/stats/owners/Alice",
 		"/app/rules",
 		"/app/diagnostics/sleeper",
 		"/app/fragments/user-info",

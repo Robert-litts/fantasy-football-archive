@@ -2,8 +2,37 @@ package templates
 
 import (
 	appstats "github.com/Robert-litts/fantasy-football-archive/internal/stats"
+	"net/url"
 	"strconv"
 )
+
+func ownerProfileURL(owner string) string {
+	return "/app/stats/owners/" + url.PathEscape(owner)
+}
+
+func statsH2HRecord(cell appstats.HeadToHeadCell) string {
+	if cell.Ties > 0 {
+		return strconv.Itoa(cell.Wins) + "-" + strconv.Itoa(cell.Losses) + "-" + strconv.Itoa(cell.Ties)
+	}
+	return strconv.Itoa(cell.Wins) + "-" + strconv.Itoa(cell.Losses)
+}
+
+func h2hCellClass(cell appstats.HeadToHeadCell) string {
+	base := "px-3 py-3 text-center text-xs whitespace-nowrap border-l border-gray-700/60"
+	if cell.IsSelf {
+		return base + " bg-gray-900/90 text-gray-600"
+	}
+	if cell.Games == 0 {
+		return base + " bg-gray-800/40 text-gray-500"
+	}
+	if cell.Wins > cell.Losses {
+		return base + " bg-emerald-500/15 text-emerald-100"
+	}
+	if cell.Losses > cell.Wins {
+		return base + " bg-rose-500/15 text-rose-100"
+	}
+	return base + " bg-slate-700/30 text-slate-200"
+}
 
 func statsNumber(value float64) string {
 	if value == float64(int(value)) {
@@ -69,6 +98,7 @@ templ Stats(pageData appstats.PageData) {
 						@StatsTabButton("overview", "Overview")
 						@StatsTabButton("regular-season", "Regular Season")
 						@StatsTabButton("playoffs", "Playoffs")
+						@StatsTabButton("head-to-head", "Head-to-Head")
 					</div>
 				</div>
 
@@ -167,6 +197,52 @@ templ Stats(pageData appstats.PageData) {
 						@StatsChampionshipTimeline(pageData.Champions, "Championship timeline", "Verified championship results from explicitly identified title games, shown in one postseason-only view.")
 					</div>
 				</div>
+
+				<div data-stats-tab-panel="head-to-head" class="hidden space-y-8">
+					<div class="rounded-3xl border border-gray-700 bg-gray-800/80 p-6 shadow-xl">
+						<h2 class="text-2xl font-bold text-white">Head-to-head rivalries</h2>
+						<p class="mt-1 text-sm text-gray-400">All-time owner matchups across regular season and winners-bracket playoffs (excluding consolation and losers-bracket games). Click any owner name for a full career profile.</p>
+					</div>
+
+					if len(pageData.RivalryHighlights) > 0 {
+						<div class="grid gap-4 md:grid-cols-3">
+							for _, rivalry := range pageData.RivalryHighlights {
+								<div class="rounded-3xl border border-gray-700 bg-gradient-to-br from-gray-800 to-gray-900 p-5 shadow-xl">
+									<div class="text-xs uppercase tracking-[0.2em] text-blue-300">{ rivalry.Label }</div>
+									<div class="mt-3 text-3xl font-black text-white">{ rivalry.Summary }</div>
+									<div class="mt-3 text-sm font-semibold text-white">
+										<a
+											href={ templ.SafeURL(ownerProfileURL(rivalry.OwnerA)) }
+											hx-get={ ownerProfileURL(rivalry.OwnerA) }
+											hx-target="#app-main"
+											hx-swap="innerHTML"
+											hx-push-url="true"
+											class="hover:text-amber-300 transition-colors"
+										>{ rivalry.OwnerA }</a>
+										<span class="mx-1.5 text-gray-500">vs</span>
+										<a
+											href={ templ.SafeURL(ownerProfileURL(rivalry.OwnerB)) }
+											hx-get={ ownerProfileURL(rivalry.OwnerB) }
+											hx-target="#app-main"
+											hx-swap="innerHTML"
+											hx-push-url="true"
+											class="hover:text-amber-300 transition-colors"
+										>{ rivalry.OwnerB }</a>
+									</div>
+									<div class="mt-1 text-xs text-gray-400">{ rivalry.Detail }</div>
+								</div>
+							}
+						</div>
+					}
+
+					<div class="overflow-hidden rounded-3xl border border-gray-700 bg-gray-800/80 shadow-xl">
+						<div class="border-b border-gray-700 px-6 py-5">
+							<h2 class="text-2xl font-bold text-white">Head-to-head matrix</h2>
+							<p class="mt-1 text-sm text-gray-400">Read each row as that owner's record against the column opponent. Playoff splits show winners-bracket meetings only.</p>
+						</div>
+						@StatsHeadToHeadMatrix(pageData.HeadToHeadOwners, pageData.HeadToHeadRows)
+					</div>
+				</div>
 			</div>
 
 			<script>
@@ -242,7 +318,14 @@ templ StatsOwnerTotalsTable(owners []appstats.OwnerTotal, showTitles bool, showP
 					<tr class="transition-colors hover:bg-gray-700/40">
 						<td class="px-4 py-4 text-sm text-gray-300">{ strconv.Itoa(owner.Rank) }</td>
 						<td class="px-4 py-4 text-sm font-semibold text-white">
-							<div>{ owner.Owner }</div>
+							<a
+								href={ templ.SafeURL(ownerProfileURL(owner.Owner)) }
+								hx-get={ ownerProfileURL(owner.Owner) }
+								hx-target="#app-main"
+								hx-swap="innerHTML"
+								hx-push-url="true"
+								class="hover:text-amber-300 transition-colors"
+							>{ owner.Owner }</a>
 							<div class="text-xs text-gray-400">{ strconv.Itoa(owner.Seasons) } seasons</div>
 						</td>
 						<td class="px-4 py-4 text-sm text-gray-300">{ statsRecordLine(owner.Wins, owner.Losses, owner.Ties) }</td>
@@ -282,7 +365,16 @@ templ StatsPlayoffOwnerTotalsTable(owners []appstats.PlayoffOwnerTotal) {
 				for _, owner := range owners {
 					<tr class="transition-colors hover:bg-gray-700/40">
 						<td class="px-4 py-4 text-sm text-gray-300">{ strconv.Itoa(owner.Rank) }</td>
-						<td class="px-4 py-4 text-sm font-semibold text-white">{ owner.Owner }</td>
+						<td class="px-4 py-4 text-sm font-semibold text-white">
+							<a
+								href={ templ.SafeURL(ownerProfileURL(owner.Owner)) }
+								hx-get={ ownerProfileURL(owner.Owner) }
+								hx-target="#app-main"
+								hx-swap="innerHTML"
+								hx-push-url="true"
+								class="hover:text-amber-300 transition-colors"
+							>{ owner.Owner }</a>
+						</td>
 						<td class="px-4 py-4 text-sm text-gray-300">{ strconv.Itoa(owner.Appearances) }</td>
 						<td class="px-4 py-4 text-sm text-gray-300">{ strconv.Itoa(owner.FinalsAppearances) }</td>
 						<td class="px-4 py-4 text-sm text-gray-300">{ statsPlayoffRecordLine(owner.Wins, owner.Losses) }</td>
@@ -306,7 +398,14 @@ templ StatsChampionshipTimeline(champions []appstats.ChampionRecord, title strin
 			for _, champion := range champions {
 				<div class="flex items-start justify-between gap-4 px-6 py-4">
 					<div>
-						<div class="text-sm font-semibold text-white">{ champion.Owner }</div>
+						<a
+							href={ templ.SafeURL(ownerProfileURL(champion.Owner)) }
+							hx-get={ ownerProfileURL(champion.Owner) }
+							hx-target="#app-main"
+							hx-swap="innerHTML"
+							hx-push-url="true"
+							class="text-sm font-semibold text-white hover:text-amber-300 transition-colors"
+						>{ champion.Owner }</a>
 						<div class="text-xs text-gray-400">{ champion.TeamName } vs { champion.Opponent }</div>
 					</div>
 					<div class="text-right">
@@ -343,7 +442,16 @@ templ StatsBestRegularSeasons(seasons []appstats.SeasonRecord) {
 					for _, season := range seasons {
 						<tr class="transition-colors hover:bg-gray-700/40">
 							<td class="px-4 py-4 text-sm text-gray-300">{ strconv.Itoa(season.Rank) }</td>
-							<td class="px-4 py-4 text-sm font-semibold text-white">{ season.Owner }</td>
+							<td class="px-4 py-4 text-sm font-semibold text-white">
+								<a
+									href={ templ.SafeURL(ownerProfileURL(season.Owner)) }
+									hx-get={ ownerProfileURL(season.Owner) }
+									hx-target="#app-main"
+									hx-swap="innerHTML"
+									hx-push-url="true"
+									class="hover:text-amber-300 transition-colors"
+								>{ season.Owner }</a>
+							</td>
 							<td class="px-4 py-4 text-sm text-gray-300">{ strconv.Itoa(season.Year) }</td>
 							<td class="px-4 py-4 text-sm text-gray-300">{ statsRecordLine(season.Wins, season.Losses, season.Ties) }</td>
 							<td class="px-4 py-4 text-sm text-gray-300">{ statsPct(season.WinPct) }</td>
@@ -380,5 +488,63 @@ templ StatsHighlightCard(card appstats.HighlightCard) {
 				<div class="pt-2 text-xs text-gray-400">{ card.Detail }</div>
 			}
 		</div>
+	</div>
+}
+
+templ StatsHeadToHeadMatrix(owners []string, rows []appstats.HeadToHeadRow) {
+	<div class="overflow-x-auto">
+		if len(rows) == 0 {
+			<div class="px-6 py-10 text-center text-sm text-gray-400">No head-to-head matchups recorded yet.</div>
+		} else {
+			<table class="min-w-full divide-y divide-gray-700">
+				<thead class="bg-gray-900/90">
+					<tr>
+						<th class="sticky left-0 z-10 bg-gray-900 px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-400">Owner</th>
+						for _, opponent := range owners {
+							<th class="px-3 py-3 text-center text-xs font-medium uppercase tracking-wider text-gray-400 whitespace-nowrap">
+								<a
+									href={ templ.SafeURL(ownerProfileURL(opponent)) }
+									hx-get={ ownerProfileURL(opponent) }
+									hx-target="#app-main"
+									hx-swap="innerHTML"
+									hx-push-url="true"
+									class="hover:text-amber-300 transition-colors"
+								>{ opponent }</a>
+							</th>
+						}
+					</tr>
+				</thead>
+				<tbody class="divide-y divide-gray-700 bg-gray-800/60">
+					for _, row := range rows {
+						<tr>
+							<th scope="row" class="sticky left-0 z-10 bg-gray-900/95 px-4 py-3 text-left text-sm font-semibold text-white whitespace-nowrap">
+								<a
+									href={ templ.SafeURL(ownerProfileURL(row.Owner)) }
+									hx-get={ ownerProfileURL(row.Owner) }
+									hx-target="#app-main"
+									hx-swap="innerHTML"
+									hx-push-url="true"
+									class="hover:text-amber-300 transition-colors"
+								>{ row.Owner }</a>
+							</th>
+							for _, cell := range row.Cells {
+								<td class={ h2hCellClass(cell) }>
+									if cell.IsSelf {
+										—
+									} else if cell.Games == 0 {
+										0-0
+									} else {
+										<div class="font-semibold">{ statsH2HRecord(cell) }</div>
+										if cell.PlayoffWins + cell.PlayoffLosses > 0 {
+											<div class="mt-0.5 text-[10px] text-amber-200/80">PO { strconv.Itoa(cell.PlayoffWins) }-{ strconv.Itoa(cell.PlayoffLosses) }</div>
+										}
+									}
+								</td>
+							}
+						</tr>
+					}
+				</tbody>
+			</table>
+		}
 	</div>
 }

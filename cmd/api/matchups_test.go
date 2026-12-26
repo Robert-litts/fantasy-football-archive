@@ -11,6 +11,7 @@ import (
 
 	"github.com/Robert-litts/fantasy-football-archive/internal/archive"
 	"github.com/Robert-litts/fantasy-football-archive/internal/db"
+	matchupsview "github.com/Robert-litts/fantasy-football-archive/internal/matchupsview"
 	"github.com/Robert-litts/fantasy-football-archive/internal/sleeperdb"
 )
 
@@ -313,6 +314,53 @@ func TestNormalizeSleeperMatchupsDoesNotGuessWithoutReliablePair(t *testing.T) {
 	}
 	if got[0].IsChampionship || got[0].TypeLabel == "Championship" {
 		t.Fatalf("got = %#v, should not guess a championship from the final week", got[0])
+	}
+}
+
+func TestNormalizeSleeperMatchupsReclassifiesLosersBracketAndIdleByes(t *testing.T) {
+	got := normalizeSleeperMatchups(
+		[]sleeperdb.Matchup{
+			// Winners bracket game (tagged WINNERS_BRACKET)
+			{Week: 15, MatchupID: 1, RosterID: 1, OpponentRosterID: sqlNullInt32(2), Points: "140.00", IsPlayoff: true, MatchupType: "WINNERS_BRACKET"},
+			{Week: 15, MatchupID: 1, RosterID: 2, OpponentRosterID: sqlNullInt32(1), Points: "120.00", IsPlayoff: true, MatchupType: "WINNERS_BRACKET"},
+			// Losers bracket game erroneously tagged WINNERS_BRACKET in sleeper_archive
+			{Week: 15, MatchupID: 2, RosterID: 3, OpponentRosterID: sqlNullInt32(4), Points: "90.00", IsPlayoff: true, MatchupType: "WINNERS_BRACKET"},
+			{Week: 15, MatchupID: 2, RosterID: 4, OpponentRosterID: sqlNullInt32(3), Points: "110.00", IsPlayoff: true, MatchupType: "WINNERS_BRACKET"},
+			// Winners bye row
+			{Week: 15, MatchupID: -5, RosterID: 5, Points: "130.00", IsPlayoff: true, MatchupType: "WINNERS_BRACKET"},
+			// Non-playoff idle bye row (not in either bracket) erroneously tagged WINNERS_BRACKET
+			{Week: 15, MatchupID: -6, RosterID: 6, Points: "80.00", IsPlayoff: true, MatchupType: "WINNERS_BRACKET"},
+		},
+		[]sleeperdb.Team{
+			{RosterID: 1, TeamName: "W1"},
+			{RosterID: 2, TeamName: "W2"},
+			{RosterID: 3, TeamName: "L1"},
+			{RosterID: 4, TeamName: "L2"},
+			{RosterID: 5, TeamName: "WBye"},
+			{RosterID: 6, TeamName: "Idle"},
+		},
+		[]sleeperdb.PlayoffBracketMatchup{
+			{BracketType: "WINNERS_BRACKET", RoundNum: 1, MatchupID: 1, Slot1RosterID: sqlNullInt32(1), Slot2RosterID: sqlNullInt32(2), WinnerRosterID: sqlNullInt32(1), LoserRosterID: sqlNullInt32(2)},
+			{BracketType: "WINNERS_BRACKET", RoundNum: 2, MatchupID: 2, Placement: sqlNullInt32(1), Slot1RosterID: sqlNullInt32(5), Slot2RosterID: sqlNullInt32(1), WinnerRosterID: sqlNullInt32(5), LoserRosterID: sqlNullInt32(1)},
+			{BracketType: "LOSERS_BRACKET", RoundNum: 1, MatchupID: 1, Slot1RosterID: sqlNullInt32(3), Slot2RosterID: sqlNullInt32(4), WinnerRosterID: sqlNullInt32(3), LoserRosterID: sqlNullInt32(4)},
+		},
+	)
+
+	byHome := make(map[string]matchupsview.MatchupRow, len(got))
+	for _, m := range got {
+		byHome[m.HomeTeamName] = m
+	}
+	if byHome["W1"].MatchupType != "WINNERS_BRACKET" {
+		t.Fatalf("W1 MatchupType = %q, want WINNERS_BRACKET", byHome["W1"].MatchupType)
+	}
+	if byHome["L1"].MatchupType != "LOSERS_BRACKET" || byHome["L1"].TypeLabel != "Losers Bracket" {
+		t.Fatalf("L1 = %#v, want LOSERS_BRACKET / Losers Bracket", byHome["L1"])
+	}
+	if byHome["WBye"].MatchupType != "WINNERS_BRACKET" {
+		t.Fatalf("WBye MatchupType = %q, want WINNERS_BRACKET", byHome["WBye"].MatchupType)
+	}
+	if byHome["Idle"].MatchupType != "LOSERS_BRACKET" {
+		t.Fatalf("Idle MatchupType = %q, want LOSERS_BRACKET", byHome["Idle"].MatchupType)
 	}
 }
 
