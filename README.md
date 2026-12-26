@@ -157,6 +157,33 @@ docker compose config --quiet
 docker compose build --no-cache api
 ```
 
+### PostgreSQL integration tests (CI + local live smoke check)
+
+The repository uses a single read-only integration test suite (`//go:build live`
+in `cmd/api/live_db_test.go`) across two environments:
+
+- **GitHub Actions CI (`integration-db` job):** Starts an ephemeral
+  `postgres:17-alpine` service container, loads `db/schema/schema.sql`,
+  `db/sleeper_schema/schema.sql`, and anonymized seed fixtures from
+  `testdata/seed_espn.sql` and `testdata/seed_sleeper.sql`, and runs the full
+  suite with `LIVE_EXPECT_SEED_FIXTURES=true`. Your homelab database is never
+  exposed to CI.
+- **Local homelab smoke check (`make test/live`):** Skips cleanly during
+  normal `go test ./...` and runs strictly read-only
+  (`default_transaction_read_only=on` enforced and verified via
+  `SHOW transaction_read_only`) when invoked explicitly:
+
+```bash
+LIVE_ESPN_DATABASE_URL="postgresql://readonly_user:pass@localhost:5434/fantasy_espn_clone?sslmode=disable" \
+LIVE_SLEEPER_DATABASE_URL="postgresql://readonly_user:pass@localhost:5434/sleeper_archive?sslmode=disable" \
+LIVE_SLEEPER_MAIN_LEAGUE_ID=1257071510313517056 \
+make test/live
+```
+
+If `LIVE_*_DATABASE_URL` are unset, `make test/live` checks your local `.env`
+(and falls back to `ESPN_DATABASE_URL` / `SLEEPER_DATABASE_URL`). For extra
+safety, point local smoke tests at a dedicated `SELECT`-only Postgres role.
+
 Release tags follow `vX.Y.Z`. The CI workflow runs on every push to `main` and
 on every pull request. Tagged releases additionally
 rerun CI, publish an immutable Docker image, and wait for approval through the
