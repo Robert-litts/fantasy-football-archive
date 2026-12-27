@@ -42,7 +42,7 @@ assets/install:
 	npm ci
 	@echo 'Downloading htmx...'
 	@mkdir -p ./internal/static/js
-	curl -fsSLo ./internal/static/js/htmx.min.js https://unpkg.com/htmx.org@1.9.12/dist/htmx.min.js
+	curl -fsSLo ./internal/static/js/htmx.min.js https://unpkg.com/htmx.org@2.0.11/dist/htmx.min.js
 
 
 ## css/build: build CSS from Tailwind
@@ -63,7 +63,7 @@ css/watch:
 htmx/update:
 	@echo 'Updating htmx...'
 	@mkdir -p internal/static/js
-	curl -o internal/static/js/htmx.min.js https://unpkg.com/htmx.org@1.9.12/dist/htmx.min.js
+	curl -fsSLo internal/static/js/htmx.min.js https://unpkg.com/htmx.org@2.0.11/dist/htmx.min.js
 
 
 
@@ -88,30 +88,30 @@ sqlc/generate:
 .PHONY: audit
 audit: templ/generate
 	@echo 'Checking module dependencies'
-	GOTOOLCHAIN=go1.23.3 go mod tidy -diff
-	GOTOOLCHAIN=go1.23.3 go mod verify
+	GOTOOLCHAIN=go1.27.5 go mod tidy -diff
+	GOTOOLCHAIN=go1.27.5 go mod verify
 	@echo 'Vetting code...'
-	GOTOOLCHAIN=go1.23.3 go vet ./...
-	staticcheck ./...
+	GOTOOLCHAIN=go1.27.5 go vet ./...
+	GOTOOLCHAIN=go1.27.5 staticcheck ./...
 	@echo 'Running tests...'
-	GOTOOLCHAIN=go1.23.3 go test -race -vet=off ./...
+	GOTOOLCHAIN=go1.27.5 go test -race -vet=off ./...
 
 ## ci: full CI checks (templ generate, sqlc drift, vet, staticcheck, race tests)
 .PHONY: ci
 ci: templ/generate
 	@echo 'Vetting code...'
-	GOTOOLCHAIN=go1.23.3 go vet ./...
-	staticcheck ./...
+	GOTOOLCHAIN=go1.27.5 go vet ./...
+	GOTOOLCHAIN=go1.27.5 staticcheck ./...
 	@echo 'Running tests...'
-	GOTOOLCHAIN=go1.23.3 go test -race -vet=off -count=1 ./...
+	GOTOOLCHAIN=go1.27.5 go test -race -vet=off -count=1 ./...
 	@echo 'Building native binary...'
 	@VERSION=$${VERSION:-$(shell git describe --tags --always --dirty 2>/dev/null || echo development)}; \
-		GOTOOLCHAIN=go1.23.3 go build -trimpath -ldflags="-s -w -X main.version=$$VERSION" -o=./bin/api ./cmd/api
+		GOTOOLCHAIN=go1.27.5 go build -trimpath -ldflags="-s -w -X main.version=$$VERSION" -o=./bin/api ./cmd/api
 
 ## test/live: run read-only Postgres integration smoke tests (uses LIVE_*_DATABASE_URL or .env)
 .PHONY: test/live
 test/live: templ/generate
-	GOTOOLCHAIN=go1.23.3 go test -tags=live -v -count=1 -run TestLiveDB ./cmd/api
+	GOTOOLCHAIN=go1.27.5 go test -tags=live -v -count=1 -run TestLiveDB ./cmd/api
 
 # ==================================================================================== #
 # BUILD
@@ -122,7 +122,7 @@ test/live: templ/generate
 build/api: templ/generate assets/build
 	@echo 'Building cmd/api...'
 	@VERSION=$${VERSION:-$(shell git describe --tags --always --dirty 2>/dev/null || echo development)}; \
-		GOTOOLCHAIN=go1.23.3 go build -trimpath -ldflags="-s -w -X main.version=$$VERSION" -o=./bin/api ./cmd/api
+		GOTOOLCHAIN=go1.27.5 go build -trimpath -ldflags="-s -w -X main.version=$$VERSION" -o=./bin/api ./cmd/api
 
 .PHONY: templ/generate
 templ/generate:
