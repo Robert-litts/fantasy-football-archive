@@ -6,7 +6,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Robert-litts/fantasy-football-archive/internal/archive"
 	"github.com/Robert-litts/fantasy-football-archive/internal/db"
@@ -378,4 +380,117 @@ func TestNormalizeSleeperStatsSeasonExcludesLosersBracketFromPlayoffsAndH2H(t *t
 	if !ok || len(aliceProfile.HeadToHead) != 1 || aliceProfile.HeadToHead[0].Opponent != "Bob" || aliceProfile.HeadToHead[0].PlayoffWins != 1 {
 		t.Fatalf("Alice HeadToHead = %#v, want 1 playoff win vs Bob", aliceProfile.HeadToHead)
 	}
+}
+
+type countingStatsArchiveStub struct {
+	calls int
+	list  archive.LeagueList
+}
+
+func (s *countingStatsArchiveStub) ListCanonicalLeagueSummaries(context.Context) (archive.LeagueList, error) {
+	s.calls++
+	return s.list, nil
+}
+
+func TestApplicationStatsCacheAndSeasonLeagueKeys(t *testing.T) {
+	archiveStub := &countingStatsArchiveStub{
+		list: archive.LeagueList{
+			Leagues: []archive.LeagueSummary{
+				{Provider: archive.ProviderSleeper, ID: 2001, Season: 2024, Name: "Main 2024"},
+			},
+			SleeperAvailable: true,
+		},
+	}
+	sleeper := statsSleeperStub{
+		teams: map[int64][]sleeperdb.Team{
+			2001: {
+				{LeagueID: 2001, RosterID: 1, OwnerID: "u1", DisplayName: sqlNullString("WLee"), TeamName: "Champs", Wins: 10, Losses: 4, PointsFor: "1500.00", PointsAgainst: "1300.00", FinalStanding: 1},
+			},
+		},
+		matchups: map[int64][]sleeperdb.Matchup{
+			2001: {
+				{LeagueID: 2001, Week: 1, MatchupID: 1, RosterID: 1, Points: "120.00", MatchupType: "REGULAR"},
+			},
+		},
+	}
+
+	matchupCalls := &atomic.Int32{}
+	app := newTestApplication()
+	app.config.ownerAliases = map[string]string{"u1": "Wally Leecock"}
+	app.sessionStore = authenticatedTestStore{}
+	app.archive = archive.New(
+		statsEmptyESPNLeagueStub{},
+		nil,
+		sleeperReportArchiveStub{archiveStub},
+		sleeper,
+		app.config.ownerAliases,
+		"",
+	)
+	app.sleeperQueries = statsSleeperCombinedStub{statsSleeperStub: sleeper, matchupCalls: matchupCalls}
+	app.statsCache = newStatsPageCache(5 * time.Minute)
+	handler := app.routes()
+
+	for _, u := range []string{"/app/stats", "/app/stats/owners/Wally%20Leecock", "/app/stats/owners/WLee"} {
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, u, nil))
+		if rr.Code != http.StatusOK {
+			t.Fatalf("GET %s -> %d (body: %s)", u, rr.Code, rr.Body.String())
+		}
+	}
+
+	if got := matchupCalls.Load(); got != 1 {
+		t.Fatalf("ListMatchupsByLeague called %d times; want 1 cached load", got)
+	}
+	data, err := app.loadStatsPageData(context.Background())
+	if err != nil {
+		t.Fatalf("loadStatsPageData: %v", err)
+	}
+	if got := data.SeasonLeagueKeys[2024]; got != "sleeper:2001" {
+		t.Fatalf("SeasonLeagueKeys[2024] = %q; want sleeper:2001", got)
+	}
+}
+
+type statsEmptyESPNLeagueStub struct{}
+
+func (statsEmptyESPNLeagueStub) GetLeaguesAsc(context.Context, db.GetLeaguesAscParams) ([]db.League, error) {
+	return nil, nil
+}
+
+type sleeperReportArchiveStub struct {
+	counter *countingStatsArchiveStub
+}
+
+func (s sleeperReportArchiveStub) ListLeagueReports(context.Context) ([]sleeperdb.ListLeagueReportsRow, error) {
+	s.counter.calls++
+	return []sleeperdb.ListLeagueReportsRow{
+		{LeagueID: 2001, SleeperLeagueID: "main-2024", CanonicalLeagueID: "main-2024", Season: 2024, Name: "Main 2024"},
+	}, nil
+}
+
+type statsSleeperCombinedStub struct {
+	statsSleeperStub
+	matchupCalls *atomic.Int32
+}
+
+func (s statsSleeperCombinedStub) ListMatchupsByLeague(ctx context.Context, id int64) ([]sleeperdb.Matchup, error) {
+	if s.matchupCalls != nil {
+		s.matchupCalls.Add(1)
+	}
+	return s.statsSleeperStub.ListMatchupsByLeague(ctx, id)
+}
+
+func (s statsSleeperCombinedStub) ListLeagueReports(context.Context) ([]sleeperdb.ListLeagueReportsRow, error) {
+	return nil, nil
+}
+
+func (s statsSleeperCombinedStub) ListDraftPicksByLeague(context.Context, int64) ([]sleeperdb.ListDraftPicksByLeagueRow, error) {
+	return nil, nil
+}
+
+func (s statsSleeperCombinedStub) ListPlayerPositionsByESPNIDs(context.Context, []string) ([]sleeperdb.PlayerPositionByESPNID, error) {
+	return nil, nil
+}
+
+func (s statsSleeperCombinedStub) ListRosterEntriesByLeagueAndWeek(context.Context, sleeperdb.ListRosterEntriesByLeagueAndWeekParams) ([]sleeperdb.ListRosterEntriesByLeagueAndWeekRow, error) {
+	return nil, nil
 }

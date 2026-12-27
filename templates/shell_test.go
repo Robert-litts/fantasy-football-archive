@@ -9,9 +9,11 @@ import (
 	"time"
 
 	"github.com/Robert-litts/fantasy-football-archive/internal/archive"
+	draftsview "github.com/Robert-litts/fantasy-football-archive/internal/draftsview"
 	matchupsview "github.com/Robert-litts/fantasy-football-archive/internal/matchupsview"
 	"github.com/Robert-litts/fantasy-football-archive/internal/sleeperdb"
 	appstats "github.com/Robert-litts/fantasy-football-archive/internal/stats"
+	teamsview "github.com/Robert-litts/fantasy-football-archive/internal/teamsview"
 )
 
 func TestAppShellNavigationAndFooter(t *testing.T) {
@@ -195,4 +197,72 @@ func TestTemplatesHaveNoInlineScriptsAndLoginHasNoInlineStyle(t *testing.T) {
 	if strings.Contains(strings.ToLower(loginOut.String()), "<style") {
 		t.Fatalf("Login should not contain inline <style> tag")
 	}
+}
+
+func TestArchiveCrossLinksAcrossTemplates(t *testing.T) {
+	t.Run("Leagues keeps colspan 6 and links seasons and owners", func(t *testing.T) {
+		var out bytes.Buffer
+		err := Leagues(archive.LeagueList{
+			Leagues: []archive.LeagueSummary{
+				{Provider: archive.ProviderSleeper, ID: 42, Season: 2024, Name: "Dynasty", Champion: "Champs", ChampionOwner: "Alice", RunnerUp: "Runners", RunnerUpOwner: "Bob"},
+			},
+		}).Render(context.Background(), &out)
+		if err != nil {
+			t.Fatalf("render Leagues: %v", err)
+		}
+		html := out.String()
+		for _, want := range []string{
+			`/app/teams?id=sleeper%3A42`,
+			`/app/matchups?id=sleeper%3A42`,
+			`/app/drafts?id=sleeper%3A42`,
+			`/app/matchups?id=sleeper%3A42&amp;view=bracket`,
+			`href="/app/stats/owners/Alice"`,
+			`href="/app/stats/owners/Bob"`,
+			`hx-target="#app-main"`,
+			`hx-push-url="true"`,
+		} {
+			assertContains(t, html, want)
+		}
+	})
+
+	t.Run("SeasonResults links seasons and owners", func(t *testing.T) {
+		var out bytes.Buffer
+		err := SeasonResults(archive.SeasonResultList{
+			Seasons: []archive.SeasonResult{
+				{Provider: archive.ProviderESPN, LeagueID: 7, Season: 2021, LeagueName: "ESPN 2021", Champion: "Team A", ChampionOwner: "Alice Smith", RunnerUp: "Team B", RunnerUpOwner: "Bob"},
+			},
+		}).Render(context.Background(), &out)
+		if err != nil {
+			t.Fatalf("render SeasonResults: %v", err)
+		}
+		html := out.String()
+		for _, want := range []string{`/app/teams?id=espn%3A7`, `/app/matchups?id=espn%3A7`, `/app/drafts?id=espn%3A7`, `href="/app/stats/owners/Alice%20Smith"`, `href="/app/stats/owners/Bob"`} {
+			assertContains(t, html, want)
+		}
+	})
+
+	t.Run("Teams and Drafts cross-link seasons and owners", func(t *testing.T) {
+		var teamsOut bytes.Buffer
+		err := TeamsTable(teamsview.PageData{
+			SelectedLeague: archive.LeagueSummary{Provider: archive.ProviderSleeper, ID: 9, Season: 2025, Name: "Dem boys"},
+			Teams:          []teamsview.TeamRow{{OwnerLabel: "WLee", TeamLabel: "Chasing Wins", FinalStanding: 1}},
+		}).Render(context.Background(), &teamsOut)
+		if err != nil {
+			t.Fatalf("render TeamsTable: %v", err)
+		}
+		for _, want := range []string{`/app/matchups?id=sleeper%3A9`, `/app/drafts?id=sleeper%3A9`, `/app/matchups?id=sleeper%3A9&amp;view=bracket`, `href="/app/stats/owners/WLee"`} {
+			assertContains(t, teamsOut.String(), want)
+		}
+
+		var draftsOut bytes.Buffer
+		err = DraftContent(draftsview.PageData{
+			SelectedLeague: archive.LeagueSummary{Provider: archive.ProviderESPN, ID: 9, Season: 2021, Name: "ESPN 2021"},
+		}).Render(context.Background(), &draftsOut)
+		if err != nil {
+			t.Fatalf("render DraftContent: %v", err)
+		}
+		for _, want := range []string{`/app/teams?id=espn%3A9`, `/app/matchups?id=espn%3A9`} {
+			assertContains(t, draftsOut.String(), want)
+		}
+	})
 }

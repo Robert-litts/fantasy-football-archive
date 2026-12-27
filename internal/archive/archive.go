@@ -45,6 +45,7 @@ type SeasonResultList struct {
 
 type SeasonResult struct {
 	Provider      Provider
+	LeagueID      int64
 	Season        int32
 	LeagueName    string
 	TeamCount     int32
@@ -112,6 +113,7 @@ func (s *Service) ListSeasonResults(ctx context.Context) (SeasonResultList, erro
 	for _, league := range leagueList.Leagues {
 		results.Seasons = append(results.Seasons, SeasonResult{
 			Provider:      league.Provider,
+			LeagueID:      league.ID,
 			Season:        league.Season,
 			LeagueName:    league.Name,
 			TeamCount:     league.TeamCount,

@@ -2,13 +2,8 @@ package templates
 
 import (
 	appstats "github.com/Robert-litts/fantasy-football-archive/internal/stats"
-	"net/url"
 	"strconv"
 )
-
-func ownerProfileURL(owner string) string {
-	return "/app/stats/owners/" + url.PathEscape(owner)
-}
 
 func statsH2HRecord(cell appstats.HeadToHeadCell) string {
 	if cell.Ties > 0 {

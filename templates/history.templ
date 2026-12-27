@@ -39,12 +39,17 @@ templ SeasonResults(page archive.SeasonResultList) {
 									if season.Champion != "" {
 										{ season.Champion }
 										if season.ChampionOwner != "" {
-											<span class="text-sm font-medium text-amber-200/60">({ season.ChampionOwner })</span>
+											<span class="text-sm font-medium text-amber-200/70">
+												(
+												@OwnerProfileLink(season.ChampionOwner, "hover:text-white underline decoration-amber-300/40 underline-offset-2 transition-colors")
+												)
+											</span>
 										}
 									} else {
 										<span class="text-slate-500">Champion not recorded</span>
 									}
 								</h2>
+								@SeasonQuickLinks(season.Provider, season.LeagueID, "")
 							</div>
 							<div class="rounded-2xl border border-slate-800 bg-slate-900/60 px-4 py-3">
 								<p class="text-xs font-bold uppercase tracking-[0.22em] text-slate-500">Runner-up</p>
@@ -52,7 +57,11 @@ templ SeasonResults(page archive.SeasonResultList) {
 									if season.RunnerUp != "" {
 										{ season.RunnerUp }
 										if season.RunnerUpOwner != "" {
-											<span class="text-xs font-normal text-slate-500">({ season.RunnerUpOwner })</span>
+											<span class="text-xs font-normal text-slate-500">
+												(
+												@OwnerProfileLink(season.RunnerUpOwner, "hover:text-amber-200 underline decoration-slate-600 underline-offset-2 transition-colors")
+												)
+											</span>
 										}
 									} else {
 										<span class="text-slate-500">Not recorded</span>

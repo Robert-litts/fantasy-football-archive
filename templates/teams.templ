@@ -94,6 +94,7 @@ templ TeamsTable(page teamsview.PageData) {
 								<p class="mt-1 text-sm text-slate-400">
 									{ string(page.SelectedLeague.Provider) } · Season { strconv.Itoa(int(page.SelectedLeague.Season)) } · { strconv.Itoa(len(page.Teams)) } teams loaded
 								</p>
+								@SeasonQuickLinks(page.SelectedLeague.Provider, page.SelectedLeague.ID, "teams")
 							} else {
 								<h2 class="mt-1 text-2xl font-bold text-white">No season selected</h2>
 								<p class="mt-1 text-sm text-slate-400">Choose a league to load the season standings.</p>
@@ -122,7 +123,7 @@ templ TeamsTable(page teamsview.PageData) {
 						<tr class="transition-colors hover:bg-slate-900/70">
 							<td class="px-5 py-4 text-sm text-slate-200">
 								<div class={ teamsPodiumNameClass(team.FinalStanding) }>
-									<span>{ team.OwnerLabel }</span>
+									@OwnerProfileLink(team.OwnerLabel, "hover:text-amber-200 transition-colors")
 									if team.FinalStanding == 1 {
 										@trophyIcon("h-4 w-4 text-yellow-200 drop-shadow-[0_0_6px_rgba(250,204,21,0.55)]")
 									} else if team.FinalStanding == 2 {

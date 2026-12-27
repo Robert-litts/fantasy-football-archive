@@ -202,7 +202,37 @@ templ OwnerProfile(profile appstats.OwnerProfile, pageData appstats.PageData) {
 						<tbody class="divide-y divide-gray-700 bg-gray-800/60">
 							for _, season := range profile.Seasons {
 								<tr class="transition-colors hover:bg-gray-700/40">
-									<td class="px-4 py-3 text-sm font-semibold text-white">{ strconv.Itoa(season.Year) }</td>
+									<td class="px-4 py-3 text-sm font-semibold text-white">
+										<div>{ strconv.Itoa(season.Year) }</div>
+										if key, ok := pageData.SeasonLeagueKeys[season.Year]; ok && key != "" {
+											<div class="mt-1 flex flex-wrap gap-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+												<a
+													href={ templ.SafeURL(leagueTeamsURL(key)) }
+													hx-get={ leagueTeamsURL(key) }
+													hx-target="#app-main"
+													hx-swap="innerHTML"
+													hx-push-url="true"
+													class="hover:text-amber-300 transition-colors"
+												>Teams</a>
+												<a
+													href={ templ.SafeURL(leagueMatchupsURL(key)) }
+													hx-get={ leagueMatchupsURL(key) }
+													hx-target="#app-main"
+													hx-swap="innerHTML"
+													hx-push-url="true"
+													class="hover:text-amber-300 transition-colors"
+												>Matchups</a>
+												<a
+													href={ templ.SafeURL(leagueDraftsURL(key)) }
+													hx-get={ leagueDraftsURL(key) }
+													hx-target="#app-main"
+													hx-swap="innerHTML"
+													hx-push-url="true"
+													class="hover:text-amber-300 transition-colors"
+												>Draft</a>
+											</div>
+										}
+									</td>
 									<td class="px-4 py-3 text-sm text-gray-300">{ statsRecordLine(season.Wins, season.Losses, season.Ties) }</td>
 									<td class="px-4 py-3 text-sm text-gray-300">{ statsPct(season.WinPct) }</td>
 									<td class="px-4 py-3 text-sm text-gray-300">{ season.PointsFor.String() }</td>

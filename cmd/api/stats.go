@@ -49,7 +49,13 @@ func (app *application) loadStatsPageData(ctx context.Context) (appstats.PageDat
 	if app.statsPageData != nil {
 		return app.statsPageData(ctx)
 	}
-	return buildStatsPageData(ctx, app.archive, app.queries, app.sleeperQueries, app.sleeperQueries, app.sleeperQueries, app.config.ownerAliases)
+	load := func(loadCtx context.Context) (appstats.PageData, error) {
+		return buildStatsPageData(loadCtx, app.archive, app.queries, app.sleeperQueries, app.sleeperQueries, app.sleeperQueries, app.config.ownerAliases)
+	}
+	if app.statsCache != nil {
+		return app.statsCache.GetOrLoad(ctx, load)
+	}
+	return load(ctx)
 }
 
 func (app *application) statsHandler(w http.ResponseWriter, r *http.Request) {
@@ -133,6 +139,7 @@ func buildStatsPageDataDetailed(
 	}
 
 	seasons := make([]appstats.SeasonInput, 0, len(leagueList.Leagues))
+	seasonLeagueKeys := make(map[int]string, len(leagueList.Leagues))
 	notices := make([]string, 0)
 	warnings := make([]error, 0)
 	for _, league := range leagueList.Leagues {
@@ -148,10 +155,12 @@ func buildStatsPageDataDetailed(
 		}
 		if load.Include {
 			seasons = append(seasons, load.Season)
+			seasonLeagueKeys[int(league.Season)] = archiveLeagueSelectionKey(league)
 		}
 	}
 
 	page := appstats.BuildPageDataFromSeasons(seasons, ownerAliases)
+	page.SeasonLeagueKeys = seasonLeagueKeys
 	page.SleeperAvailable = leagueList.SleeperAvailable
 	if leagueList.SleeperMessage != "" {
 		page.SleeperMessage = leagueList.SleeperMessage
@@ -321,14 +330,21 @@ func normalizeSleeperStatsSeason(league archive.LeagueSummary, teamRows []sleepe
 		if err != nil {
 			return nil, nil, fmt.Errorf("sleeper league %d roster %d points against: %w", league.ID, row.RosterID, err)
 		}
+		var altNames []string
+		for _, candidate := range []string{row.DisplayName.String, row.Username.String, row.OwnerID} {
+			if trimmed := strings.TrimSpace(candidate); trimmed != "" {
+				altNames = append(altNames, trimmed)
+			}
+		}
 		teams = append(teams, appstats.TeamInput{
-			Owner:         sleeperStatsOwnerKey(row),
-			Wins:          int(row.Wins),
-			Losses:        int(row.Losses),
-			Ties:          int(row.Ties),
-			FinalStanding: int(row.FinalStanding),
-			PointsFor:     pointsFor,
-			PointsAgainst: pointsAgainst,
+			Owner:          sleeperStatsOwnerKey(row),
+			AlternateNames: altNames,
+			Wins:           int(row.Wins),
+			Losses:         int(row.Losses),
+			Ties:           int(row.Ties),
+			FinalStanding:  int(row.FinalStanding),
+			PointsFor:      pointsFor,
+			PointsAgainst:  pointsAgainst,
 		})
 	}
 

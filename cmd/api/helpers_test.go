@@ -63,6 +63,9 @@ func TestLoadEnvironmentFromSucceedsWithoutMailerOrSessionKey(t *testing.T) {
 	if !cfg.espnPositionLookupEnabled {
 		t.Fatalf("espnPositionLookupEnabled = false; want true by default")
 	}
+	if cfg.statsCacheTTL != 5*time.Minute {
+		t.Fatalf("statsCacheTTL = %s; want 5m0s", cfg.statsCacheTTL)
+	}
 }
 
 func TestLoadEnvironmentFromUsesDBURLFallbackAndParsesOptionalValues(t *testing.T) {
@@ -75,6 +78,7 @@ func TestLoadEnvironmentFromUsesDBURLFallbackAndParsesOptionalValues(t *testing.
 	env["OWNER_IDENTITIES_FILE"] = "  /config/custom-owners.json  "
 	env["OWNER_ALIASES_JSON"] = `{"Old Name":"New Name"}`
 	env["ESPN_POSITION_LOOKUP_ENABLED"] = "false"
+	env["STATS_CACHE_TTL"] = "2m"
 
 	cfg, err := loadEnvironmentFrom(mapGetenv(env))
 	if err != nil {
@@ -102,6 +106,18 @@ func TestLoadEnvironmentFromUsesDBURLFallbackAndParsesOptionalValues(t *testing.
 	if cfg.espnPositionLookupEnabled {
 		t.Fatalf("espnPositionLookupEnabled = true; want false")
 	}
+	if cfg.statsCacheTTL != 2*time.Minute {
+		t.Fatalf("statsCacheTTL = %s; want 2m0s", cfg.statsCacheTTL)
+	}
+
+	env["STATS_CACHE_TTL"] = "0"
+	disabledCfg, err := loadEnvironmentFrom(mapGetenv(env))
+	if err != nil {
+		t.Fatalf("STATS_CACHE_TTL=0 returned error: %v", err)
+	}
+	if disabledCfg.statsCacheTTL != 0 {
+		t.Fatalf("disabled statsCacheTTL = %s; want 0", disabledCfg.statsCacheTTL)
+	}
 }
 
 func TestLoadEnvironmentFromRejectsMissingOrInvalidVars(t *testing.T) {
@@ -120,6 +136,8 @@ func TestLoadEnvironmentFromRejectsMissingOrInvalidVars(t *testing.T) {
 		{name: "invalid DB_MAX_IDLE_TIME", key: "DB_MAX_IDLE_TIME", value: "forever"},
 		{name: "invalid REDIS_DB", key: "REDIS_DB", value: "zero"},
 		{name: "invalid ESPN_POSITION_LOOKUP_ENABLED", key: "ESPN_POSITION_LOOKUP_ENABLED", value: "maybe"},
+		{name: "invalid STATS_CACHE_TTL", key: "STATS_CACHE_TTL", value: "soon"},
+		{name: "negative STATS_CACHE_TTL", key: "STATS_CACHE_TTL", value: "-1m"},
 	}
 
 	for _, tc := range tests {

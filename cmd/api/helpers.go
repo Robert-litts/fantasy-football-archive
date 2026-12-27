@@ -137,6 +137,7 @@ type envConfig struct {
 	redisPassword             string
 	redisDB                   int
 	espnPositionLookupEnabled bool
+	statsCacheTTL             time.Duration
 }
 
 func loadEnvironment() (envConfig, error) {
@@ -222,6 +223,19 @@ func loadEnvironmentFrom(getenv func(string) string) (envConfig, error) {
 		espnPositionLookupEnabled = parsed
 	}
 	cfg.espnPositionLookupEnabled = espnPositionLookupEnabled
+
+	statsCacheTTL := defaultStatsCacheTTL
+	if raw := strings.TrimSpace(getenv("STATS_CACHE_TTL")); raw != "" {
+		parsed, err := time.ParseDuration(raw)
+		if err != nil {
+			return envConfig{}, fmt.Errorf("invalid STATS_CACHE_TTL: %w", err)
+		}
+		if parsed < 0 {
+			return envConfig{}, fmt.Errorf("invalid STATS_CACHE_TTL: must be non-negative")
+		}
+		statsCacheTTL = parsed
+	}
+	cfg.statsCacheTTL = statsCacheTTL
 
 	return cfg, nil
 }

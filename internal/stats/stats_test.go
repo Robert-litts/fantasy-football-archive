@@ -813,3 +813,44 @@ func TestRivalryHighlightsDeterministic(t *testing.T) {
 		t.Fatalf("closest = %+v; want 2-2", page1.RivalryHighlights[2])
 	}
 }
+
+func TestFindOwnerProfileResolvesNormalizedNamesAliasesAndAlternateNames(t *testing.T) {
+	page := BuildPageDataFromSeasons([]SeasonInput{
+		{
+			Year: 2024,
+			Teams: []TeamInput{
+				{
+					Owner:          "owner-1001",
+					AlternateNames: []string{"WLee", "wlee_user"},
+					Wins:           10,
+					Losses:         4,
+					FinalStanding:  1,
+					PointsFor:      PointsFromWhole(1500),
+					PointsAgainst:  PointsFromWhole(1300),
+				},
+				{
+					Owner:         "Eric  Gineros",
+					Wins:          7,
+					Losses:        7,
+					FinalStanding: 2,
+				},
+			},
+		},
+	}, map[string]string{
+		"owner-1001": "Wally Leecock",
+		"Old Name":   "Wally Leecock",
+	})
+
+	for _, query := range []string{"Wally Leecock", "wally leecock", "Wally   Leecock", "Old Name", "WLee", "wlee", "wlee_user", "owner-1001"} {
+		profile, ok := page.FindOwnerProfile(query)
+		if !ok || profile.Owner != "Wally Leecock" {
+			t.Fatalf("FindOwnerProfile(%q) = (%q, %v); want (Wally Leecock, true)", query, profile.Owner, ok)
+		}
+	}
+	if profile, ok := page.FindOwnerProfile("Eric  Gineros"); !ok || profile.Owner != "Eric Gineros" {
+		t.Fatalf("FindOwnerProfile(Eric  Gineros) = (%q, %v); want (Eric Gineros, true)", profile.Owner, ok)
+	}
+	if _, ok := page.FindOwnerProfile("Unknown Person"); ok {
+		t.Fatal("expected Unknown Person lookup to return false")
+	}
+}

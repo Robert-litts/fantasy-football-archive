@@ -70,13 +70,20 @@ templ LeaguesTable(leagues []archive.LeagueSummary) {
 				<tr class="transition-colors hover:bg-slate-900/70">
 					<td class="whitespace-nowrap px-5 py-4 text-sm font-semibold uppercase tracking-[0.2em] text-slate-300">{ string(league.Provider) }</td>
 					<td class="whitespace-nowrap px-5 py-4 text-sm text-slate-200">{ strconv.Itoa(int(league.Season)) }</td>
-					<td class="px-5 py-4 text-sm text-slate-200">{ league.Name }</td>
+					<td class="px-5 py-4 text-sm text-slate-200">
+						<div>{ league.Name }</div>
+						@SeasonQuickLinks(league.Provider, league.ID, "")
+					</td>
 					<td class="whitespace-nowrap px-5 py-4 text-sm text-slate-300">{ strconv.Itoa(int(league.TeamCount)) }</td>
 					<td class="px-5 py-4 text-sm text-slate-300">
 						if league.Champion != "" {
 							{ league.Champion }
 							if league.ChampionOwner != "" {
-								<span class="ml-1 text-xs font-normal text-slate-500">({ league.ChampionOwner })</span>
+								<span class="ml-1 text-xs font-normal text-slate-500">
+									(
+									@OwnerProfileLink(league.ChampionOwner, "hover:text-amber-200 underline decoration-slate-600 underline-offset-2 transition-colors")
+									)
+								</span>
 							}
 						} else {
 							<span class="text-slate-500">Not recorded</span>
@@ -86,7 +93,11 @@ templ LeaguesTable(leagues []archive.LeagueSummary) {
 						if league.RunnerUp != "" {
 							{ league.RunnerUp }
 							if league.RunnerUpOwner != "" {
-								<span class="ml-1 text-xs font-normal text-slate-500">({ league.RunnerUpOwner })</span>
+								<span class="ml-1 text-xs font-normal text-slate-500">
+									(
+									@OwnerProfileLink(league.RunnerUpOwner, "hover:text-amber-200 underline decoration-slate-600 underline-offset-2 transition-colors")
+									)
+								</span>
 							}
 						} else {
 							<span class="text-slate-500">Not recorded</span>

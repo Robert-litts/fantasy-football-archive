@@ -205,6 +205,7 @@ func TestLiveDBIntegration(t *testing.T) {
 		sleeperQueries: sQueries,
 		archive:        archive.New(espnLister, espnMatch, sReporter, sTeamList, nil, cfg.mainLeagueID),
 		sessionStore:   sessions.NewCookieStore([]byte("live-test-session-key")),
+		statsCache:     newStatsPageCache(5 * time.Minute),
 	}
 	app.seasonResults = app.seasonResultsPage
 	routes := app.routes()
@@ -479,6 +480,36 @@ func TestLiveDBIntegration(t *testing.T) {
 			routes.ServeHTTP(rr, makeAuthedReq(http.MethodGet, u, htmx))
 			if rr.Code != http.StatusOK {
 				t.Fatalf("GET %s (htmx=%v) -> %d", u, htmx, rr.Code)
+			}
+		}
+	}
+
+	// Verify clicking a Sleeper team DisplayName from /app/teams resolves cleanly.
+	if sQueries != nil {
+		canonicalList, err := app.archive.ListCanonicalLeagueSummaries(ctx)
+		if err == nil {
+			for _, league := range canonicalList.Leagues {
+				if league.Provider != archive.ProviderSleeper {
+					continue
+				}
+				teams, tErr := sQueries.ListTeamsByLeague(ctx, league.ID)
+				if tErr != nil {
+					continue
+				}
+				for _, tm := range teams {
+					display := strings.TrimSpace(tm.DisplayName.String)
+					if display == "" {
+						continue
+					}
+					u := "/app/stats/owners/" + url.PathEscape(display)
+					rr := httptest.NewRecorder()
+					routes.ServeHTTP(rr, makeAuthedReq(http.MethodGet, u, true))
+					if rr.Code != http.StatusOK {
+						t.Fatalf("GET Sleeper DisplayName owner profile %s -> %d", u, rr.Code)
+					}
+					break
+				}
+				break
 			}
 		}
 	}

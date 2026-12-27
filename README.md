@@ -129,7 +129,13 @@ file is created at `./config/owner-identities.json` on your host machine.
 `DOCKER_UID` and `DOCKER_GID` ensure the API container writes that file as your
 host user instead of as `nobody`.
 
-`DB_URL` is still supported as a fallback for the ESPN database.
+- `OWNER_IDENTITIES_FILE` and `OWNER_ALIASES_JSON` control owner identity
+  canonicalization across stats and owner profiles.
+- `STATS_CACHE_TTL` (optional, default `5m`) caches aggregated `/app/stats` and
+  `/app/stats/owners/:owner` data in memory with single-flight coalescing. Set
+  to `0` to disable caching. Results containing warnings or errors are never
+  cached.
+- `DB_URL` is still supported as a fallback for the ESPN database.
 
 ## Routes
 

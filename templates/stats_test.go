@@ -101,13 +101,14 @@ func TestOwnerProfileTemplateRendersCareerAndH2H(t *testing.T) {
 	if !ok {
 		t.Fatal("missing Alice profile")
 	}
+	pageData.SeasonLeagueKeys = map[int]string{2024: "sleeper:9"}
 
 	var output bytes.Buffer
 	if err := OwnerProfile(profile, pageData).Render(context.Background(), &output); err != nil {
 		t.Fatalf("render OwnerProfile: %v", err)
 	}
 	html := output.String()
-	for _, want := range []string{"Owner career profile", "Alice", "Back to stats", "Favorite opponent:", "Head-to-head vs all opponents", "Season-by-season history", "Champion", `href="/app/stats/owners/Bob"`} {
+	for _, want := range []string{"Owner career profile", "Alice", "Back to stats", "Favorite opponent:", "Head-to-head vs all opponents", "Season-by-season history", "Champion", `href="/app/stats/owners/Bob"`, `/app/teams?id=sleeper%3A9`, `/app/matchups?id=sleeper%3A9`, `/app/drafts?id=sleeper%3A9`} {
 		assertContains(t, html, want)
 	}
 }

@@ -74,7 +74,7 @@ func TestWeekTableAndMatchupLineupsPanel(t *testing.T) {
 			t.Fatalf("render MatchupLineupsPanel: %v", err)
 		}
 		html := out.String()
-		for _, want := range []string{"Week 4 Lineups", "Alpha", "Josh Allen", "Backup WR", "Star RB", `data-close-lineup-panel="true"`} {
+		for _, want := range []string{"Week 4 Lineups", "Alpha", "Josh Allen", "Backup WR", "Star RB", `data-close-lineup-panel="true"`, `href="/app/stats/owners/Alice"`, `href="/app/stats/owners/Bob"`} {
 			assertContains(t, html, want)
 		}
 
@@ -135,7 +135,7 @@ func TestPlayoffBracketsTemplateAndTab(t *testing.T) {
 			t.Fatalf("render MatchupsContent: %v", err)
 		}
 		html := out.String()
-		for _, want := range []string{"Playoff Bracket", "/app/fragments/matchups-bracket?id=sleeper%3A2001", "Winners Bracket", "Consolation Bracket", "Championship", "Alpha", "130.00", "Wk 17", "Gamma"} {
+		for _, want := range []string{"Playoff Bracket", "/app/fragments/matchups-bracket?id=sleeper%3A2001", "Winners Bracket", "Consolation Bracket", "Championship", "Alpha", "130.00", "Wk 17", "Gamma", `href="/app/stats/owners/Alice"`, `/app/teams?id=sleeper%3A2001`, `/app/drafts?id=sleeper%3A2001`} {
 			assertContains(t, html, want)
 		}
 	})

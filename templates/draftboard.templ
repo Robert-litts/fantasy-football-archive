@@ -162,6 +162,7 @@ templ DraftContent(page draftsview.PageData) {
 							<p class="mt-1 text-sm text-slate-400">
 								{ string(page.SelectedLeague.Provider) } · Season { strconv.Itoa(int(page.SelectedLeague.Season)) } · { strconv.Itoa(len(page.Picks)) } picks loaded
 							</p>
+							@SeasonQuickLinks(page.SelectedLeague.Provider, page.SelectedLeague.ID, "drafts")
 						} else {
 							<h2 class="mt-1 text-2xl font-bold text-white">No season selected</h2>
 							<p class="mt-1 text-sm text-slate-400">Choose a league to load draft history.</p>

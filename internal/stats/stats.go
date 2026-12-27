@@ -29,6 +29,8 @@ type PageData struct {
 	HeadToHeadRows             []HeadToHeadRow
 	RivalryHighlights          []RivalryHighlight
 	OwnerProfiles              map[string]OwnerProfile
+	OwnerLookup                map[string]string
+	SeasonLeagueKeys           map[int]string
 }
 
 type HeadToHeadCell struct {
@@ -75,16 +77,23 @@ type OwnerProfile struct {
 }
 
 func (p PageData) FindOwnerProfile(name string) (OwnerProfile, bool) {
-	trimmed := strings.TrimSpace(name)
-	if trimmed == "" || len(p.OwnerProfiles) == 0 {
+	query := normalizeWhitespace(name)
+	if query == "" || len(p.OwnerProfiles) == 0 {
 		return OwnerProfile{}, false
 	}
-	if profile, ok := p.OwnerProfiles[trimmed]; ok {
+	if profile, ok := p.OwnerProfiles[query]; ok {
 		return profile, true
 	}
 	for owner, profile := range p.OwnerProfiles {
-		if strings.EqualFold(strings.TrimSpace(owner), trimmed) {
+		if strings.EqualFold(normalizeWhitespace(owner), query) {
 			return profile, true
+		}
+	}
+	if len(p.OwnerLookup) > 0 {
+		if canonical, ok := p.OwnerLookup[strings.ToLower(query)]; ok {
+			if profile, ok := p.OwnerProfiles[canonical]; ok {
+				return profile, true
+			}
 		}
 	}
 	return OwnerProfile{}, false
@@ -264,13 +273,14 @@ type SeasonInput struct {
 }
 
 type TeamInput struct {
-	Owner         string
-	Wins          int
-	Losses        int
-	Ties          int
-	FinalStanding int
-	PointsFor     Points
-	PointsAgainst Points
+	Owner          string
+	AlternateNames []string
+	Wins           int
+	Losses         int
+	Ties           int
+	FinalStanding  int
+	PointsFor      Points
+	PointsAgainst  Points
 }
 
 type MatchupInput struct {
@@ -362,6 +372,17 @@ func BuildPageDataFromSeasons(seasons []SeasonInput, ownerAliases map[string]str
 	championsByOwner := make(map[string][]ChampionRecord)
 	ownerRecordsByName := make(map[string]*recordBook)
 	h2hByOwner := make(map[string]map[string]*HeadToHeadCell)
+	ownerLookup := make(map[string]string)
+	registerLookup := func(alias, canonical string) {
+		norm := normalizeWhitespace(alias)
+		if norm == "" || canonical == "" {
+			return
+		}
+		key := strings.ToLower(norm)
+		if _, exists := ownerLookup[key]; !exists {
+			ownerLookup[key] = canonical
+		}
+	}
 	bestRegularSeasons := make([]SeasonRecord, 0)
 	champions := make([]ChampionRecord, 0)
 	allRecords := &recordBook{}
@@ -428,8 +449,13 @@ func BuildPageDataFromSeasons(seasons []SeasonInput, ownerAliases map[string]str
 
 	for _, inputSeason := range seasons {
 		season := canonicalizeSeason(inputSeason, ownerAliases)
-		for _, team := range season.Teams {
+		for i, team := range season.Teams {
 			total := getOwnerTotal(team.Owner)
+			registerLookup(total.Owner, total.Owner)
+			registerLookup(inputSeason.Teams[i].Owner, total.Owner)
+			for _, alt := range inputSeason.Teams[i].AlternateNames {
+				registerLookup(alt, total.Owner)
+			}
 			total.Seasons++
 			total.Wins += team.Wins
 			total.Losses += team.Losses
@@ -640,6 +666,15 @@ func BuildPageDataFromSeasons(seasons []SeasonInput, ownerAliases map[string]str
 	h2hOwners, h2hRows := buildHeadToHeadMatrix(ownerTotals, h2hByOwner)
 	rivalryHighlights := buildRivalryHighlights(h2hOwners, h2hByOwner)
 	ownerProfiles := buildOwnerProfiles(ownerTotals, playoffTotalsByOwner, seasonsByOwner, championsByOwner, ownerRecordsByName, h2hByOwner)
+	for canonical := range ownerProfiles {
+		registerLookup(canonical, canonical)
+	}
+	for alias, target := range ownerAliases {
+		normTarget := normalizeWhitespace(target)
+		if _, ok := ownerProfiles[normTarget]; ok {
+			registerLookup(alias, normTarget)
+		}
+	}
 
 	return PageData{
 		SeasonCount:                len(seasons),
@@ -657,13 +692,18 @@ func BuildPageDataFromSeasons(seasons []SeasonInput, ownerAliases map[string]str
 		HeadToHeadRows:             h2hRows,
 		RivalryHighlights:          rivalryHighlights,
 		OwnerProfiles:              ownerProfiles,
+		OwnerLookup:                ownerLookup,
 	}
 }
 
+func normalizeWhitespace(value string) string {
+	return strings.Join(strings.Fields(strings.TrimSpace(value)), " ")
+}
+
 func normalizeOwner(owner string, ownerAliases map[string]string) string {
-	normalized := strings.Join(strings.Fields(strings.TrimSpace(owner)), " ")
+	normalized := normalizeWhitespace(owner)
 	if canonical, ok := ownerAliases[normalized]; ok {
-		return strings.Join(strings.Fields(strings.TrimSpace(canonical)), " ")
+		return normalizeWhitespace(canonical)
 	}
 	return normalized
 }

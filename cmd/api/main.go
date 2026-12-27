@@ -77,6 +77,7 @@ type config struct {
 	sleeperLeagueID           string
 	sleeperMainLeagueID       string
 	espnPositionLookupEnabled bool
+	statsCacheTTL             time.Duration
 }
 
 type application struct {
@@ -94,6 +95,7 @@ type application struct {
 	espnPositions  ESPNAthletePositionLookup
 	seasonResults  func(*http.Request) (archive.SeasonResultList, error)
 	statsPageData  func(context.Context) (appstats.PageData, error)
+	statsCache     *statsPageCache
 }
 
 func main() {
@@ -122,6 +124,7 @@ func main() {
 	cfg.sleeperLeagueID = envCfg.sleeperLeagueID
 	cfg.sleeperMainLeagueID = envCfg.sleeperMainLeagueID
 	cfg.espnPositionLookupEnabled = envCfg.espnPositionLookupEnabled
+	cfg.statsCacheTTL = envCfg.statsCacheTTL
 	cfg.ownerAliases = envCfg.ownerAliases
 	cfg.ownerIdentitiesFile = envCfg.ownerIdentitiesFile
 	cfg.redis.addr = envCfg.redisAddr
@@ -227,6 +230,7 @@ func main() {
 		redisClient:    redisClient,
 		draftTime:      NewDraftTimeLookup(logger),
 		espnPositions:  espnPositions,
+		statsCache:     newStatsPageCache(cfg.statsCacheTTL),
 	}
 	app.seasonResults = app.seasonResultsPage
 
