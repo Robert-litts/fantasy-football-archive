@@ -192,6 +192,21 @@ If `LIVE_*_DATABASE_URL` are unset, `make test/live` checks your local `.env`
 (and falls back to `ESPN_DATABASE_URL` / `SLEEPER_DATABASE_URL`). For extra
 safety, point local smoke tests at a dedicated `SELECT`-only Postgres role.
 
+### Browser E2E tests (Playwright in CI)
+
+The `e2e-browser` job in `.github/workflows/ci.yml` builds the real production
+`Dockerfile` image and runs a deterministic Playwright Chromium suite
+(`e2e/tests/app.spec.ts`) against ephemeral `postgres:17-alpine` (seeded with
+`testdata/seed_*.sql`), `redis:7-alpine`, and a zero-dependency local mock OIDC
+server (`e2e/mock-oidc.mjs`). No LLM or Auth0 secrets are required.
+
+- `AUTH0_ISSUER_URL` (optional) overrides `https://$AUTH0_DOMAIN/` for local
+  testing; non-`https://` values are rejected when `ENV=production`.
+- Tests fail on any `pageerror`, `console.error`, or `4xx`/`5xx` `/static/*`
+  asset response, and verify Stats tabs, Draftboard filtering/headshot
+  fallback, Team Rosters, Matchups/Lineups/Brackets, Players search, Owner
+  Identity Diagnostics, and styled HTML 404s.
+
 Release tags follow `vX.Y.Z`. The CI workflow runs on every push to `main` and
 on every pull request. Tagged releases additionally
 rerun CI, publish an immutable Docker image, and wait for approval through the

@@ -1,0 +1,332 @@
+import { test, expect, type Page } from "@playwright/test";
+
+// 1x1 transparent PNG so ESPN headshot requests never depend on external network in CI.
+const TRANSPARENT_PNG = Buffer.from(
+	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+	"base64",
+);
+
+async function attachStrictGuards(
+	page: Page,
+	options: { failHeadshots?: boolean; allow404Paths?: string[] } = {},
+) {
+	const pageErrors: string[] = [];
+	const consoleErrors: string[] = [];
+	const failedStaticAssets: string[] = [];
+	const allow404Paths = new Set(options.allow404Paths || []);
+
+	page.on("pageerror", (err) => {
+		pageErrors.push(err.message);
+	});
+	page.on("console", (msg) => {
+		if (msg.type() !== "error") {
+			return;
+		}
+		const text = msg.text();
+		if (text.includes("404 (Not Found)")) {
+			const locUrl = msg.location()?.url || "";
+			if (options.failHeadshots && locUrl.startsWith("https://a.espncdn.com/")) {
+				return;
+			}
+			if (locUrl) {
+				try {
+					if (allow404Paths.has(new URL(locUrl).pathname)) {
+						return;
+					}
+				} catch {
+					// Fall through and record unexpected console error.
+				}
+			}
+		}
+		consoleErrors.push(text);
+	});
+	page.on("response", (res) => {
+		const url = new URL(res.url());
+		if (url.pathname.startsWith("/static/") && res.status() >= 400) {
+			failedStaticAssets.push(`${res.status()} ${url.pathname}`);
+		}
+	});
+
+	await page.route("https://a.espncdn.com/**", async (route) => {
+		if (options.failHeadshots) {
+			await route.fulfill({ status: 404, contentType: "text/plain", body: "not found" });
+			return;
+		}
+		await route.fulfill({
+			status: 200,
+			contentType: "image/png",
+			body: TRANSPARENT_PNG,
+		});
+	});
+
+	return () => {
+		expect(pageErrors, "uncaught page errors").toEqual([]);
+		expect(consoleErrors, "console errors").toEqual([]);
+		expect(failedStaticAssets, "failed /static/* responses").toEqual([]);
+	};
+}
+
+async function loginThroughMockOIDC(page: Page) {
+	await page.goto("/");
+	await expect(page.getByRole("link", { name: "Login with Auth0" })).toBeVisible();
+	await page.getByRole("link", { name: "Login with Auth0" }).click();
+	await expect(page).toHaveURL(/\/app\/home$/);
+}
+
+async function clickNavAndWaitSettled(page: Page, label: string, urlPattern: RegExp) {
+	const settled = page.evaluate(
+		() =>
+			new Promise<void>((resolve) => {
+				document.addEventListener("htmx:afterSettle", () => resolve(), { once: true });
+			}),
+	);
+	await page.locator("#app-nav").getByRole("link", { name: label }).click();
+	await settled;
+	await expect(page).toHaveURL(urlPattern);
+}
+
+test("static assets, CSP headers, healthcheck, and readyz", async ({ page, request }) => {
+	const assertClean = await attachStrictGuards(page);
+
+	const health = await request.get("/api/v1/healthcheck");
+	expect(health.status()).toBe(200);
+	const healthJson = await health.json();
+	expect(healthJson.status).toBe("available");
+
+	const readyz = await request.get("/api/v1/readyz");
+	expect(readyz.status()).toBe(200);
+	const readyJson = await readyz.json();
+	expect(readyJson.status).toBe("ready");
+	expect(readyJson.checks).toEqual({
+		espn_db: "ok",
+		sleeper_db: "ok",
+		redis: "ok",
+	});
+
+	for (const asset of ["/static/js/app.js", "/static/js/htmx.min.js", "/static/css/styles.css"]) {
+		const res = await request.get(asset);
+		expect(res.status(), `${asset} must return 200`).toBe(200);
+		expect((await res.body()).length, `${asset} must be non-empty`).toBeGreaterThan(0);
+	}
+
+	const appJs = await (await request.get("/static/js/app.js")).text();
+	expect(appJs).toContain("setActiveStatsTab");
+	expect(appJs).toContain("data-draft-pos-pill");
+
+	const css = await (await request.get("/static/css/styles.css")).text();
+	for (const cls of [".bg-gray-800", ".border-blue-500", ".grayscale", ".hidden", ".opacity-20"]) {
+		expect(css, `styles.css must contain ${cls}`).toContain(cls);
+	}
+
+	const loginRes = await page.goto("/");
+	expect(loginRes?.status()).toBe(200);
+	const csp = loginRes?.headers()["content-security-policy"] || "";
+	expect(csp).toContain("script-src 'self'");
+	expect(csp).not.toContain("script-src 'self' 'unsafe-inline'");
+
+	assertClean();
+});
+
+test("OIDC login, canonical home view, unauthenticated redirect, and logout", async ({ page }) => {
+	const assertClean = await attachStrictGuards(page);
+
+	await page.goto("/app/home");
+	await expect(page).toHaveURL(/\/$/);
+
+	await loginThroughMockOIDC(page);
+	await expect(page.getByText("Dem Boys Fantasy Football League")).toBeVisible();
+	for (const season of ["2020", "2021", "2024", "2025"]) {
+		await expect(page.locator("#app-main")).toContainText(season);
+	}
+	await expect(page.locator("#app-main")).not.toContainText("Side League");
+
+	await page.getByRole("link", { name: "Logout" }).click();
+	await expect(page).toHaveURL(/\/$/);
+
+	await page.goto("/app/home");
+	await expect(page).toHaveURL(/\/$/);
+
+	assertClean();
+});
+
+test("stats tabs switch visibility and active border on HTMX nav and direct reload", async ({ page }) => {
+	const assertClean = await attachStrictGuards(page);
+	await loginThroughMockOIDC(page);
+
+	await clickNavAndWaitSettled(page, "Stats", /\/app\/stats$/);
+	await expect(page.locator("#stats-tabs")).toBeVisible();
+
+	const verifyTabs = async () => {
+		const overviewPanel = page.locator('[data-stats-tab-panel="overview"]');
+		const regularPanel = page.locator('[data-stats-tab-panel="regular-season"]');
+		const playoffsPanel = page.locator('[data-stats-tab-panel="playoffs"]');
+		const h2hPanel = page.locator('[data-stats-tab-panel="head-to-head"]');
+
+		await expect(overviewPanel).toBeVisible();
+		await expect(regularPanel).toBeHidden();
+		await expect(playoffsPanel).toBeHidden();
+		await expect(h2hPanel).toBeHidden();
+
+		const regularBtn = page.locator('[data-stats-tab-button="regular-season"]');
+		await regularBtn.click();
+		await expect(regularBtn).toHaveAttribute("aria-selected", "true");
+		await expect(regularBtn).toHaveClass(/border-blue-500/);
+		await expect(regularBtn).not.toHaveClass(/border-transparent/);
+		await expect(overviewPanel).toBeHidden();
+		await expect(regularPanel).toBeVisible();
+
+		const playoffsBtn = page.locator('[data-stats-tab-button="playoffs"]');
+		await playoffsBtn.click();
+		await expect(playoffsBtn).toHaveAttribute("aria-selected", "true");
+		await expect(playoffsBtn).toHaveClass(/border-blue-500/);
+		await expect(regularPanel).toBeHidden();
+		await expect(playoffsPanel).toBeVisible();
+
+		const h2hBtn = page.locator('[data-stats-tab-button="head-to-head"]');
+		await h2hBtn.click();
+		await expect(h2hBtn).toHaveAttribute("aria-selected", "true");
+		await expect(playoffsPanel).toBeHidden();
+		await expect(h2hPanel).toBeVisible();
+	};
+
+	await verifyTabs();
+
+	await page.reload();
+	await expect(page.locator("#stats-tabs")).toBeVisible();
+	await verifyTabs();
+
+	const firstOwnerLink = page.locator('[data-stats-tab-panel="head-to-head"] a[href^="/app/stats/owners/"]').first();
+	await firstOwnerLink.click();
+	await expect(page).toHaveURL(/\/app\/stats\/owners\//);
+	await expect(page.locator("#app-main")).toContainText("Owner career profile");
+
+	assertClean();
+});
+
+test("draftboard search, position pills, hide toggle, reset, headshot fallback, and player cross-link", async ({ page }) => {
+	const assertClean = await attachStrictGuards(page, { failHeadshots: true });
+	await loginThroughMockOIDC(page);
+
+	await clickNavAndWaitSettled(page, "Drafts", /\/app\/drafts$/);
+
+	await page.locator("#drafts-league-select").selectOption("sleeper:3");
+	await expect(page.locator("[data-draft-match-count]")).toContainText("All 6 picks");
+
+	// Capture-phase error listener removes broken headshots without throwing console/page errors.
+	await expect.poll(async () => page.locator('img[data-fallback-hide="true"]').count()).toBe(0);
+
+	await page.locator('[data-draft-pos-pill="QB"]').click();
+	await expect(page.locator("[data-draft-match-count]")).toContainText("1 of 6 picks");
+
+	const drakeCard = page.locator('[data-draft-card][data-search*="drake maye"]');
+	const chaseBrownCard = page.locator('[data-draft-card][data-search*="chase brown"]');
+	await expect(drakeCard).not.toHaveClass(/opacity-20/);
+	await expect(chaseBrownCard).toHaveClass(/opacity-20/);
+
+	await page.locator("[data-draft-hide-toggle]").click();
+	await expect(chaseBrownCard).toBeHidden();
+	await expect(drakeCard).toBeVisible();
+
+	await page.locator("[data-draft-reset]").click();
+	await expect(page.locator("[data-draft-match-count]")).toContainText("All 6 picks");
+	await expect(chaseBrownCard).toBeVisible();
+
+	await page.locator("[data-draft-search]").fill("Ja'Marr");
+	await expect(page.locator("[data-draft-match-count]")).toContainText("1 of 6 picks");
+
+	await page.locator('[data-draft-card][data-search*="ja\'marr"]').getByRole("link", { name: "Ja'Marr Chase" }).click();
+	await expect(page).toHaveURL(/\/app\/players\?player=espn%3A4362628/);
+	await expect(page.locator("#app-main")).toContainText("Player Career");
+	await expect(page.locator("#app-main")).toContainText("Ja'Marr Chase");
+	await expect(page.locator("#app-main")).toContainText("Draft History");
+
+	assertClean();
+});
+
+test("teams expandable season rosters for ESPN and Sleeper", async ({ page }) => {
+	const assertClean = await attachStrictGuards(page);
+	await loginThroughMockOIDC(page);
+
+	await clickNavAndWaitSettled(page, "Teams", /\/app\/teams$/);
+
+	await page.getByRole("button", { name: "Roster" }).first().click();
+	const espnRoster = page.locator("[data-roster-slot]").first();
+	await expect(espnRoster).toContainText("End-of-Season Roster");
+	await expect(espnRoster).toContainText("Starters");
+	await expect(espnRoster).toContainText("Bench");
+	await expect(espnRoster).toContainText("Drake Maye");
+	await expect(espnRoster).toContainText("Rams D/ST");
+	await espnRoster.getByRole("button", { name: "Hide" }).click();
+	await expect(espnRoster).toBeEmpty();
+
+	await page.locator("#league-select").selectOption("sleeper:3");
+	await expect(page.locator("#teams-dashboard")).toContainText("Archive Dynasty");
+
+	await page.getByRole("button", { name: "Roster" }).first().click();
+	const sleeperRoster = page.locator("[data-roster-slot]").first();
+	await expect(sleeperRoster).toContainText("End-of-Season Roster");
+	await expect(sleeperRoster).toContainText("Drake Maye");
+	await expect(sleeperRoster).toContainText("Ja'Marr Chase");
+	await expect(sleeperRoster).toContainText("Parker Washington");
+	await expect(sleeperRoster).not.toContainText("drakemaye");
+	await sleeperRoster.getByRole("button", { name: "Hide" }).click();
+	await expect(sleeperRoster).toBeEmpty();
+
+	assertClean();
+});
+
+test("matchups week tabs, lineups drawer, and Sleeper playoff bracket", async ({ page }) => {
+	const assertClean = await attachStrictGuards(page);
+	await loginThroughMockOIDC(page);
+
+	await page.goto("/app/matchups?id=sleeper%3A3");
+	await expect(page.locator("#matchups-week-tabs")).toBeVisible();
+
+	await page.locator('#matchups-week-tabs [data-week-label="Week 17"]').click();
+	await expect(page.locator("#matchups-active-week-label")).toHaveText("Week 17");
+
+	await page.getByRole("button", { name: "Lineups" }).first().click();
+	const lineupSlot = page.locator("[data-lineup-slot]").first();
+	await expect(lineupSlot).toContainText("Week 17 Lineups");
+	await expect(lineupSlot).toContainText("Drake Maye");
+	await expect(lineupSlot).toContainText("Ja'Marr Chase");
+	await lineupSlot.getByRole("button", { name: "Hide" }).click();
+	await expect(lineupSlot).toBeEmpty();
+
+	await page.locator('#matchups-week-tabs [data-week-label="Playoff Bracket"]').click();
+	await expect(page.locator("#matchups-active-week-label")).toHaveText("Playoff Bracket");
+	await expect(page.locator("#week-table-container")).toContainText("Toilet Bowl (Losers Bracket)");
+	await expect(page.locator("#week-table-container")).toContainText("Toilet Bowl (Last Place)");
+
+	assertClean();
+});
+
+test("players live search, owner diagnostics, and styled HTML 404", async ({ page }) => {
+	const assertClean = await attachStrictGuards(page, { allow404Paths: ["/app/does-not-exist"] });
+	await loginThroughMockOIDC(page);
+
+	await clickNavAndWaitSettled(page, "Players", /\/app\/players$/);
+
+	const posFilterResp = page.waitForResponse(
+		(res) => res.url().includes("/app/fragments/players-results") && res.url().includes("pos=WR") && res.status() === 200,
+	);
+	await page.locator("#players-pos-select").selectOption("WR");
+	await posFilterResp;
+
+	await page.locator("#players-search-input").fill("Chase");
+	await expect(page.locator("#players-results")).toContainText("Ja'Marr Chase");
+	await expect(page).toHaveURL(/pos=WR/);
+	await expect(page).toHaveURL(/q=Chase/);
+
+	await page.goto("/app/diagnostics/sleeper");
+	await expect(page.locator("#app-main")).toContainText("Side League");
+	await expect(page.locator("#app-main")).toContainText("Owner Identity Diagnostics");
+	await expect(page.locator("#app-main")).not.toContainText("SideOne");
+
+	const missingRes = await page.goto("/app/does-not-exist");
+	expect(missingRes?.status()).toBe(404);
+	await expect(page.locator("#app-main")).toContainText("HTTP 404");
+	await expect(page.getByRole("link", { name: "Back to Home" })).toBeVisible();
+
+	assertClean();
+});

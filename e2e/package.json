@@ -1,0 +1,12 @@
+{
+  "name": "fantasy-football-archive-e2e",
+  "private": true,
+  "description": "Playwright browser E2E suite for Fantasy Football Archive",
+  "scripts": {
+    "test": "playwright test",
+    "mock-oidc": "node mock-oidc.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.52.0"
+  }
+}

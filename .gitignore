@@ -87,3 +87,8 @@ internal/static/js/*
 /tmp/
 /cmd/api/tmp/
 /api
+
+# E2E browser tests
+e2e/node_modules/
+e2e/test-results/
+e2e/playwright-report/

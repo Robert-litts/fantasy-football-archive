@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
@@ -222,10 +223,47 @@ func TestStaticAppJSIsEmbeddedAndServed(t *testing.T) {
 		t.Fatalf("got status %d; want 200", rr.Code)
 	}
 	body := rr.Body.String()
-	for _, want := range []string{"data-stats-tab-button", "data-matchups-week-tab", "data-close-lineup-panel", "data-close-roster-panel", "data-draft-pos-pill", "data-draft-search", "data-draft-hide-toggle", "data-fallback-hide", "htmx:afterSwap"} {
+	for _, want := range []string{"setActiveStatsTab", "border-transparent", "data-stats-tab-button", "data-matchups-week-tab", "data-close-lineup-panel", "data-close-roster-panel", "data-draft-pos-pill", "data-draft-search", "data-draft-hide-toggle", "data-fallback-hide", "htmx:afterSwap"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("app.js missing %q", want)
 		}
+	}
+}
+
+func TestDockerignoreIncludesAppJSAndDockerfileVerifiesIt(t *testing.T) {
+	dockerignoreBytes, err := os.ReadFile("../../.dockerignore")
+	if err != nil {
+		t.Fatalf("read .dockerignore: %v", err)
+	}
+	lines := strings.Split(string(dockerignoreBytes), "\n")
+	ignoreJSIdx := -1
+	includeAppJSIdx := -1
+	for i, raw := range lines {
+		line := strings.TrimSpace(raw)
+		if line == "internal/static/js" {
+			t.Fatalf(".dockerignore must not ignore internal/static/js wholesale (line %d)", i+1)
+		}
+		if line == "internal/static/js/*" {
+			ignoreJSIdx = i
+		}
+		if line == "!internal/static/js/app.js" {
+			includeAppJSIdx = i
+		}
+	}
+	if ignoreJSIdx == -1 {
+		t.Fatal(".dockerignore missing internal/static/js/*")
+	}
+	if includeAppJSIdx == -1 || includeAppJSIdx <= ignoreJSIdx {
+		t.Fatalf(".dockerignore must contain !internal/static/js/app.js after internal/static/js/* (ignore=%d, include=%d)", ignoreJSIdx, includeAppJSIdx)
+	}
+
+	dockerfileBytes, err := os.ReadFile("../../Dockerfile")
+	if err != nil {
+		t.Fatalf("read Dockerfile: %v", err)
+	}
+	dockerfile := string(dockerfileBytes)
+	if !strings.Contains(dockerfile, "internal/static/js/app.js") {
+		t.Fatal("Dockerfile must verify internal/static/js/app.js exists before building")
 	}
 }
 
