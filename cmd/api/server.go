@@ -47,6 +47,10 @@ func (app *application) serveServer(srv *http.Server, ln net.Listener, quit <-ch
 		case s := <-quit:
 			app.logger.Info("shutting down server", "signal", s.String())
 
+			if app.bgCancel != nil {
+				app.bgCancel()
+			}
+
 			// Create a context with a timeout.
 			ctx, cancel := context.WithTimeout(context.Background(), serverShutdownTimeout)
 			defer cancel()

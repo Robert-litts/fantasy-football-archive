@@ -17,6 +17,16 @@ func formatDiagnosticSeasons(seasons []int32) string {
 	return strconv.Itoa(int(seasons[0])) + "-" + strconv.Itoa(int(seasons[len(seasons)-1])) + " (" + strconv.Itoa(len(seasons)) + ")"
 }
 
+func formatSyncSeasonWindow(start, end int) string {
+	if start <= 0 {
+		start = 2022
+	}
+	if end <= 0 {
+		return strconv.Itoa(start) + "–auto"
+	}
+	return strconv.Itoa(start) + "–" + strconv.Itoa(end)
+}
+
 templ SleeperDiagnostics(page diagnosticsview.SleeperDiagnosticsPage) {
 	<div class="min-h-screen px-4 py-8">
 		<div class="mx-auto max-w-7xl space-y-6">
@@ -90,6 +100,112 @@ templ SleeperDiagnostics(page diagnosticsview.SleeperDiagnosticsPage) {
 						</tbody>
 					</table>
 				</div>
+			</div>
+			<div class="rounded-2xl border border-slate-700 bg-slate-950/80 p-6 shadow-2xl shadow-black/20">
+				<div class="mb-5 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+					<div>
+						<p class="text-xs font-semibold uppercase tracking-[0.3em] text-amber-300">Archival Preservation</p>
+						<h2 class="text-2xl font-bold text-white">Background Sync Status</h2>
+						<p class="mt-1 max-w-3xl text-sm leading-6 text-slate-400">
+							Background-only archival sync preserves Sleeper history in Postgres independent of the Sleeper API. This page is strictly read-only.
+						</p>
+					</div>
+					<div>
+						if page.SyncStatus.Enabled && page.SyncStatus.StartupError == "" {
+							<span class="inline-flex rounded-full border border-emerald-500/30 bg-emerald-500/10 px-4 py-1.5 text-xs font-semibold uppercase tracking-[0.18em] text-emerald-200">
+								Background Sync Active
+								if page.SyncStatus.Interval != "" {
+									<span class="ml-1.5 text-emerald-300/80">· every { page.SyncStatus.Interval }</span>
+								}
+							</span>
+						} else if page.SyncStatus.Enabled && page.SyncStatus.StartupError != "" {
+							<span class="inline-flex rounded-full border border-amber-500/30 bg-amber-500/10 px-4 py-1.5 text-xs font-semibold uppercase tracking-[0.18em] text-amber-200">
+								Background Sync Degraded
+							</span>
+						} else {
+							<span class="inline-flex rounded-full border border-slate-700 bg-slate-900 px-4 py-1.5 text-xs font-semibold uppercase tracking-[0.18em] text-slate-300">
+								Background Sync Disabled
+							</span>
+						}
+					</div>
+				</div>
+				<p class="mb-4 text-xs text-slate-500">
+					Season window: <span class="text-slate-300">{ formatSyncSeasonWindow(page.SyncStatus.StartSeason, page.SyncStatus.EndSeason) }</span>
+					if page.SyncStatus.Interval != "" {
+						<span> · Interval: <span class="text-slate-300">{ page.SyncStatus.Interval }</span></span>
+					}
+					if page.SyncStatus.PlayersRefreshTTL != "" {
+						<span> · Players refresh TTL: <span class="text-slate-300">{ page.SyncStatus.PlayersRefreshTTL }</span></span>
+					}
+				</p>
+				if page.SyncStatus.StartupError != "" {
+					<div class="mb-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
+						{ page.SyncStatus.StartupError }
+					</div>
+				}
+				if !page.SyncStatus.HistoryAvailable {
+					<div class="rounded-xl border border-slate-800 bg-slate-900/50 px-4 py-3 text-sm text-slate-400">
+						{ page.SyncStatus.HistoryMessage }
+					</div>
+				} else {
+					<div class="overflow-x-auto rounded-xl border border-slate-800">
+						<table class="min-w-full divide-y divide-slate-800 bg-slate-950">
+							<thead class="bg-slate-900/80">
+								<tr>
+									<th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-[0.2em] text-slate-400 whitespace-nowrap">Started (UTC)</th>
+									<th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-[0.2em] text-slate-400 whitespace-nowrap">Mode</th>
+									<th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-[0.2em] text-slate-400 whitespace-nowrap">Status</th>
+									<th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-[0.2em] text-slate-400 whitespace-nowrap">Leagues (Skipped)</th>
+									<th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-[0.2em] text-slate-400 whitespace-nowrap">Players</th>
+									<th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-[0.2em] text-slate-400 whitespace-nowrap">Teams / Drafts</th>
+									<th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-[0.2em] text-slate-400 whitespace-nowrap">Matchups / Rosters / Brackets</th>
+									<th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-[0.2em] text-slate-400 whitespace-nowrap">Notes</th>
+								</tr>
+							</thead>
+							<tbody class="divide-y divide-slate-800 bg-slate-950">
+								for _, run := range page.SyncStatus.RecentRuns {
+									<tr class="transition-colors hover:bg-slate-900/70">
+										<td class="whitespace-nowrap px-4 py-3 font-mono text-xs text-slate-200">{ run.StartedAt.UTC().Format("2006-01-02 15:04:05") }</td>
+										<td class="whitespace-nowrap px-4 py-3 text-xs text-slate-300">{ run.Mode }</td>
+										<td class="whitespace-nowrap px-4 py-3 text-xs">
+											if run.Status == "succeeded" {
+												<span class="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-semibold text-emerald-200">succeeded</span>
+											} else if run.Status == "failed" {
+												<span class="rounded-full border border-rose-500/30 bg-rose-500/10 px-2.5 py-0.5 font-semibold text-rose-200">failed</span>
+											} else {
+												<span class="rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-0.5 font-semibold text-sky-200">{ run.Status }</span>
+											}
+										</td>
+										<td class="whitespace-nowrap px-4 py-3 text-xs text-slate-300">{ strconv.FormatInt(int64(run.LeaguesSynced), 10) } ({ strconv.FormatInt(int64(run.SkippedCompleteLeagues), 10) })</td>
+										<td class="whitespace-nowrap px-4 py-3 text-xs text-slate-300">
+											if run.PlayersRefreshed {
+												{ strconv.FormatInt(int64(run.PlayersSynced), 10) }
+											} else {
+												<span class="text-slate-500">cached</span>
+											}
+										</td>
+										<td class="whitespace-nowrap px-4 py-3 text-xs text-slate-300">{ strconv.FormatInt(int64(run.TeamsSynced), 10) } / { strconv.FormatInt(int64(run.DraftPicksSynced), 10) }</td>
+										<td class="whitespace-nowrap px-4 py-3 text-xs text-slate-300">{ strconv.FormatInt(int64(run.MatchupEntriesSynced), 10) } / { strconv.FormatInt(int64(run.WeeklyRosterEntriesSynced), 10) } / { strconv.FormatInt(int64(run.PlayoffBracketMatchupsSynced), 10) }</td>
+										<td class="max-w-xs truncate px-4 py-3 text-xs text-slate-400">
+											if run.ErrorMessage != "" {
+												<span class="text-rose-200">{ run.ErrorMessage }</span>
+											} else if run.FinishedAt.Valid {
+												<span>done</span>
+											} else {
+												<span>in progress</span>
+											}
+										</td>
+									</tr>
+								}
+								if len(page.SyncStatus.RecentRuns) == 0 {
+									<tr>
+										<td colspan="8" class="px-4 py-6 text-center text-sm text-slate-500">No background sync runs recorded yet.</td>
+									</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+				}
 			</div>
 			<div class="rounded-2xl border border-slate-700 bg-slate-950/80 p-6 shadow-2xl shadow-black/20">
 				<div class="mb-5 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">

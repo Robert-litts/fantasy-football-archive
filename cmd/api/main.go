@@ -14,7 +14,9 @@ import (
 
 	"github.com/Robert-litts/fantasy-football-archive/internal/archive"
 	"github.com/Robert-litts/fantasy-football-archive/internal/db"
+	"github.com/Robert-litts/fantasy-football-archive/internal/sleeper"
 	"github.com/Robert-litts/fantasy-football-archive/internal/sleeperdb"
+	"github.com/Robert-litts/fantasy-football-archive/internal/sleepersync"
 	appstats "github.com/Robert-litts/fantasy-football-archive/internal/stats"
 	"github.com/gorilla/sessions"
 	_ "github.com/lib/pq"
@@ -58,7 +60,12 @@ type sleeperQueryStore interface {
 	ListRosterEntriesByLeagueWeekAndRoster(context.Context, sleeperdb.ListRosterEntriesByLeagueWeekAndRosterParams) ([]sleeperdb.ListRosterEntriesByLeagueWeekAndRosterRow, error)
 }
 
+type sleeperSyncRunLister interface {
+	ListRecentSyncRuns(context.Context, int32) ([]sleeperdb.SleeperSyncRun, error)
+}
+
 var _ sleeperQueryStore = (*sleeperdb.Queries)(nil)
+var _ sleeperSyncRunLister = (*sleeperdb.Queries)(nil)
 
 type config struct {
 	port                int
@@ -78,6 +85,7 @@ type config struct {
 	}
 	sleeperLeagueID           string
 	sleeperMainLeagueID       string
+	sleeperSync               sleeperSyncConfig
 	espnPositionLookupEnabled bool
 	statsCacheTTL             time.Duration
 }
@@ -85,25 +93,28 @@ type config struct {
 type dependencyPinger func(context.Context) error
 
 type application struct {
-	config         config
-	logger         *slog.Logger
-	queries        *db.Queries
-	teamByID       teamByIDGetter
-	sleeperQueries sleeperQueryStore
-	archive        *archive.Service
-	sessionStore   sessions.Store
-	wg             sync.WaitGroup
-	authManager    *AuthManager
-	redisClient    *redis.Client
-	espnPing       dependencyPinger
-	sleeperPing    dependencyPinger
-	redisPing      dependencyPinger
-	draftTime      DraftTimeLookup
-	espnPositions  ESPNAthletePositionLookup
-	seasonResults  func(*http.Request) (archive.SeasonResultList, error)
-	statsPageData  func(context.Context) (appstats.PageData, error)
-	statsCache     *statsPageCache
-	playersCache   *playersIndexCache
+	config                config
+	logger                *slog.Logger
+	queries               *db.Queries
+	teamByID              teamByIDGetter
+	sleeperQueries        sleeperQueryStore
+	sleeperSyncRuns       sleeperSyncRunLister
+	sleeperSyncStartupErr string
+	archive               *archive.Service
+	sessionStore          sessions.Store
+	wg                    sync.WaitGroup
+	bgCancel              context.CancelFunc
+	authManager           *AuthManager
+	redisClient           *redis.Client
+	espnPing              dependencyPinger
+	sleeperPing           dependencyPinger
+	redisPing             dependencyPinger
+	draftTime             DraftTimeLookup
+	espnPositions         ESPNAthletePositionLookup
+	seasonResults         func(*http.Request) (archive.SeasonResultList, error)
+	statsPageData         func(context.Context) (appstats.PageData, error)
+	statsCache            *statsPageCache
+	playersCache          *playersIndexCache
 }
 
 func main() {
@@ -131,6 +142,7 @@ func main() {
 
 	cfg.sleeperLeagueID = envCfg.sleeperLeagueID
 	cfg.sleeperMainLeagueID = envCfg.sleeperMainLeagueID
+	cfg.sleeperSync = envCfg.sleeperSync
 	cfg.espnPositionLookupEnabled = envCfg.espnPositionLookupEnabled
 	cfg.statsCacheTTL = envCfg.statsCacheTTL
 	cfg.ownerAliases = envCfg.ownerAliases
@@ -190,18 +202,25 @@ func main() {
 	logger.Info("database connection pool established")
 
 	queries := db.New(dbConn)
-	var sleeperQueries sleeperQueryStore
-	var sleeperPing dependencyPinger
+	var (
+		sleeperDBConn   *sql.DB
+		sleeperQueries  sleeperQueryStore
+		sleeperSyncRuns sleeperSyncRunLister
+		sleeperPing     dependencyPinger
+	)
 	if cfg.sleeperDB.dsn != "" {
-		sleeperDBConn, err := openDB(cfg.sleeperDB)
+		conn, err := openDB(cfg.sleeperDB)
 		if err != nil {
 			logger.Error(err.Error())
 			os.Exit(1)
 		}
-		defer sleeperDBConn.Close()
+		defer conn.Close()
+		sleeperDBConn = conn
 
 		logger.Info("sleeper database connection pool established")
-		sleeperQueries = sleeperdb.New(sleeperDBConn)
+		sQueries := sleeperdb.New(sleeperDBConn)
+		sleeperQueries = sQueries
+		sleeperSyncRuns = sQueries
 		sleeperPing = sleeperDBConn.PingContext
 	} else {
 		logger.Warn("sleeper database URL not configured; sleeper archive views will be unavailable")
@@ -233,21 +252,22 @@ func main() {
 	archiveSvc.SetCacheTTL(cfg.statsCacheTTL)
 
 	app := &application{
-		config:         cfg,
-		logger:         logger,
-		queries:        queries,
-		sleeperQueries: sleeperQueries,
-		archive:        archiveSvc,
-		sessionStore:   store,
-		authManager:    NewAuthManager(),
-		redisClient:    redisClient,
-		espnPing:       dbConn.PingContext,
-		sleeperPing:    sleeperPing,
-		redisPing:      func(ctx context.Context) error { return redisClient.Ping(ctx).Err() },
-		draftTime:      NewDraftTimeLookup(logger),
-		espnPositions:  espnPositions,
-		statsCache:     newStatsPageCache(cfg.statsCacheTTL),
-		playersCache:   newPlayersIndexCache(cfg.statsCacheTTL),
+		config:          cfg,
+		logger:          logger,
+		queries:         queries,
+		sleeperQueries:  sleeperQueries,
+		sleeperSyncRuns: sleeperSyncRuns,
+		archive:         archiveSvc,
+		sessionStore:    store,
+		authManager:     NewAuthManager(),
+		redisClient:     redisClient,
+		espnPing:        dbConn.PingContext,
+		sleeperPing:     sleeperPing,
+		redisPing:       func(ctx context.Context) error { return redisClient.Ping(ctx).Err() },
+		draftTime:       NewDraftTimeLookup(logger),
+		espnPositions:   espnPositions,
+		statsCache:      newStatsPageCache(cfg.statsCacheTTL),
+		playersCache:    newPlayersIndexCache(cfg.statsCacheTTL),
 	}
 	app.seasonResults = app.seasonResultsPage
 
@@ -257,6 +277,51 @@ func main() {
 		if err := app.authManager.RegisterProvider(ctx, providerConfig); err != nil {
 			logger.Error("failed to register provider", "error", err, "provider", providerConfig.Name)
 			os.Exit(1)
+		}
+	}
+
+	if cfg.sleeperSync.enabled {
+		syncDBConn := sleeperDBConn
+		if syncDBConn == nil || cfg.sleeperSync.dsn != cfg.sleeperDB.dsn {
+			dedicatedConn, err := openDB(databaseConfig{
+				dsn:          cfg.sleeperSync.dsn,
+				maxOpenConns: 4,
+				maxIdleConns: 2,
+				maxIdleTime:  5 * time.Minute,
+			})
+			if err != nil {
+				logger.Error("failed to connect to sleeper sync database; background sync disabled", "error", err)
+				app.sleeperSyncStartupErr = err.Error()
+			} else {
+				syncDBConn = dedicatedConn
+				defer syncDBConn.Close()
+			}
+		}
+
+		if app.sleeperSyncStartupErr == "" && syncDBConn != nil {
+			initCtx, initCancel := context.WithTimeout(context.Background(), 5*time.Second)
+			err := sleepersync.EnsureSyncRunsSchema(initCtx, syncDBConn)
+			initCancel()
+			if err != nil {
+				logger.Error("failed to ensure sleeper_sync_runs schema; background sync disabled", "error", err)
+				app.sleeperSyncStartupErr = err.Error()
+			} else {
+				syncClient := sleeper.NewClient(cfg.sleeperSync.apiBaseURL, sleeper.DefaultTimeout)
+				syncSvc := sleepersync.NewService(sleepersync.Config{
+					SleeperUserID:       cfg.sleeperSync.userID,
+					SleeperMainLeagueID: cfg.sleeperMainLeagueID,
+					SleeperSport:        cfg.sleeperSync.sport,
+					StartSeason:         cfg.sleeperSync.startSeason,
+					EndSeason:           cfg.sleeperSync.endSeason,
+					PlayersRefreshTTL:   cfg.sleeperSync.playersRefreshTTL,
+				}, syncClient, sleeperdb.New(syncDBConn))
+				syncSvc.SetLocker(sleepersync.NewPostgresLocker(syncDBConn))
+
+				bgCtx, bgCancel := context.WithCancel(context.Background())
+				app.bgCancel = bgCancel
+				defer bgCancel()
+				app.startSleeperSyncWorker(bgCtx, syncSvc)
+			}
 		}
 	}
 

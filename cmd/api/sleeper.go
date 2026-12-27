@@ -1,12 +1,27 @@
 package main
 
 import (
+	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/Robert-litts/fantasy-football-archive/internal/diagnosticsview"
 	"github.com/Robert-litts/fantasy-football-archive/internal/sleeperdb"
 	"github.com/Robert-litts/fantasy-football-archive/templates"
 )
+
+func formatDurationCompact(d time.Duration) string {
+	if d <= 0 {
+		return ""
+	}
+	if d%time.Hour == 0 {
+		return fmt.Sprintf("%dh", int(d/time.Hour))
+	}
+	if d%time.Minute == 0 {
+		return fmt.Sprintf("%dm", int(d/time.Minute))
+	}
+	return d.String()
+}
 
 func (app *application) sleeperReportPageHandler(w http.ResponseWriter, r *http.Request) {
 	reports, ok := app.sleeperReports(w, r)
@@ -31,8 +46,32 @@ func (app *application) sleeperReportPageHandler(w http.ResponseWriter, r *http.
 		app.config.ownerIdentitiesFile,
 	)
 
+	syncStatus := diagnosticsview.SleeperSyncStatus{
+		Enabled:           app.config.sleeperSync.enabled,
+		StartupError:      app.sleeperSyncStartupErr,
+		Interval:          formatDurationCompact(app.config.sleeperSync.interval),
+		StartSeason:       app.config.sleeperSync.startSeason,
+		EndSeason:         app.config.sleeperSync.endSeason,
+		PlayersRefreshTTL: formatDurationCompact(app.config.sleeperSync.playersRefreshTTL),
+	}
+	if app.sleeperSyncRuns != nil {
+		runs, err := app.sleeperSyncRuns.ListRecentSyncRuns(r.Context(), 10)
+		if err != nil {
+			app.logger.Warn("failed to load sleeper sync run history", "error", err)
+			syncStatus.HistoryAvailable = false
+			syncStatus.HistoryMessage = "Sync run history is unavailable (ensure migration 00004_sync_runs.sql has been applied)."
+		} else {
+			syncStatus.HistoryAvailable = true
+			syncStatus.RecentRuns = runs
+		}
+	} else {
+		syncStatus.HistoryAvailable = false
+		syncStatus.HistoryMessage = "Sync run history store is not configured."
+	}
+
 	page := diagnosticsview.SleeperDiagnosticsPage{
 		Reports:         reports,
+		SyncStatus:      syncStatus,
 		OwnerIdentities: ownerReport,
 	}
 	app.renderAppPage(w, r, "/app/diagnostics/sleeper", templates.SleeperDiagnostics(page))

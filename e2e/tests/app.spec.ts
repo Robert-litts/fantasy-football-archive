@@ -320,6 +320,10 @@ test("players live search, owner diagnostics, and styled HTML 404", async ({ pag
 
 	await page.goto("/app/diagnostics/sleeper");
 	await expect(page.locator("#app-main")).toContainText("Side League");
+	await expect(page.locator("#app-main")).toContainText("Background Sync Status");
+	await expect(page.locator("#app-main")).toContainText("Background Sync Disabled");
+	await expect(page.locator("#app-main")).toContainText("No background sync runs recorded yet.");
+	await expect(page.locator("#app-main form")).toHaveCount(0);
 	await expect(page.locator("#app-main")).toContainText("Owner Identity Diagnostics");
 	await expect(page.locator("#app-main")).not.toContainText("SideOne");
 
