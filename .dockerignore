@@ -15,6 +15,7 @@ owner-identities.json
 config/*
 !config/.gitkeep
 templates/*_templ.go
-internal/static/css
-internal/static/js
+internal/static/css/*
+internal/static/js/*
+!internal/static/js/app.js
 **/*.log

@@ -19,6 +19,7 @@ COPY . .
 # Use your Makefile to build everything
 RUN make assets/install
 ARG VERSION=development
+RUN test -s internal/static/js/app.js && test -s internal/static/js/htmx.min.js
 RUN make build/api VERSION=${VERSION}
 
 # Final stage

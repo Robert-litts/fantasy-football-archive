@@ -11,6 +11,7 @@
 			button.classList.toggle("bg-gray-800", isActive);
 			button.classList.toggle("text-white", isActive);
 			button.classList.toggle("border-blue-500", isActive);
+			button.classList.toggle("border-transparent", !isActive);
 			button.classList.toggle("text-gray-400", !isActive);
 		});
 
