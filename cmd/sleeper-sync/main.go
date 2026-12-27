@@ -26,6 +26,7 @@ type cliConfig struct {
 	sleeperBaseURL      string
 	startSeason         int
 	endSeason           int
+	playersRefreshTTL   time.Duration
 	httpTimeout         time.Duration
 	dbMaxOpenConns      int
 	dbMaxIdleConns      int
@@ -34,7 +35,7 @@ type cliConfig struct {
 
 func modeRequiresUserID(mode string) bool {
 	switch mode {
-	case "report", "players", "state":
+	case "report", "players", "state", "sync-history":
 		return false
 	default:
 		return true
@@ -45,7 +46,7 @@ func modeRequiresDB(mode string) bool {
 	return mode != "state"
 }
 
-func loadCLIConfig(mode string, getenv func(string) string, currentYear int) (cliConfig, error) {
+func loadCLIConfig(mode string, getenv func(string) string) (cliConfig, error) {
 	cfg := cliConfig{
 		databaseURL: firstNonEmpty(
 			getenv("SLEEPER_SYNC_DATABASE_URL"),
@@ -57,7 +58,8 @@ func loadCLIConfig(mode string, getenv func(string) string, currentYear int) (cl
 		sleeperSport:        getEnvOrDefault(getenv, "SLEEPER_SPORT", "nfl"),
 		sleeperBaseURL:      getEnvOrDefault(getenv, "SLEEPER_API_BASE_URL", sleeper.DefaultBaseURL),
 		startSeason:         getEnvInt(getenv, "START_SEASON", 2022),
-		endSeason:           getEnvInt(getenv, "END_SEASON", currentYear),
+		endSeason:           getEnvInt(getenv, "END_SEASON", 0),
+		playersRefreshTTL:   getEnvDuration(getenv, "PLAYERS_REFRESH_TTL", 24*time.Hour),
 		httpTimeout:         getEnvDuration(getenv, "HTTP_TIMEOUT", sleeper.DefaultTimeout),
 		dbMaxOpenConns:      getEnvInt(getenv, "DB_MAX_OPEN_CONNS", 25),
 		dbMaxIdleConns:      getEnvInt(getenv, "DB_MAX_IDLE_CONNS", 25),
@@ -70,7 +72,7 @@ func loadCLIConfig(mode string, getenv func(string) string, currentYear int) (cl
 	if modeRequiresUserID(mode) && cfg.sleeperUserID == "" {
 		return cliConfig{}, fmt.Errorf("SLEEPER_USER_ID must be set for mode %q", mode)
 	}
-	if cfg.startSeason > cfg.endSeason {
+	if cfg.endSeason > 0 && cfg.startSeason > cfg.endSeason {
 		return cliConfig{}, fmt.Errorf("START_SEASON (%d) must be less than or equal to END_SEASON (%d)", cfg.startSeason, cfg.endSeason)
 	}
 
@@ -78,14 +80,14 @@ func loadCLIConfig(mode string, getenv func(string) string, currentYear int) (cl
 }
 
 func main() {
-	mode := flag.String("mode", "inspect", "Mode to run: inspect, report, players, leagues, teams, drafts, matchups, weekly-rosters, brackets, backfill-basic, state")
+	mode := flag.String("mode", "inspect", "Mode to run: inspect, report, sync, sync-history, players, leagues, teams, drafts, matchups, weekly-rosters, brackets, backfill-basic, state")
 	flag.Parse()
 
 	if err := godotenv.Load(); err != nil && !os.IsNotExist(err) {
 		log.Printf("warning: could not load .env: %v", err)
 	}
 
-	cfg, err := loadCLIConfig(*mode, os.Getenv, time.Now().Year())
+	cfg, err := loadCLIConfig(*mode, os.Getenv)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -114,7 +116,9 @@ func main() {
 		SleeperSport:        cfg.sleeperSport,
 		StartSeason:         cfg.startSeason,
 		EndSeason:           cfg.endSeason,
+		PlayersRefreshTTL:   cfg.playersRefreshTTL,
 	}, client, sleeperdb.New(dbConn))
+	svc.SetLocker(sleepersync.NewPostgresLocker(dbConn))
 
 	switch *mode {
 	case "inspect":
@@ -134,6 +138,30 @@ func main() {
 			log.Fatal(err)
 		}
 		printLeagueReports(reports)
+	case "sync":
+		summary, err := svc.RunTracked(ctx, "incremental")
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Printf(
+			"incremental sync: players=%d (refreshed=%t), leagues=%d (skipped_complete=%d), teams=%d, current_rosters=%d, draft_picks=%d, matchups=%d, weekly_rosters=%d, brackets=%d\n",
+			summary.Players,
+			summary.PlayersRefreshed,
+			summary.Leagues,
+			summary.SkippedCompleteLeagues,
+			summary.Teams,
+			summary.CurrentRosterEntries,
+			summary.DraftPicks,
+			summary.MatchupEntries,
+			summary.WeeklyRosterEntries,
+			summary.PlayoffBracketMatchups,
+		)
+	case "sync-history":
+		runs, err := svc.RecentSyncRuns(ctx, 10)
+		if err != nil {
+			log.Fatal(err)
+		}
+		printSyncRuns(runs)
 	case "players":
 		count, err := svc.ArchivePlayers(ctx)
 		if err != nil {
@@ -177,7 +205,7 @@ func main() {
 		}
 		fmt.Printf("archived %d playoff bracket matchups\n", count)
 	case "backfill-basic":
-		summary, err := svc.ArchiveBasic(ctx)
+		summary, err := svc.RunTracked(ctx, "backfill-basic")
 		if err != nil {
 			log.Fatal(err)
 		}
@@ -245,6 +273,40 @@ func printLeagueReports(reports []sleeperdb.ListLeagueReportsRow) {
 			}
 		}
 		fmt.Println()
+	}
+}
+
+func printSyncRuns(runs []sleeperdb.SleeperSyncRun) {
+	if len(runs) == 0 {
+		fmt.Println("No sync runs recorded.")
+		return
+	}
+	for _, run := range runs {
+		finished := "(running)"
+		if run.FinishedAt.Valid {
+			finished = run.FinishedAt.Time.UTC().Format(time.RFC3339)
+		}
+		fmt.Printf("#%d mode=%s status=%s started=%s finished=%s\n",
+			run.ID,
+			run.Mode,
+			run.Status,
+			run.StartedAt.UTC().Format(time.RFC3339),
+			finished,
+		)
+		fmt.Printf("  players=%d (refreshed=%t) leagues=%d (skipped_complete=%d) teams=%d drafts=%d matchups=%d weekly_rosters=%d brackets=%d\n",
+			run.PlayersSynced,
+			run.PlayersRefreshed,
+			run.LeaguesSynced,
+			run.SkippedCompleteLeagues,
+			run.TeamsSynced,
+			run.DraftPicksSynced,
+			run.MatchupEntriesSynced,
+			run.WeeklyRosterEntriesSynced,
+			run.PlayoffBracketMatchupsSynced,
+		)
+		if run.ErrorMessage != "" {
+			fmt.Printf("  error: %s\n", run.ErrorMessage)
+		}
 	}
 }
 

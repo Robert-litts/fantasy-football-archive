@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Robert-litts/fantasy-football-archive/internal/sleeper"
 	"github.com/Robert-litts/fantasy-football-archive/internal/sleeperdb"
@@ -19,6 +20,7 @@ type Config struct {
 	SleeperSport        string
 	StartSeason         int
 	EndSeason           int
+	PlayersRefreshTTL   time.Duration
 }
 
 type SeasonPlan struct {
@@ -35,9 +37,12 @@ type Summary struct {
 	MatchupEntries         int
 	WeeklyRosterEntries    int
 	PlayoffBracketMatchups int
+	SkippedCompleteLeagues int
+	PlayersRefreshed       bool
 }
 
 type Store interface {
+	ListLeagues(context.Context) ([]sleeperdb.League, error)
 	ListLeagueReports(context.Context) ([]sleeperdb.ListLeagueReportsRow, error)
 	UpsertPlayer(context.Context, sleeperdb.UpsertPlayerParams) (sleeperdb.Player, error)
 	GetPlayerBySleeperID(context.Context, string) (sleeperdb.Player, error)
@@ -52,6 +57,10 @@ type Store interface {
 	UpsertDraftPick(context.Context, sleeperdb.UpsertDraftPickParams) (sleeperdb.Draft, error)
 	UpsertMatchup(context.Context, sleeperdb.UpsertMatchupParams) (sleeperdb.Matchup, error)
 	UpsertPlayoffBracketMatchup(context.Context, sleeperdb.UpsertPlayoffBracketMatchupParams) (sleeperdb.PlayoffBracketMatchup, error)
+	CreateSyncRun(context.Context, sleeperdb.CreateSyncRunParams) (sleeperdb.SleeperSyncRun, error)
+	FinishSyncRun(context.Context, sleeperdb.FinishSyncRunParams) (sleeperdb.SleeperSyncRun, error)
+	GetLatestSuccessfulPlayersSync(context.Context) (sleeperdb.SleeperSyncRun, error)
+	ListRecentSyncRuns(context.Context, int32) ([]sleeperdb.SleeperSyncRun, error)
 }
 
 var _ Store = (*sleeperdb.Queries)(nil)
@@ -60,24 +69,78 @@ type leagueSettings struct {
 	PlayoffWeekStart int `json:"playoff_week_start"`
 }
 
-const maxMatchupWeekProbeLimit = 30
+const (
+	defaultStartSeason       = 2022
+	defaultPlayersRefreshTTL = 24 * time.Hour
+	maxMatchupWeekProbeLimit = 30
+)
 
 type Service struct {
 	cfg    Config
 	client *sleeper.Client
 	store  Store
+	locker Locker
+	now    func() time.Time
 }
 
 func NewService(cfg Config, client *sleeper.Client, store Store) *Service {
 	if strings.TrimSpace(cfg.SleeperSport) == "" {
 		cfg.SleeperSport = "nfl"
 	}
-	return &Service{cfg: cfg, client: client, store: store}
+	if cfg.StartSeason <= 0 {
+		cfg.StartSeason = defaultStartSeason
+	}
+	if cfg.PlayersRefreshTTL <= 0 {
+		cfg.PlayersRefreshTTL = defaultPlayersRefreshTTL
+	}
+	return &Service{
+		cfg:    cfg,
+		client: client,
+		store:  store,
+		now:    time.Now,
+	}
+}
+
+func (s *Service) SetLocker(locker Locker) {
+	s.locker = locker
+}
+
+func (s *Service) SetNowFunc(now func() time.Time) {
+	if now != nil {
+		s.now = now
+	}
+}
+
+func (s *Service) resolveSeasonRange(ctx context.Context) (int, int, error) {
+	start := s.cfg.StartSeason
+	if start <= 0 {
+		start = defaultStartSeason
+	}
+	end := s.cfg.EndSeason
+	if end <= 0 {
+		state, err := s.client.GetSportState(ctx, s.cfg.SleeperSport)
+		if err != nil {
+			return 0, 0, fmt.Errorf("fetch %s sport state: %w", s.cfg.SleeperSport, err)
+		}
+		parsed, err := strconv.Atoi(strings.TrimSpace(state.Season))
+		if err != nil || parsed <= 0 {
+			return 0, 0, fmt.Errorf("invalid %s state season %q", s.cfg.SleeperSport, state.Season)
+		}
+		end = parsed
+	}
+	if start > end {
+		return 0, 0, fmt.Errorf("start season %d must be less than or equal to end season %d", start, end)
+	}
+	return start, end, nil
 }
 
 func (s *Service) BuildBackfillPlan(ctx context.Context) ([]SeasonPlan, error) {
-	plans := make([]SeasonPlan, 0, s.cfg.EndSeason-s.cfg.StartSeason+1)
-	for season := s.cfg.StartSeason; season <= s.cfg.EndSeason; season++ {
+	startSeason, endSeason, err := s.resolveSeasonRange(ctx)
+	if err != nil {
+		return nil, err
+	}
+	plans := make([]SeasonPlan, 0, endSeason-startSeason+1)
+	for season := startSeason; season <= endSeason; season++ {
 		leagues, err := s.client.GetUserLeagues(ctx, s.cfg.SleeperUserID, s.cfg.SleeperSport, season)
 		if err != nil {
 			return nil, fmt.Errorf("fetch leagues for season %d: %w", season, err)
@@ -528,12 +591,99 @@ func (s *Service) ArchiveBasic(ctx context.Context) (Summary, error) {
 		return summary, err
 	}
 	summary.Players = playerCount
+	summary.PlayersRefreshed = true
 
 	plans, err := s.BuildBackfillPlan(ctx)
 	if err != nil {
 		return summary, err
 	}
 
+	return s.archiveFromPlans(ctx, summary, plans)
+}
+
+func (s *Service) SyncIncremental(ctx context.Context) (Summary, error) {
+	if s.store == nil {
+		return Summary{}, fmt.Errorf("database queries are not configured")
+	}
+
+	var summary Summary
+
+	shouldRefreshPlayers, err := s.shouldRefreshPlayers(ctx)
+	if err != nil {
+		return summary, err
+	}
+	if shouldRefreshPlayers {
+		playerCount, err := s.ArchivePlayers(ctx)
+		if err != nil {
+			return summary, err
+		}
+		summary.Players = playerCount
+		summary.PlayersRefreshed = true
+	}
+
+	plans, err := s.BuildBackfillPlan(ctx)
+	if err != nil {
+		return summary, err
+	}
+
+	reports, err := s.store.ListLeagueReports(ctx)
+	if err != nil {
+		return summary, fmt.Errorf("list league reports: %w", err)
+	}
+
+	completeSet := make(map[string]bool, len(reports))
+	for _, report := range reports {
+		if strings.EqualFold(strings.TrimSpace(report.Status), "complete") && len(ReportWarnings(report)) == 0 {
+			completeSet[report.SleeperLeagueID] = true
+		}
+	}
+
+	activePlans := make([]SeasonPlan, 0, len(plans))
+	for _, plan := range plans {
+		activeLeagues := make([]sleeper.League, 0, len(plan.Leagues))
+		for _, league := range plan.Leagues {
+			if league.LeagueID == "" {
+				continue
+			}
+			if completeSet[league.LeagueID] {
+				summary.SkippedCompleteLeagues++
+				continue
+			}
+			activeLeagues = append(activeLeagues, league)
+		}
+		if len(activeLeagues) > 0 {
+			activePlans = append(activePlans, SeasonPlan{
+				Season:  plan.Season,
+				Leagues: activeLeagues,
+			})
+		}
+	}
+
+	if len(activePlans) == 0 {
+		if err := s.syncLeagueLineage(ctx); err != nil {
+			return summary, err
+		}
+		return summary, nil
+	}
+
+	return s.archiveFromPlans(ctx, summary, activePlans)
+}
+
+func (s *Service) shouldRefreshPlayers(ctx context.Context) (bool, error) {
+	latest, err := s.store.GetLatestSuccessfulPlayersSync(ctx)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return true, nil
+		}
+		return false, fmt.Errorf("load latest players sync run: %w", err)
+	}
+	if !latest.FinishedAt.Valid {
+		return true, nil
+	}
+	return s.now().Sub(latest.FinishedAt.Time) >= s.cfg.PlayersRefreshTTL, nil
+}
+
+func (s *Service) archiveFromPlans(ctx context.Context, summary Summary, plans []SeasonPlan) (Summary, error) {
 	leagueCount, leagueIDs, err := s.archiveLeaguesFromPlans(ctx, plans)
 	summary.Leagues = leagueCount
 	if err != nil {
@@ -572,6 +722,85 @@ func (s *Service) ArchiveBasic(ctx context.Context) (Summary, error) {
 	}
 
 	return summary, nil
+}
+
+func (s *Service) RunTracked(ctx context.Context, mode string) (Summary, error) {
+	if s.store == nil {
+		return Summary{}, fmt.Errorf("database queries are not configured")
+	}
+
+	var runFn func(context.Context) (Summary, error)
+	switch mode {
+	case "incremental":
+		runFn = s.SyncIncremental
+	case "backfill-basic":
+		runFn = s.ArchiveBasic
+	default:
+		return Summary{}, fmt.Errorf("unsupported tracked sync mode %q", mode)
+	}
+
+	if s.locker != nil {
+		unlock, locked, err := s.locker.TryLock(ctx)
+		if err != nil {
+			return Summary{}, err
+		}
+		if !locked {
+			return Summary{}, ErrSyncLocked
+		}
+		defer unlock()
+	}
+
+	run, err := s.store.CreateSyncRun(ctx, sleeperdb.CreateSyncRunParams{
+		Mode:   mode,
+		Status: "running",
+	})
+	if err != nil {
+		return Summary{}, fmt.Errorf("create sync run record: %w", err)
+	}
+
+	summary, runErr := runFn(ctx)
+
+	status := "succeeded"
+	errMsg := ""
+	if runErr != nil {
+		status = "failed"
+		errMsg = runErr.Error()
+	}
+
+	finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	_, finishErr := s.store.FinishSyncRun(finishCtx, sleeperdb.FinishSyncRunParams{
+		ID:                           run.ID,
+		Status:                       status,
+		PlayersSynced:                int32(summary.Players),
+		LeaguesSynced:                int32(summary.Leagues),
+		TeamsSynced:                  int32(summary.Teams),
+		CurrentRosterEntriesSynced:   int32(summary.CurrentRosterEntries),
+		DraftPicksSynced:             int32(summary.DraftPicks),
+		MatchupEntriesSynced:         int32(summary.MatchupEntries),
+		WeeklyRosterEntriesSynced:    int32(summary.WeeklyRosterEntries),
+		PlayoffBracketMatchupsSynced: int32(summary.PlayoffBracketMatchups),
+		SkippedCompleteLeagues:       int32(summary.SkippedCompleteLeagues),
+		PlayersRefreshed:             summary.PlayersRefreshed,
+		ErrorMessage:                 errMsg,
+	})
+	if runErr != nil {
+		return summary, runErr
+	}
+	if finishErr != nil {
+		return summary, fmt.Errorf("finish sync run record: %w", finishErr)
+	}
+	return summary, nil
+}
+
+func (s *Service) RecentSyncRuns(ctx context.Context, limit int32) ([]sleeperdb.SleeperSyncRun, error) {
+	if s.store == nil {
+		return nil, fmt.Errorf("database queries are not configured")
+	}
+	if limit <= 0 {
+		limit = 10
+	}
+	return s.store.ListRecentSyncRuns(ctx, limit)
 }
 
 func (s *Service) resolveLeagueID(ctx context.Context, league sleeper.League, fallbackSeason int, leagueIDs map[string]int64) (int64, error) {
@@ -616,34 +845,85 @@ func (s *Service) syncLeagueLineage(ctx context.Context) error {
 		return nil
 	}
 
-	seen := make(map[string]struct{})
+	leagues, err := s.store.ListLeagues(ctx)
+	if err != nil {
+		return fmt.Errorf("list leagues for lineage sync: %w", err)
+	}
+
+	byID := make(map[string]sleeperdb.League, len(leagues))
+	children := make(map[string][]string)
+	for _, league := range leagues {
+		id := strings.TrimSpace(league.SleeperLeagueID)
+		if id == "" {
+			continue
+		}
+		byID[id] = league
+		if league.PreviousLeagueID.Valid {
+			prevID := strings.TrimSpace(league.PreviousLeagueID.String)
+			if prevID != "" {
+				children[prevID] = append(children[prevID], id)
+			}
+		}
+	}
+
+	if _, ok := byID[seedLeagueID]; !ok {
+		return nil
+	}
+
+	visited := make(map[string]struct{})
+	chainSeen := make(map[string]struct{})
 	currentLeagueID := seedLeagueID
 	for currentLeagueID != "" {
-		if _, ok := seen[currentLeagueID]; ok {
+		if _, ok := chainSeen[currentLeagueID]; ok {
 			return fmt.Errorf("detected league lineage cycle at %s", currentLeagueID)
 		}
-		seen[currentLeagueID] = struct{}{}
+		chainSeen[currentLeagueID] = struct{}{}
 
-		league, err := s.store.GetLeagueBySleeperID(ctx, currentLeagueID)
-		if err != nil {
-			if err == sql.ErrNoRows {
-				return nil
-			}
-			return fmt.Errorf("load league %s: %w", currentLeagueID, err)
+		league, ok := byID[currentLeagueID]
+		if !ok {
+			break
 		}
-
-		if _, err := s.store.UpdateLeagueCanonicalLeagueID(ctx, sleeperdb.UpdateLeagueCanonicalLeagueIDParams{
-			SleeperLeagueID:   currentLeagueID,
-			CanonicalLeagueID: sql.NullString{String: seedLeagueID, Valid: true},
-		}); err != nil {
-			return fmt.Errorf("update canonical league id for %s: %w", currentLeagueID, err)
-		}
+		visited[currentLeagueID] = struct{}{}
 
 		if !league.PreviousLeagueID.Valid {
-			return nil
+			break
 		}
-
 		currentLeagueID = strings.TrimSpace(league.PreviousLeagueID.String)
+	}
+
+	queue := make([]string, 0, len(visited))
+	for id := range visited {
+		queue = append(queue, id)
+	}
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		for _, childID := range children[cur] {
+			if _, seen := visited[childID]; seen {
+				continue
+			}
+			visited[childID] = struct{}{}
+			queue = append(queue, childID)
+		}
+	}
+
+	ordered := make([]string, 0, len(visited))
+	for id := range visited {
+		ordered = append(ordered, id)
+	}
+	sort.Strings(ordered)
+
+	for _, id := range ordered {
+		league := byID[id]
+		if league.CanonicalLeagueID.Valid && league.CanonicalLeagueID.String == seedLeagueID {
+			continue
+		}
+		if _, err := s.store.UpdateLeagueCanonicalLeagueID(ctx, sleeperdb.UpdateLeagueCanonicalLeagueIDParams{
+			SleeperLeagueID:   id,
+			CanonicalLeagueID: sql.NullString{String: seedLeagueID, Valid: true},
+		}); err != nil {
+			return fmt.Errorf("update canonical league id for %s: %w", id, err)
+		}
 	}
 
 	return nil

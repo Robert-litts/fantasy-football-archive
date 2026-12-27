@@ -35,8 +35,8 @@ INSERT INTO leagues (
     $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, now()
 )
 ON CONFLICT (sleeper_league_id) DO UPDATE SET
-    previous_league_id = EXCLUDED.previous_league_id,
-    canonical_league_id = EXCLUDED.canonical_league_id,
+    previous_league_id = COALESCE(EXCLUDED.previous_league_id, leagues.previous_league_id),
+    canonical_league_id = COALESCE(EXCLUDED.canonical_league_id, leagues.canonical_league_id),
     season = EXCLUDED.season,
     name = EXCLUDED.name,
     status = EXCLUDED.status,

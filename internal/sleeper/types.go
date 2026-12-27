@@ -264,3 +264,10 @@ type Player struct {
 	YahooID            FlexibleString `json:"yahoo_id"`
 	ESPNID             FlexibleString `json:"espn_id"`
 }
+
+type SportState struct {
+	Season      string      `json:"season"`
+	SeasonType  string      `json:"season_type"`
+	Week        FlexibleInt `json:"week"`
+	DisplayWeek FlexibleInt `json:"display_week"`
+}

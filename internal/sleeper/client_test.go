@@ -172,7 +172,7 @@ func TestClientEndpoints(t *testing.T) {
 		case "/players/nfl":
 			_, _ = w.Write([]byte(`{"p1":{"player_id":"p1","espn_id":4040715,"first_name":"Test","last_name":"Player","age":"26"}}`))
 		case "/state/nfl":
-			_, _ = w.Write([]byte(`{"season":"2025","week":18}`))
+			_, _ = w.Write([]byte(`{"season":"2026","season_type":"regular","week":12,"display_week":"12"}`))
 		default:
 			http.Error(w, "not found", http.StatusNotFound)
 		}
@@ -223,8 +223,12 @@ func TestClientEndpoints(t *testing.T) {
 		t.Fatalf("GetPlayers = (%+v, %v)", players, err)
 	}
 	state, err := client.GetState(ctx, "nfl")
-	if err != nil || state["season"] != "2025" {
+	if err != nil || state["season"] != "2026" {
 		t.Fatalf("GetState = (%+v, %v)", state, err)
+	}
+	sportState, err := client.GetSportState(ctx, "nfl")
+	if err != nil || sportState.Season != "2026" || sportState.SeasonType != "regular" || !sportState.Week.Valid || sportState.Week.Value != 12 || !sportState.DisplayWeek.Valid || sportState.DisplayWeek.Value != 12 {
+		t.Fatalf("GetSportState = (%+v, %v)", sportState, err)
 	}
 
 	if _, err := client.GetLeague(ctx, "missing"); err == nil || !strings.Contains(err.Error(), "404") {

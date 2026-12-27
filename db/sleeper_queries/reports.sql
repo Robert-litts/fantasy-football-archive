@@ -5,6 +5,7 @@ SELECT
     coalesce(l.canonical_league_id, '')::text AS canonical_league_id,
     l.season,
     l.name,
+    l.status,
     l.total_rosters,
     (
         SELECT count(*)

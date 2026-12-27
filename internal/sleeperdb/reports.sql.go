@@ -16,6 +16,7 @@ SELECT
     coalesce(l.canonical_league_id, '')::text AS canonical_league_id,
     l.season,
     l.name,
+    l.status,
     l.total_rosters,
     (
         SELECT count(*)
@@ -102,6 +103,7 @@ type ListLeagueReportsRow struct {
 	CanonicalLeagueID           string `json:"canonical_league_id"`
 	Season                      int32  `json:"season"`
 	Name                        string `json:"name"`
+	Status                      string `json:"status"`
 	TotalRosters                int32  `json:"total_rosters"`
 	TeamCount                   int64  `json:"team_count"`
 	DraftPickCount              int64  `json:"draft_pick_count"`
@@ -132,6 +134,7 @@ func (q *Queries) ListLeagueReports(ctx context.Context) ([]ListLeagueReportsRow
 			&i.CanonicalLeagueID,
 			&i.Season,
 			&i.Name,
+			&i.Status,
 			&i.TotalRosters,
 			&i.TeamCount,
 			&i.DraftPickCount,
