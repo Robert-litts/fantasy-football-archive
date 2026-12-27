@@ -73,5 +73,5 @@ func (app *application) routes() http.Handler {
 	router.HandlerFunc(http.MethodGet, "/app/fragments/draft-board", app.requireAuthenticated(app.appDraftBoardFragmentHandler))
 	router.HandlerFunc(http.MethodGet, "/app/fragments/draft-board/:id", app.requireAuthenticated(app.appDraftBoardByIDFragmentHandler))
 
-	return app.recoverPanic(router)
+	return app.recoverPanic(app.securityHeaders(router))
 }

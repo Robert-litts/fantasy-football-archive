@@ -4,13 +4,9 @@ demboys.litts.xyz {
 		resolvers 1.1.1.1
 	}
 
+	# Application security headers (CSP, X-Frame-Options, etc.) are served by the Go API.
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
-		X-Frame-Options "SAMEORIGIN"
-		X-Content-Type-Options "nosniff"
-		Referrer-Policy "strict-origin-when-cross-origin"
-		Permissions-Policy "camera=(), microphone=(), geolocation=()"
-		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self';"
 	}
 
 	reverse_proxy api:4000 {

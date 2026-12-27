@@ -228,3 +228,50 @@ func TestStaticAppJSIsEmbeddedAndServed(t *testing.T) {
 		}
 	}
 }
+
+func TestSecurityHeadersAppliedToHTMLStaticAndAPIRoutes(t *testing.T) {
+	app := newUITestApp()
+	handler := app.routes()
+
+	paths := []string{
+		"/",
+		"/app/home",
+		"/static/js/app.js",
+		"/api/v1/healthcheck",
+		"/api/v1/does-not-exist",
+	}
+
+	for _, path := range paths {
+		t.Run(path, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, path, nil)
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, req)
+
+			csp := rr.Header().Get("Content-Security-Policy")
+			for _, want := range []string{
+				"script-src 'self'",
+				"style-src 'self' 'unsafe-inline'",
+				"img-src 'self' data: https://a.espncdn.com",
+			} {
+				if !strings.Contains(csp, want) {
+					t.Fatalf("CSP %q missing %q", csp, want)
+				}
+			}
+			if strings.Contains(csp, "script-src 'self' 'unsafe-inline'") {
+				t.Fatalf("CSP must not allow unsafe-inline scripts: %q", csp)
+			}
+
+			checks := map[string]string{
+				"X-Frame-Options":        "SAMEORIGIN",
+				"X-Content-Type-Options": "nosniff",
+				"Referrer-Policy":        "strict-origin-when-cross-origin",
+				"Permissions-Policy":     "camera=(), microphone=(), geolocation=()",
+			}
+			for header, want := range checks {
+				if got := rr.Header().Get(header); got != want {
+					t.Fatalf("%s = %q; want %q", header, got, want)
+				}
+			}
+		})
+	}
+}
