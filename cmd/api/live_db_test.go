@@ -19,6 +19,7 @@ import (
 
 	"github.com/Robert-litts/fantasy-football-archive/internal/archive"
 	"github.com/Robert-litts/fantasy-football-archive/internal/db"
+	"github.com/Robert-litts/fantasy-football-archive/internal/playersview"
 	"github.com/Robert-litts/fantasy-football-archive/internal/sleeperdb"
 	appstats "github.com/Robert-litts/fantasy-football-archive/internal/stats"
 	"github.com/gorilla/sessions"
@@ -206,6 +207,7 @@ func TestLiveDBIntegration(t *testing.T) {
 		archive:        archive.New(espnLister, espnMatch, sReporter, sTeamList, nil, cfg.mainLeagueID),
 		sessionStore:   sessions.NewCookieStore([]byte("live-test-session-key")),
 		statsCache:     newStatsPageCache(5 * time.Minute),
+		playersCache:   newPlayersIndexCache(5 * time.Minute),
 	}
 	app.seasonResults = app.seasonResultsPage
 	routes := app.routes()
@@ -528,7 +530,7 @@ func TestLiveDBIntegration(t *testing.T) {
 		}
 	}
 
-	pages := []string{"/app/home", "/app/leagues", "/app/teams", "/app/matchups", "/app/drafts", "/app/stats", "/app/rules", "/app/dashboard"}
+	pages := []string{"/app/home", "/app/leagues", "/app/teams", "/app/matchups", "/app/drafts", "/app/players", "/app/stats", "/app/rules", "/app/dashboard"}
 	for _, p := range pages {
 		for _, htmx := range []bool{false, true} {
 			rr := httptest.NewRecorder()
@@ -538,7 +540,7 @@ func TestLiveDBIntegration(t *testing.T) {
 			}
 		}
 	}
-	for _, f := range []string{"/app/fragments/user-info", "/app/fragments/leagues-table"} {
+	for _, f := range []string{"/app/fragments/user-info", "/app/fragments/leagues-table", "/app/fragments/players-results?q=chase&pos=WR"} {
 		rr := httptest.NewRecorder()
 		routes.ServeHTTP(rr, makeAuthedReq(http.MethodGet, f, true))
 		if rr.Code != http.StatusOK {
@@ -688,6 +690,35 @@ func verifySeedFixtures(
 		if strings.Contains(rrSleeperRoster.Body.String(), slug) {
 			t.Fatalf("Sleeper seed roster leaked slug %q", slug)
 		}
+	}
+
+	// Verify cross-season player index bridges ESPN (2020-2021) + Sleeper (2024-2025)
+	// and excludes non-canonical Side League.
+	playersIdx, err := app.loadPlayersIndex(ctx)
+	if err != nil {
+		t.Fatalf("loadPlayersIndex: %v", err)
+	}
+	for _, want := range []struct {
+		key  string
+		name string
+	}{
+		{key: "espn:4040715", name: "Drake Maye"},
+		{key: "espn:4241457", name: "Chase Brown"},
+		{key: "espn:4362628", name: "Ja'Marr Chase"},
+	} {
+		page := playersIdx.Search(playersview.FilterOptions{SelectedKey: want.key})
+		if page.SelectedPlayer == nil {
+			t.Fatalf("missing bridged player %s (%s)", want.name, want.key)
+		}
+		if page.SelectedPlayer.TimesDrafted != 4 {
+			t.Fatalf("%s TimesDrafted = %d; want 4 (2 ESPN + 2 Sleeper)", want.name, page.SelectedPlayer.TimesDrafted)
+		}
+		if len(page.SelectedPlayer.Providers) != 2 {
+			t.Fatalf("%s Providers = %v; want [espn sleeper]", want.name, page.SelectedPlayer.Providers)
+		}
+	}
+	if side := playersIdx.Search(playersview.FilterOptions{Query: "Side Team"}); side.TotalMatches != 0 {
+		t.Fatalf("non-canonical Side League leaked into players index: %+v", side.Results)
 	}
 
 	// Verify 2021 ESPN draft position enrichment from Sleeper matches 3/4 picks (QB, RB, WR).

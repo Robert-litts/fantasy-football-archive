@@ -56,6 +56,7 @@ func (app *application) routes() http.Handler {
 	router.HandlerFunc(http.MethodGet, "/app/drafts", app.requireAuthenticated(app.appDraftsPageHandler))
 	router.HandlerFunc(http.MethodGet, "/app/drafts/:id", app.requireAuthenticated(app.draftBoardHandler))
 	router.HandlerFunc(http.MethodGet, "/app/draftboard", app.requireAuthenticated(app.appDraftBoardFragmentHandler))
+	router.HandlerFunc(http.MethodGet, "/app/players", app.requireAuthenticated(app.playersPageHandler))
 	router.HandlerFunc(http.MethodGet, "/app/stats", app.requireAuthenticated(app.statsHandler))
 	router.HandlerFunc(http.MethodGet, "/app/stats/owners/:owner", app.requireAuthenticated(app.ownerProfileHandler))
 	router.HandlerFunc(http.MethodGet, "/app/rules", app.requireAuthenticated(app.rulesHandler))
@@ -73,6 +74,7 @@ func (app *application) routes() http.Handler {
 	router.HandlerFunc(http.MethodGet, "/app/fragments/draft-page", app.requireAuthenticated(app.appDraftsPageFragmentHandler))
 	router.HandlerFunc(http.MethodGet, "/app/fragments/draft-board", app.requireAuthenticated(app.appDraftBoardFragmentHandler))
 	router.HandlerFunc(http.MethodGet, "/app/fragments/draft-board/:id", app.requireAuthenticated(app.appDraftBoardByIDFragmentHandler))
+	router.HandlerFunc(http.MethodGet, "/app/fragments/players-results", app.requireAuthenticated(app.appPlayersResultsFragmentHandler))
 
 	return app.recoverPanic(app.securityHeaders(router))
 }

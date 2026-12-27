@@ -383,7 +383,9 @@ templ DraftPickCard(draftPick draftsview.PickRow) {
 					}
 				</div>
 				<div class="min-w-0">
-					<div class="truncate text-sm font-semibold text-slate-100">{ draftPick.PlayerName }</div>
+					<div class="truncate text-sm font-semibold text-slate-100">
+						@PlayerCareerLink(draftPick.PlayerName, draftPick.PlayerESPNID, "hover:text-amber-200 transition-colors")
+					</div>
 					if draftPick.Position != "" {
 						<div class={ draftPositionBadgeClass(draftPick.Position) }>{ draftPick.Position }</div>
 					}

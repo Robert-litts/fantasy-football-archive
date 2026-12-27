@@ -131,3 +131,78 @@ func (q *Queries) GetDraftsByLeagueYear(ctx context.Context, leagueID int32) ([]
 	}
 	return items, nil
 }
+
+const listAllDraftHistory = `-- name: ListAllDraftHistory :many
+SELECT
+    l."id" AS "league_id",
+    l."year",
+    t."id" AS "team_id",
+    t."teamName" AS "team_name",
+    t."owners",
+    p."id" AS "player_id",
+    p."espnId" AS "player_espn_id",
+    p."name" AS "player_name",
+    p."position" AS "player_position",
+    d."overallPick",
+    d."roundNum",
+    d."roundPick",
+    d."keeperStatus"
+FROM "drafts" d
+JOIN "players" p ON d."player_id" = p."id"
+JOIN "teams" t ON d."team_id" = t."id"
+JOIN "leagues" l ON t."league_id" = l."id"
+ORDER BY l."year" DESC, d."overallPick" ASC
+`
+
+type ListAllDraftHistoryRow struct {
+	LeagueID       int32          `json:"league_id"`
+	Year           int32          `json:"year"`
+	TeamID         int32          `json:"team_id"`
+	TeamName       string         `json:"team_name"`
+	Owners         string         `json:"owners"`
+	PlayerID       int32          `json:"player_id"`
+	PlayerEspnID   int32          `json:"player_espn_id"`
+	PlayerName     string         `json:"player_name"`
+	PlayerPosition sql.NullString `json:"player_position"`
+	OverallPick    int32          `json:"overallPick"`
+	RoundNum       int32          `json:"roundNum"`
+	RoundPick      int32          `json:"roundPick"`
+	KeeperStatus   bool           `json:"keeperStatus"`
+}
+
+func (q *Queries) ListAllDraftHistory(ctx context.Context) ([]ListAllDraftHistoryRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAllDraftHistory)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAllDraftHistoryRow
+	for rows.Next() {
+		var i ListAllDraftHistoryRow
+		if err := rows.Scan(
+			&i.LeagueID,
+			&i.Year,
+			&i.TeamID,
+			&i.TeamName,
+			&i.Owners,
+			&i.PlayerID,
+			&i.PlayerEspnID,
+			&i.PlayerName,
+			&i.PlayerPosition,
+			&i.OverallPick,
+			&i.RoundNum,
+			&i.RoundPick,
+			&i.KeeperStatus,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

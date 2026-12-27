@@ -11,6 +11,7 @@ import (
 	"github.com/Robert-litts/fantasy-football-archive/internal/archive"
 	draftsview "github.com/Robert-litts/fantasy-football-archive/internal/draftsview"
 	matchupsview "github.com/Robert-litts/fantasy-football-archive/internal/matchupsview"
+	playersview "github.com/Robert-litts/fantasy-football-archive/internal/playersview"
 	"github.com/Robert-litts/fantasy-football-archive/internal/sleeperdb"
 	appstats "github.com/Robert-litts/fantasy-football-archive/internal/stats"
 	teamsview "github.com/Robert-litts/fantasy-football-archive/internal/teamsview"
@@ -30,6 +31,7 @@ func TestAppShellNavigationAndFooter(t *testing.T) {
 		"/app/teams",
 		"/app/matchups",
 		"/app/drafts",
+		"/app/players",
 		"/app/stats",
 		"/app/rules",
 	}
@@ -211,6 +213,21 @@ func TestTemplatesHaveNoInlineScriptsAndLoginHasNoInlineStyle(t *testing.T) {
 		t.Fatalf("render Drafts: %v", err)
 	}
 	assertOnlyExternalScripts("Drafts", draftsOut.String())
+
+	var playersOut bytes.Buffer
+	if err := Players(playersview.PageData{
+		TotalPlayers:    1,
+		TotalDraftPicks: 2,
+		FirstSeason:     2021,
+		LastSeason:      2025,
+		Results: []playersview.PlayerCareer{
+			{Key: "espn:4040715", Name: "Drake Maye", ESPNID: "4040715", Position: "QB", NFLTeam: "NE", TimesDrafted: 2, FirstSeason: 2021, LastSeason: 2025, HighestPick: 1, AveragePick: 1.5, MostFrequentOwner: "Alice", MostFrequentOwnerCount: 2},
+		},
+	}).Render(context.Background(), &playersOut); err != nil {
+		t.Fatalf("render Players: %v", err)
+	}
+	assertOnlyExternalScripts("Players", playersOut.String())
+
 	for _, tc := range []struct {
 		name string
 		html string
@@ -220,6 +237,7 @@ func TestTemplatesHaveNoInlineScriptsAndLoginHasNoInlineStyle(t *testing.T) {
 		{name: "Stats", html: statsOut.String()},
 		{name: "Login", html: loginOut.String()},
 		{name: "Drafts", html: draftsOut.String()},
+		{name: "Players", html: playersOut.String()},
 	} {
 		lower := strings.ToLower(tc.html)
 		for _, attr := range []string{"onerror=", "onclick=", "onchange=", "oninput=", "onload=", "onsubmit="} {
@@ -264,6 +282,8 @@ func TestDraftBoardRendersFilterControlsAndCardAttributes(t *testing.T) {
 			`data-position="D/ST"`,
 			`data-search="drake maye alpha squad"`,
 			`data-fallback-hide="true"`,
+			`href="/app/players?player=espn%3A4040715"`,
+			`href="/app/players?q=Saints+D%2FST"`,
 		} {
 			assertContains(t, html, want)
 		}
@@ -348,6 +368,23 @@ func TestArchiveCrossLinksAcrossTemplates(t *testing.T) {
 		for _, want := range []string{`/app/matchups?id=sleeper%3A9`, `/app/drafts?id=sleeper%3A9`, `/app/matchups?id=sleeper%3A9&amp;view=bracket`, `href="/app/stats/owners/WLee"`} {
 			assertContains(t, teamsOut.String(), want)
 		}
+
+		var rosterOut bytes.Buffer
+		err = TeamRosterPanel(teamsview.TeamRosterData{
+			LeagueKey:  "sleeper:9",
+			LeagueName: "Dem boys",
+			Season:     2025,
+			Provider:   archive.ProviderSleeper,
+			TeamName:   "Chasing Wins",
+			OwnerLabel: "WLee",
+			Starters: []teamsview.RosterPlayer{
+				{Name: "Drake Maye", Position: "QB", Slot: "STARTER", NFLTeam: "NE", ESPNID: "4040715", IsStarter: true},
+			},
+		}).Render(context.Background(), &rosterOut)
+		if err != nil {
+			t.Fatalf("render TeamRosterPanel: %v", err)
+		}
+		assertContains(t, rosterOut.String(), `href="/app/players?player=espn%3A4040715"`)
 
 		var draftsOut bytes.Buffer
 		err = DraftContent(draftsview.PageData{

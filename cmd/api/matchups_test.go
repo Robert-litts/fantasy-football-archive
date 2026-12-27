@@ -859,6 +859,10 @@ func (s matchupsLineupsFullSleeperStub) ListDraftPicksByLeague(context.Context, 
 	return nil, nil
 }
 
+func (s matchupsLineupsFullSleeperStub) ListDraftHistoryByLeague(context.Context, int64) ([]sleeperdb.ListDraftHistoryByLeagueRow, error) {
+	return nil, nil
+}
+
 func (s matchupsLineupsFullSleeperStub) ListPlayerPositionsByESPNIDs(context.Context, []string) ([]sleeperdb.PlayerPositionByESPNID, error) {
 	return nil, nil
 }

@@ -31,6 +31,52 @@ func leagueDraftsURL(key string) string {
 	return "/app/drafts?id=" + url.QueryEscape(key)
 }
 
+func playerSearchURL(query string) string {
+	if query == "" {
+		return "/app/players"
+	}
+	return "/app/players?q=" + url.QueryEscape(query)
+}
+
+func playerDetailURL(playerKey, query, pos string) string {
+	v := url.Values{}
+	if playerKey != "" {
+		v.Set("player", playerKey)
+	}
+	if query != "" {
+		v.Set("q", query)
+	}
+	if pos != "" {
+		v.Set("pos", pos)
+	}
+	if encoded := v.Encode(); encoded != "" {
+		return "/app/players?" + encoded
+	}
+	return "/app/players"
+}
+
+templ PlayerCareerLink(label, espnID, className string) {
+	if espnID != "" && espnID != "0" {
+		<a
+			href={ templ.SafeURL(playerDetailURL("espn:"+espnID, "", "")) }
+			hx-get={ playerDetailURL("espn:"+espnID, "", "") }
+			hx-target="#app-main"
+			hx-swap="innerHTML"
+			hx-push-url="true"
+			class={ className }
+		>{ label }</a>
+	} else {
+		<a
+			href={ templ.SafeURL(playerSearchURL(label)) }
+			hx-get={ playerSearchURL(label) }
+			hx-target="#app-main"
+			hx-swap="innerHTML"
+			hx-push-url="true"
+			class={ className }
+		>{ label }</a>
+	}
+}
+
 templ OwnerProfileLink(owner, className string) {
 	<a
 		href={ templ.SafeURL(ownerProfileURL(owner)) }

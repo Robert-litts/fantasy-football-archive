@@ -11,6 +11,93 @@ import (
 	"time"
 )
 
+const listDraftHistoryByLeague = `-- name: ListDraftHistoryByLeague :many
+SELECT
+    d.league_id,
+    d.overall_pick,
+    d.round_num,
+    d.round_pick,
+    d.keeper_status,
+    t.roster_id,
+    t.team_name,
+    t.owner_id,
+    t.display_name,
+    t.username,
+    p.sleeper_id,
+    p.espn_id,
+    p.name AS player_name,
+    p.first_name,
+    p.last_name,
+    p.position,
+    p.team AS nfl_team
+FROM drafts d
+JOIN teams t ON t.id = d.team_id
+JOIN players p ON p.id = d.player_id
+WHERE d.league_id = $1
+ORDER BY d.overall_pick ASC
+`
+
+type ListDraftHistoryByLeagueRow struct {
+	LeagueID     int64          `json:"league_id"`
+	OverallPick  int32          `json:"overall_pick"`
+	RoundNum     int32          `json:"round_num"`
+	RoundPick    int32          `json:"round_pick"`
+	KeeperStatus bool           `json:"keeper_status"`
+	RosterID     int32          `json:"roster_id"`
+	TeamName     string         `json:"team_name"`
+	OwnerID      string         `json:"owner_id"`
+	DisplayName  sql.NullString `json:"display_name"`
+	Username     sql.NullString `json:"username"`
+	SleeperID    string         `json:"sleeper_id"`
+	EspnID       sql.NullString `json:"espn_id"`
+	PlayerName   string         `json:"player_name"`
+	FirstName    sql.NullString `json:"first_name"`
+	LastName     sql.NullString `json:"last_name"`
+	Position     sql.NullString `json:"position"`
+	NflTeam      sql.NullString `json:"nfl_team"`
+}
+
+func (q *Queries) ListDraftHistoryByLeague(ctx context.Context, leagueID int64) ([]ListDraftHistoryByLeagueRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDraftHistoryByLeague, leagueID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListDraftHistoryByLeagueRow
+	for rows.Next() {
+		var i ListDraftHistoryByLeagueRow
+		if err := rows.Scan(
+			&i.LeagueID,
+			&i.OverallPick,
+			&i.RoundNum,
+			&i.RoundPick,
+			&i.KeeperStatus,
+			&i.RosterID,
+			&i.TeamName,
+			&i.OwnerID,
+			&i.DisplayName,
+			&i.Username,
+			&i.SleeperID,
+			&i.EspnID,
+			&i.PlayerName,
+			&i.FirstName,
+			&i.LastName,
+			&i.Position,
+			&i.NflTeam,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDraftPicksByLeague = `-- name: ListDraftPicksByLeague :many
 SELECT
     d.id, d.league_id, d.draft_id, d.team_id, d.player_id, d.overall_pick, d.round_num, d.round_pick, d.draft_slot, d.picked_by, d.keeper_status, d.created_at,

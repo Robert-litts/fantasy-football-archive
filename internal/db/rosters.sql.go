@@ -65,3 +65,69 @@ func (q *Queries) GetRosterByTeamId(ctx context.Context, teamID int32) ([]GetRos
 	}
 	return items, nil
 }
+
+const listAllRosterHistory = `-- name: ListAllRosterHistory :many
+SELECT
+    l."id" AS "league_id",
+    l."year",
+    t."id" AS "team_id",
+    t."teamName" AS "team_name",
+    t."owners",
+    p."id" AS "player_id",
+    p."espnId" AS "player_espn_id",
+    p."name" AS "player_name",
+    p."position" AS "player_position",
+    r."rosterSlot" AS "roster_slot"
+FROM "rosters" r
+JOIN "players" p ON p."id" = r."player_id"
+JOIN "teams" t ON r."team_id" = t."id"
+JOIN "leagues" l ON t."league_id" = l."id"
+ORDER BY l."year" DESC, r."id" ASC
+`
+
+type ListAllRosterHistoryRow struct {
+	LeagueID       int32          `json:"league_id"`
+	Year           int32          `json:"year"`
+	TeamID         int32          `json:"team_id"`
+	TeamName       string         `json:"team_name"`
+	Owners         string         `json:"owners"`
+	PlayerID       int32          `json:"player_id"`
+	PlayerEspnID   int32          `json:"player_espn_id"`
+	PlayerName     string         `json:"player_name"`
+	PlayerPosition sql.NullString `json:"player_position"`
+	RosterSlot     sql.NullString `json:"roster_slot"`
+}
+
+func (q *Queries) ListAllRosterHistory(ctx context.Context) ([]ListAllRosterHistoryRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAllRosterHistory)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAllRosterHistoryRow
+	for rows.Next() {
+		var i ListAllRosterHistoryRow
+		if err := rows.Scan(
+			&i.LeagueID,
+			&i.Year,
+			&i.TeamID,
+			&i.TeamName,
+			&i.Owners,
+			&i.PlayerID,
+			&i.PlayerEspnID,
+			&i.PlayerName,
+			&i.PlayerPosition,
+			&i.RosterSlot,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

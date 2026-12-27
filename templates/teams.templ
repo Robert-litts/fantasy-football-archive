@@ -253,7 +253,9 @@ templ rosterGroupSection(title string, players []teamsview.RosterPlayer) {
 						}
 					</div>
 					<div class="min-w-0 flex-1">
-						<div class="truncate text-sm font-semibold text-slate-100">{ player.Name }</div>
+						<div class="truncate text-sm font-semibold text-slate-100">
+							@PlayerCareerLink(player.Name, player.ESPNID, "hover:text-amber-200 transition-colors")
+						</div>
 						<div class="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
 							if player.Position != "" {
 								<span class={ lineupPositionBadgeClass(player.Position) }>{ player.Position }</span>

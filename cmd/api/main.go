@@ -50,6 +50,7 @@ type sleeperQueryStore interface {
 	ListLeagueReports(context.Context) ([]sleeperdb.ListLeagueReportsRow, error)
 	ListTeamsByLeague(context.Context, int64) ([]sleeperdb.Team, error)
 	ListDraftPicksByLeague(context.Context, int64) ([]sleeperdb.ListDraftPicksByLeagueRow, error)
+	ListDraftHistoryByLeague(context.Context, int64) ([]sleeperdb.ListDraftHistoryByLeagueRow, error)
 	ListPlayerPositionsByESPNIDs(context.Context, []string) ([]sleeperdb.PlayerPositionByESPNID, error)
 	ListMatchupsByLeague(context.Context, int64) ([]sleeperdb.Matchup, error)
 	ListPlayoffBracketMatchupsByLeague(context.Context, int64) ([]sleeperdb.PlayoffBracketMatchup, error)
@@ -97,6 +98,7 @@ type application struct {
 	seasonResults  func(*http.Request) (archive.SeasonResultList, error)
 	statsPageData  func(context.Context) (appstats.PageData, error)
 	statsCache     *statsPageCache
+	playersCache   *playersIndexCache
 }
 
 func main() {
@@ -232,6 +234,7 @@ func main() {
 		draftTime:      NewDraftTimeLookup(logger),
 		espnPositions:  espnPositions,
 		statsCache:     newStatsPageCache(cfg.statsCacheTTL),
+		playersCache:   newPlayersIndexCache(cfg.statsCacheTTL),
 	}
 	app.seasonResults = app.seasonResultsPage
 
