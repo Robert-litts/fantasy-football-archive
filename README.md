@@ -276,30 +276,36 @@ and protect the `production` environment before publishing a release tag. Add
 required reviewers and scope `HOST`, `USERNAME`, `KEY`, `PORT`, and the SSH host
 key `FINGERPRINT` secret to that environment.
 
-### 1Password Service Account deployment env
+### 1Password Environment deployment
 
-Runtime configuration for `api` is fetched from 1Password on each deploy and
-rendered to `chmod 600 ~/docker/api.env` via `scripts/render_api_env.py` using
-an explicit allowlist (with automatic `api.env.rollback` alongside image
-rollback if a deploy fails). No 1Password credentials are ever placed on the VPS.
+Runtime configuration for `api` is fetched directly from a **1Password
+Environment** on each deploy using
+`op environment secret list "$OP_ENVIRONMENT_ID" --reveal --format=dotenv` and
+synced atomically to `chmod 600 ~/docker/api.env` (with automatic
+`api.env.rollback` alongside image rollback if a deploy fails). No 1Password
+credentials are ever placed on the VPS.
 
-- **GitHub `production` environment secret:** `OP_SERVICE_ACCOUNT_TOKEN`
-  (read-only service account scoped only to the app vault), alongside the
-  existing SSH secrets (`HOST`, `USERNAME`, `KEY`, `PORT`, `FINGERPRINT`).
-- **Optional GitHub `production` environment variables:** `OP_VAULT` (default
-  `fantasy-football-archive-prod`) and `OP_ITEM` (default `api`).
-- **1Password item fields:**
-  - *Required:* `BASE_CALLBACK_URL`, `AUTH0_DOMAIN` (or `AUTH0_ISSUER_URL`),
-    `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET`, `ESPN_DATABASE_URL` (or `DB_URL`).
-  - *Optional / Sync:* `SLEEPER_DATABASE_URL`, `SLEEPER_MAIN_LEAGUE_ID`,
-    `SLEEPER_LEAGUE_ID`, `SLEEPER_SYNC_ENABLED`, `SLEEPER_USER_ID`,
-    `SLEEPER_SYNC_DATABASE_URL`, `SLEEPER_SYNC_INTERVAL`,
-    `SLEEPER_SYNC_RUN_ON_STARTUP`, `SLEEPER_SYNC_PLAYERS_TTL`,
-    `SLEEPER_SYNC_START_SEASON`, `SLEEPER_SYNC_END_SEASON`,
-    `SLEEPER_SYNC_SPORT`, `SLEEPER_API_BASE_URL`, `OWNER_ALIASES_JSON`,
-    `OWNER_IDENTITIES_FILE`, `ESPN_POSITION_LOOKUP_ENABLED`, `STATS_CACHE_TTL`,
-    `PORT`, `ENV`, `REDIS_ADDR`, `REDIS_PASSWORD`, `REDIS_DB`,
-    `DB_MAX_OPEN_CONNS`, `DB_MAX_IDLE_CONNS`, `DB_MAX_IDLE_TIME`.
+- **1Password setup:**
+  1. In the 1Password desktop app, go to **Developer → View Environments →
+     New environment** and add or import your production `api` `.env` vars:
+     - *Required:* `BASE_CALLBACK_URL`, `AUTH0_DOMAIN` (or
+       `AUTH0_ISSUER_URL`), `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET`,
+       `ESPN_DATABASE_URL` (or `DB_URL`), `PORT`, `ENV`, `REDIS_DB`,
+       `DB_MAX_OPEN_CONNS`, `DB_MAX_IDLE_CONNS`, `DB_MAX_IDLE_TIME`.
+     - *Optional / defaults in `cmd/api`:* `REDIS_ADDR`, `REDIS_PASSWORD`,
+       `SLEEPER_DATABASE_URL`, `SLEEPER_MAIN_LEAGUE_ID`, `SLEEPER_LEAGUE_ID`,
+       `SLEEPER_SYNC_ENABLED`, `SLEEPER_USER_ID`, `SLEEPER_SYNC_DATABASE_URL`,
+       `SLEEPER_SYNC_INTERVAL`, `SLEEPER_SYNC_RUN_ON_STARTUP`,
+       `SLEEPER_SYNC_PLAYERS_TTL`, `SLEEPER_SYNC_START_SEASON`,
+       `SLEEPER_SYNC_END_SEASON`, `SLEEPER_SYNC_SPORT`, `SLEEPER_API_BASE_URL`,
+       `OWNER_ALIASES_JSON`, `OWNER_IDENTITIES_FILE`,
+       `ESPN_POSITION_LOOKUP_ENABLED`, `STATS_CACHE_TTL`.
+  2. On 1Password.com, create a Service Account with read-only access to that
+     Environment (no vault access required).
+- **GitHub `production` environment config:**
+  - *Secret:* `OP_SERVICE_ACCOUNT_TOKEN` (alongside the existing SSH secrets
+    `HOST`, `USERNAME`, `KEY`, `PORT`, `FINGERPRINT`).
+  - *Variable (or secret):* `OP_ENVIRONMENT_ID` (the 1Password Environment ID).
 - **One-time VPS `~/docker/docker-compose.yml` update:** Point the `api`
   service's `env_file` at `./api.env` (leaving Caddy/Headscale on `.env`) and
   remove any `environment:` overrides on `api` that duplicate keys from

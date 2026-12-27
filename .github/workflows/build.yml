@@ -92,26 +92,77 @@ jobs:
       API_IMAGE: ${{ needs.build-and-push.outputs.image_tag }}@${{ needs.build-and-push.outputs.image_digest }}
       EXPECTED_VERSION: ${{ github.ref_name }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
       - name: Install 1Password CLI
         uses: 1password/install-cli-action@v4
 
-      - name: Render api.env from 1Password
+      - name: Fetch api.env from 1Password Environment
         id: op_env
         env:
           OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
-          OP_VAULT: ${{ vars.OP_VAULT || 'fantasy-football-archive-prod' }}
-          OP_ITEM: ${{ vars.OP_ITEM || 'api' }}
+          OP_ENVIRONMENT_ID: ${{ vars.OP_ENVIRONMENT_ID || secrets.OP_ENVIRONMENT_ID }}
         run: |
           set -euo pipefail
-          if [ -z "$OP_SERVICE_ACCOUNT_TOKEN" ]; then
+          if [ -z "${OP_SERVICE_ACCOUNT_TOKEN:-}" ]; then
             echo "OP_SERVICE_ACCOUNT_TOKEN secret must be set in the production GitHub environment" >&2
             exit 1
           fi
-          op item get "$OP_ITEM" --vault "$OP_VAULT" --format json \
-            | python3 scripts/render_api_env.py --github-mask --github-output "$GITHUB_OUTPUT"
+          if [ -z "${OP_ENVIRONMENT_ID:-}" ]; then
+            echo "OP_ENVIRONMENT_ID variable (or secret) must be set in the production GitHub environment" >&2
+            exit 1
+          fi
+
+          op --version >&2
+
+          ENV_CONTENT="$(op environment secret list "$OP_ENVIRONMENT_ID" --reveal --format=dotenv)"
+          if [ -z "$ENV_CONTENT" ]; then
+            echo "1Password Environment returned empty dotenv output" >&2
+            exit 1
+          fi
+
+          KEYS=()
+          while IFS= read -r line || [ -n "$line" ]; do
+            line="${line%$'\r'}"
+            case "$line" in
+              ""|\#*) continue ;;
+              *=*) ;;
+              *) continue ;;
+            esac
+            key="${line%%=*}"
+            val="${line#*=}"
+            if [ -z "$key" ]; then
+              continue
+            fi
+            KEYS+=("$key")
+            case "$key" in
+              PORT|ENV|REDIS_DB|DB_MAX_OPEN_CONNS|DB_MAX_IDLE_CONNS|DB_MAX_IDLE_TIME|ESPN_POSITION_LOOKUP_ENABLED|STATS_CACHE_TTL|SLEEPER_SYNC_ENABLED|SLEEPER_SYNC_INTERVAL|SLEEPER_SYNC_RUN_ON_STARTUP|SLEEPER_SYNC_PLAYERS_TTL|SLEEPER_SYNC_START_SEASON|SLEEPER_SYNC_END_SEASON|SLEEPER_SYNC_SPORT)
+                continue
+                ;;
+            esac
+            if [ -n "$val" ]; then
+              echo "::add-mask::$val"
+              if [ "${#val}" -ge 2 ]; then
+                first_char="${val:0:1}"
+                last_char="${val: -1}"
+                if { [ "$first_char" = '"' ] && [ "$last_char" = '"' ]; } || \
+                   { [ "$first_char" = "'" ] && [ "$last_char" = "'" ]; }; then
+                  inner="${val:1:${#val}-2}"
+                  if [ -n "$inner" ]; then
+                    echo "::add-mask::$inner"
+                  fi
+                fi
+              fi
+            fi
+          done <<< "$ENV_CONTENT"
+
+          if [ "${#KEYS[@]}" -eq 0 ]; then
+            echo "1Password Environment returned no key=value entries" >&2
+            exit 1
+          fi
+
+          API_ENV_B64="$(printf '# Managed by GitHub Actions from 1Password Environment - do not edit manually\n%s\n' "$ENV_CONTENT" | base64 -w0)"
+          echo "::add-mask::$API_ENV_B64"
+          printf 'api_env_b64=%s\n' "$API_ENV_B64" >> "$GITHUB_OUTPUT"
+          echo "loaded ${#KEYS[@]} keys from 1Password Environment: ${KEYS[*]}" >&2
 
       - name: Execute remote SSH commands using SSH key
         uses: appleboy/ssh-action@v1

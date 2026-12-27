@@ -74,9 +74,6 @@ jobs:
       - name: go test
         run: go test -race -vet=off -count=1 ./...
 
-      - name: Test deploy env renderer
-        run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
-
       - name: Native build
         run: |
           VERSION=$(git describe --tags --always --dirty 2>/dev/null || echo development)
