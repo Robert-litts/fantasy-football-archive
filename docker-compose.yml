@@ -26,6 +26,7 @@ services:
   redis-stack:
     image: redis/redis-stack@sha256:b6567ad2e9c0658bbf6c40657ee0576df4b82cb674763f8ae6d0c52046ef87f1
     container_name: redis-stack
+    restart: unless-stopped
     ports:
       - "6379:6379"
       - "8010:8001"

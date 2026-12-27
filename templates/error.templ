@@ -1,0 +1,40 @@
+package templates
+
+import "strconv"
+
+templ ErrorPage(status int, title, detail string) {
+	<div class="px-4 py-16">
+		<div class="mx-auto max-w-2xl rounded-2xl border border-slate-700 bg-slate-950/85 p-8 text-center shadow-2xl shadow-black/30">
+			<span class="inline-flex rounded-full border border-rose-400/30 bg-rose-400/10 px-3 py-1 text-xs font-bold uppercase tracking-[0.22em] text-rose-200">
+				HTTP { strconv.Itoa(status) }
+			</span>
+			<h1 class="mt-4 text-3xl font-bold text-white">{ title }</h1>
+			<p class="mt-3 text-sm leading-6 text-slate-300">{ detail }</p>
+			<div class="mt-6 flex flex-wrap justify-center gap-3">
+				<a
+					href="/app/home"
+					hx-get="/app/home"
+					hx-target="#app-main"
+					hx-swap="innerHTML"
+					hx-push-url="true"
+					class="rounded-full border border-amber-300/50 bg-amber-300/15 px-5 py-2 text-sm font-semibold text-amber-100 transition hover:bg-amber-300/25"
+				>
+					Back to Home
+				</a>
+				<a
+					href="/"
+					class="rounded-full border border-slate-700 bg-slate-900 px-5 py-2 text-sm font-semibold text-slate-200 transition hover:border-slate-500 hover:text-white"
+				>
+					Sign In
+				</a>
+			</div>
+		</div>
+	</div>
+}
+
+templ ErrorFragment(status int, title, detail string) {
+	<div role="alert" class="rounded-xl border border-rose-400/30 bg-rose-950/30 px-4 py-3 text-sm text-rose-100">
+		<p class="text-[11px] font-bold uppercase tracking-[0.18em] text-rose-300">HTTP { strconv.Itoa(status) } · { title }</p>
+		<p class="mt-1 text-rose-100/90">{ detail }</p>
+	</div>
+}

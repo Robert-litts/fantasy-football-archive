@@ -82,6 +82,8 @@ type config struct {
 	statsCacheTTL             time.Duration
 }
 
+type dependencyPinger func(context.Context) error
+
 type application struct {
 	config         config
 	logger         *slog.Logger
@@ -93,6 +95,9 @@ type application struct {
 	wg             sync.WaitGroup
 	authManager    *AuthManager
 	redisClient    *redis.Client
+	espnPing       dependencyPinger
+	sleeperPing    dependencyPinger
+	redisPing      dependencyPinger
 	draftTime      DraftTimeLookup
 	espnPositions  ESPNAthletePositionLookup
 	seasonResults  func(*http.Request) (archive.SeasonResultList, error)
@@ -186,6 +191,7 @@ func main() {
 
 	queries := db.New(dbConn)
 	var sleeperQueries sleeperQueryStore
+	var sleeperPing dependencyPinger
 	if cfg.sleeperDB.dsn != "" {
 		sleeperDBConn, err := openDB(cfg.sleeperDB)
 		if err != nil {
@@ -196,6 +202,7 @@ func main() {
 
 		logger.Info("sleeper database connection pool established")
 		sleeperQueries = sleeperdb.New(sleeperDBConn)
+		sleeperPing = sleeperDBConn.PingContext
 	} else {
 		logger.Warn("sleeper database URL not configured; sleeper archive views will be unavailable")
 	}
@@ -234,6 +241,9 @@ func main() {
 		sessionStore:   store,
 		authManager:    NewAuthManager(),
 		redisClient:    redisClient,
+		espnPing:       dbConn.PingContext,
+		sleeperPing:    sleeperPing,
+		redisPing:      func(ctx context.Context) error { return redisClient.Ping(ctx).Err() },
 		draftTime:      NewDraftTimeLookup(logger),
 		espnPositions:  espnPositions,
 		statsCache:     newStatsPageCache(cfg.statsCacheTTL),

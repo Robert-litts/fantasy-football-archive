@@ -167,16 +167,17 @@ func TestLiveDBIntegration(t *testing.T) {
 	defer cancel()
 
 	var (
-		espnDB   *sql.DB
-		queries  *db.Queries
-		sQueries *sleeperdb.Queries
+		espnDB    *sql.DB
+		sleeperDB *sql.DB
+		queries   *db.Queries
+		sQueries  *sleeperdb.Queries
 	)
 	if cfg.espnDSN != "" {
 		espnDB = openReadOnlyLiveDB(t, ctx, cfg.espnDSN)
 		queries = db.New(espnDB)
 	}
 	if cfg.sleeperDSN != "" {
-		sleeperDB := openReadOnlyLiveDB(t, ctx, cfg.sleeperDSN)
+		sleeperDB = openReadOnlyLiveDB(t, ctx, cfg.sleeperDSN)
 		sQueries = sleeperdb.New(sleeperDB)
 	}
 
@@ -198,6 +199,14 @@ func TestLiveDBIntegration(t *testing.T) {
 	archiveSvc := archive.New(espnLister, espnMatch, sReporter, sTeamList, nil, cfg.mainLeagueID)
 	archiveSvc.SetCacheTTL(5 * time.Minute)
 
+	var espnPingFn, sleeperPingFn dependencyPinger
+	if espnDB != nil {
+		espnPingFn = espnDB.PingContext
+	}
+	if sleeperDB != nil {
+		sleeperPingFn = sleeperDB.PingContext
+	}
+
 	app := &application{
 		config: config{
 			env:                       "test",
@@ -209,6 +218,9 @@ func TestLiveDBIntegration(t *testing.T) {
 		sleeperQueries: sQueries,
 		archive:        archiveSvc,
 		sessionStore:   sessions.NewCookieStore([]byte("live-test-session-key")),
+		espnPing:       espnPingFn,
+		sleeperPing:    sleeperPingFn,
+		redisPing:      func(context.Context) error { return nil },
 		statsCache:     newStatsPageCache(5 * time.Minute),
 		playersCache:   newPlayersIndexCache(5 * time.Minute),
 	}
@@ -549,6 +561,21 @@ func TestLiveDBIntegration(t *testing.T) {
 		if rr.Code != http.StatusOK {
 			t.Fatalf("GET %s -> %d", f, rr.Code)
 		}
+	}
+
+	// Verify /api/v1/readyz succeeds against live Postgres (with stubbed Redis OK)
+	// and unknown /app paths render HTML 404.
+	if espnDB != nil {
+		rrReady := httptest.NewRecorder()
+		routes.ServeHTTP(rrReady, httptest.NewRequest(http.MethodGet, "/api/v1/readyz", nil))
+		if rrReady.Code != http.StatusOK {
+			t.Fatalf("GET /api/v1/readyz -> %d: %s", rrReady.Code, rrReady.Body.String())
+		}
+	}
+	rrApp404 := httptest.NewRecorder()
+	routes.ServeHTTP(rrApp404, makeAuthedReq(http.MethodGet, "/app/does-not-exist", false))
+	if rrApp404.Code != http.StatusNotFound || !strings.HasPrefix(rrApp404.Header().Get("Content-Type"), "text/html") {
+		t.Fatalf("GET /app/does-not-exist -> (%d, %q); want (404, text/html)", rrApp404.Code, rrApp404.Header().Get("Content-Type"))
 	}
 
 	if cfg.expectSeedFixtures {

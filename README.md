@@ -45,7 +45,7 @@ curl -fsS http://localhost:4000/api/v1/healthcheck
 
 Open the app at <http://localhost:4000>. Authenticate through Auth0, then visit
 `/app/home`, `/app/leagues`, `/app/teams`, `/app/matchups`, `/app/drafts`,
-`/app/stats`, and `/app/diagnostics/sleeper`.
+`/app/players`, `/app/stats`, and `/app/diagnostics/sleeper`.
 
 ## Configuration
 
@@ -142,6 +142,7 @@ host user instead of as `nobody`.
 | Path                              | Auth | Description                                  |
 | --------------------------------- | ---- | -------------------------------------------- |
 | `/api/v1/healthcheck`             | No   | JSON health status                           |
+| `/api/v1/readyz`                  | No   | JSON readiness check (Postgres + Redis)      |
 | `/api/v1/leagues`                 | No   | ESPN JSON league list                        |
 | `/api/v1/leagues/:id`             | No   | ESPN JSON league                             |
 | `/api/v1/leagues/:id/teams`       | No   | ESPN JSON teams                              |
@@ -151,9 +152,10 @@ host user instead of as `nobody`.
 | `/app/teams`                      | Yes  | Combined ESPN + canonical Sleeper teams      |
 | `/app/matchups`                   | Yes  | Combined ESPN + canonical Sleeper matchups   |
 | `/app/drafts`                     | Yes  | Combined ESPN + canonical Sleeper drafts     |
+| `/app/players`                    | Yes  | Cross-season player career & draft search    |
 | `/app/stats`                      | Yes  | Combined ESPN + canonical Sleeper history    |
 | `/app/home`                       | Yes  | Home with optional draft-time lookup         |
-| `/app/diagnostics/sleeper`        | Yes  | All archived Sleeper leagues (admin health)  |
+| `/app/diagnostics/sleeper`        | Yes  | All archived Sleeper leagues & owner mapping |
 
 ## Verification and release
 

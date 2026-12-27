@@ -24,6 +24,7 @@ func (app *application) routes() http.Handler {
 
 	// API routes return JSON for programmatic clients.
 	router.HandlerFunc(http.MethodGet, "/api/v1/healthcheck", app.healthcheckHandler)
+	router.HandlerFunc(http.MethodGet, "/api/v1/readyz", app.readyzHandler)
 	router.HandlerFunc(http.MethodGet, "/api/v1/leagues", app.listLeaguesHandler)
 	router.HandlerFunc(http.MethodGet, "/api/v1/leagues/:id", app.showLeagueHandler)
 	router.HandlerFunc(http.MethodGet, "/api/v1/leagues/:id/teams", app.apiListLeagueTeamsHandler)
@@ -76,5 +77,5 @@ func (app *application) routes() http.Handler {
 	router.HandlerFunc(http.MethodGet, "/app/fragments/draft-board/:id", app.requireAuthenticated(app.appDraftBoardByIDFragmentHandler))
 	router.HandlerFunc(http.MethodGet, "/app/fragments/players-results", app.requireAuthenticated(app.appPlayersResultsFragmentHandler))
 
-	return app.recoverPanic(app.securityHeaders(router))
+	return app.logRequest(app.recoverPanic(app.securityHeaders(router)))
 }
