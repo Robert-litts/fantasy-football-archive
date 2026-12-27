@@ -875,6 +875,10 @@ func (s matchupsLineupsFullSleeperStub) ListRosterEntriesByLeagueAndWeek(context
 	return s.rosters, nil
 }
 
+func (s matchupsLineupsFullSleeperStub) ListRosterEntriesByLeagueWeekAndRoster(context.Context, sleeperdb.ListRosterEntriesByLeagueWeekAndRosterParams) ([]sleeperdb.ListRosterEntriesByLeagueWeekAndRosterRow, error) {
+	return nil, nil
+}
+
 func sqlNullInt32(v int32) sql.NullInt32 {
 	return sql.NullInt32{Int32: v, Valid: true}
 }

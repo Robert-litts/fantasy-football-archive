@@ -121,17 +121,15 @@ CREATE TABLE matchups (
 --     FOREIGN KEY (player_id) REFERENCES players(id)
 -- );
 
--- CREATE TABLE rosters (
---     id INTEGER PRIMARY KEY AUTOINCREMENT,
---     team_id INTEGER NOT NULL,
---     player_id INTEGER NOT NULL,
---     rosterSlot VARCHAR(50),
---     CONSTRAINT uix_roster_team_player UNIQUE (team_id, player_id),
---     CONSTRAINT idx_roster_team_player INDEX (team_id, player_id),
---     CONSTRAINT idx_roster_team INDEX (team_id),
---     FOREIGN KEY (team_id) REFERENCES teams(id),
---     FOREIGN KEY (player_id) REFERENCES players(id)
--- );
+CREATE TABLE rosters (
+    "id" SERIAL PRIMARY KEY,
+    "team_id" INTEGER NOT NULL,
+    "player_id" INTEGER NOT NULL,
+    "rosterSlot" VARCHAR(50),
+    CONSTRAINT "uix_roster_team_player" UNIQUE ("team_id", "player_id"),
+    CONSTRAINT "rosters_team_id_fkey" FOREIGN KEY ("team_id") REFERENCES teams("id"),
+    CONSTRAINT "rosters_player_id_fkey" FOREIGN KEY ("player_id") REFERENCES players("id")
+);
 
 CREATE TABLE IF NOT EXISTS users (
     id bigserial PRIMARY KEY,

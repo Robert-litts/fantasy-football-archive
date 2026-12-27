@@ -65,6 +65,7 @@ func (app *application) routes() http.Handler {
 	router.HandlerFunc(http.MethodGet, "/app/fragments/user-info", app.requireAuthenticated(app.appUserInfoFragmentHandler))
 	router.HandlerFunc(http.MethodGet, "/app/fragments/leagues-table", app.requireAuthenticated(app.appLeaguesTableFragmentHandler))
 	router.HandlerFunc(http.MethodGet, "/app/fragments/teams-table", app.requireAuthenticated(app.appTeamsTableFragmentHandler))
+	router.HandlerFunc(http.MethodGet, "/app/fragments/teams-roster", app.requireAuthenticated(app.appTeamRosterFragmentHandler))
 	router.HandlerFunc(http.MethodGet, "/app/fragments/matchups-table", app.requireAuthenticated(app.appMatchupsTableFragmentHandler))
 	router.HandlerFunc(http.MethodGet, "/app/fragments/matchups-week/:week", app.requireAuthenticated(app.appMatchupsWeekFragmentHandler))
 	router.HandlerFunc(http.MethodGet, "/app/fragments/matchups-lineups", app.requireAuthenticated(app.appMatchupLineupsFragmentHandler))

@@ -285,6 +285,19 @@ func TestLiveDBIntegration(t *testing.T) {
 			t.Fatal("expected at least 1 ESPN team")
 		}
 
+		espnRosterURL := fmt.Sprintf("/app/fragments/teams-roster?id=espn%%3A%d&team=%d", firstTeamLeagueID, firstTeamID)
+		rrRoster := httptest.NewRecorder()
+		routes.ServeHTTP(rrRoster, makeAuthedReq(http.MethodGet, espnRosterURL, true))
+		if rrRoster.Code != http.StatusOK {
+			t.Fatalf("GET %s -> %d: %s", espnRosterURL, rrRoster.Code, rrRoster.Body.String()[:min(300, rrRoster.Body.Len())])
+		}
+		if !strings.Contains(rrRoster.Body.String(), "End-of-Season Roster") {
+			t.Fatalf("ESPN roster fragment missing heading")
+		}
+		if strings.Contains(rrRoster.Body.String(), "full/-") {
+			t.Fatalf("ESPN roster fragment emitted negative espnId headshot URL")
+		}
+
 		jsonAPIs := []string{
 			"/api/v1/healthcheck",
 			"/api/v1/leagues",
@@ -372,6 +385,7 @@ func TestLiveDBIntegration(t *testing.T) {
 				"/app/matchups?id=" + key + "&view=bracket",
 				"/app/fragments/matchups-bracket?id=" + key,
 				"/app/teams?id=" + key,
+				"/app/fragments/teams-roster?id=" + url.QueryEscape(key) + "&team=1",
 				"/app/draftboard?id=" + key,
 			} {
 				rr := httptest.NewRecorder()
@@ -642,6 +656,37 @@ func verifySeedFixtures(
 	for _, want := range []string{"Toilet Bowl (Losers Bracket)", "Toilet Bowl (Last Place)", "3rd-to-Last", "Last Place", "Advances"} {
 		if !strings.Contains(rrBracket.Body.String(), want) {
 			t.Fatalf("bracket HTML missing %q", want)
+		}
+	}
+
+	// Verify ESPN and Sleeper end-of-season roster fragments in seed fixtures.
+	rrESPNRoster := httptest.NewRecorder()
+	routes.ServeHTTP(rrESPNRoster, makeAuthedReq(http.MethodGet, "/app/fragments/teams-roster?id=espn%3A1&team=1", true))
+	if rrESPNRoster.Code != http.StatusOK {
+		t.Fatalf("ESPN seed roster status = %d; want 200", rrESPNRoster.Code)
+	}
+	for _, want := range []string{"Starters", "Bench", "Drake Maye", "Rams D/ST"} {
+		if !strings.Contains(rrESPNRoster.Body.String(), want) {
+			t.Fatalf("ESPN seed roster missing %q", want)
+		}
+	}
+	if strings.Contains(rrESPNRoster.Body.String(), "full/-16014") {
+		t.Fatal("ESPN seed roster emitted headshot URL for negative D/ST espnId")
+	}
+
+	rrSleeperRoster := httptest.NewRecorder()
+	routes.ServeHTTP(rrSleeperRoster, makeAuthedReq(http.MethodGet, "/app/fragments/teams-roster?id=sleeper%3A3&team=1", true))
+	if rrSleeperRoster.Code != http.StatusOK {
+		t.Fatalf("Sleeper seed roster status = %d; want 200", rrSleeperRoster.Code)
+	}
+	for _, want := range []string{"Starters", "Bench", "Drake Maye", "Ja'Marr Chase", "Parker Washington"} {
+		if !strings.Contains(rrSleeperRoster.Body.String(), want) && !strings.Contains(rrSleeperRoster.Body.String(), strings.ReplaceAll(want, "'", "&#39;")) {
+			t.Fatalf("Sleeper seed roster missing %q", want)
+		}
+	}
+	for _, slug := range []string{"drakemaye", "chasebrown", "jamarrchase", "parkerwashington"} {
+		if strings.Contains(rrSleeperRoster.Body.String(), slug) {
+			t.Fatalf("Sleeper seed roster leaked slug %q", slug)
 		}
 	}
 

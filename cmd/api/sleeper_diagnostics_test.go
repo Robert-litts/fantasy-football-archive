@@ -44,6 +44,10 @@ func (s diagnosticsSleeperStub) ListRosterEntriesByLeagueAndWeek(context.Context
 	return nil, nil
 }
 
+func (s diagnosticsSleeperStub) ListRosterEntriesByLeagueWeekAndRoster(context.Context, sleeperdb.ListRosterEntriesByLeagueWeekAndRosterParams) ([]sleeperdb.ListRosterEntriesByLeagueWeekAndRosterRow, error) {
+	return nil, nil
+}
+
 // authenticatedTestStore returns a sessions.Store that always reports the user
 // as authenticated. It implements just enough of the interface to drive the
 // requireAuthenticated middleware.

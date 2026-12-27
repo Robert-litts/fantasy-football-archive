@@ -494,3 +494,7 @@ func (s statsSleeperCombinedStub) ListPlayerPositionsByESPNIDs(context.Context, 
 func (s statsSleeperCombinedStub) ListRosterEntriesByLeagueAndWeek(context.Context, sleeperdb.ListRosterEntriesByLeagueAndWeekParams) ([]sleeperdb.ListRosterEntriesByLeagueAndWeekRow, error) {
 	return nil, nil
 }
+
+func (s statsSleeperCombinedStub) ListRosterEntriesByLeagueWeekAndRoster(context.Context, sleeperdb.ListRosterEntriesByLeagueWeekAndRosterParams) ([]sleeperdb.ListRosterEntriesByLeagueWeekAndRosterRow, error) {
+	return nil, nil
+}

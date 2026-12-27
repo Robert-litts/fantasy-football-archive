@@ -54,6 +54,7 @@ type sleeperQueryStore interface {
 	ListMatchupsByLeague(context.Context, int64) ([]sleeperdb.Matchup, error)
 	ListPlayoffBracketMatchupsByLeague(context.Context, int64) ([]sleeperdb.PlayoffBracketMatchup, error)
 	ListRosterEntriesByLeagueAndWeek(context.Context, sleeperdb.ListRosterEntriesByLeagueAndWeekParams) ([]sleeperdb.ListRosterEntriesByLeagueAndWeekRow, error)
+	ListRosterEntriesByLeagueWeekAndRoster(context.Context, sleeperdb.ListRosterEntriesByLeagueWeekAndRosterParams) ([]sleeperdb.ListRosterEntriesByLeagueWeekAndRosterRow, error)
 }
 
 var _ sleeperQueryStore = (*sleeperdb.Queries)(nil)

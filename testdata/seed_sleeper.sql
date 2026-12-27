@@ -160,8 +160,15 @@ INSERT INTO playoff_bracket_matchups (
 
 INSERT INTO rosters (league_id, week, roster_id, player_id, roster_slot, is_starter) VALUES
     -- Week 0 season rosters
-    (3, 0, 1, 1, 'QB', TRUE),
-    (3, 0, 2, 2, 'RB', TRUE),
+    (2, 0, 1, 1, 'starter', TRUE),
+    (2, 0, 1, 2, 'starter', TRUE),
+    (2, 0, 1, 6, 'bench',   FALSE),
+    (3, 0, 1, 1, 'starter', TRUE),
+    (3, 0, 1, 2, 'starter', TRUE),
+    (3, 0, 1, 3, 'starter', TRUE),
+    (3, 0, 1, 5, 'starter', TRUE),
+    (3, 0, 1, 6, 'bench',   FALSE),
+    (3, 0, 2, 2, 'starter', TRUE),
     -- Week 17 starters and bench for championship matchup (R1 vs R2)
     (3, 17, 1, 1, 'starter', TRUE),
     (3, 17, 1, 2, 'starter', TRUE),

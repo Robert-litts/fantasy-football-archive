@@ -26,11 +26,13 @@ INSERT INTO "teams" (
 
 -- Players intentionally leave position NULL to match real ESPN archive rows
 -- and exercise Sleeper ESPN-ID position enrichment (3 of 4 match seed_sleeper.sql).
+-- Negative espnId D/ST row mirrors real fantasy_espn_clone defense entries.
 INSERT INTO players ("id", "espnId", "name", "position") VALUES
     (1, 4040715, 'Drake Maye', NULL),
     (2, 4241457, 'Chase Brown', NULL),
     (3, 4362628, 'Ja''Marr Chase', NULL),
-    (4, 3117251, 'Legacy Player', NULL);
+    (4, 3117251, 'Legacy Player', NULL),
+    (5, -16014, 'Rams D/ST', NULL);
 
 INSERT INTO drafts (
     "id", "team_id", "player_id", "overallPick", "roundNum", "roundPick",
@@ -64,6 +66,21 @@ INSERT INTO matchups (
     (9, 16, 6, 5, 156.0, 142.5, TRUE, 'WINNERS_BRACKET'),
     (10, 16, 7, 8, 109.5, 92.0, TRUE, 'LOSERS_CONSOLATION_LADDER');
 
+INSERT INTO rosters ("id", "team_id", "player_id", "rosterSlot") VALUES
+    (1, 1, 1, 'QB'),
+    (2, 1, 2, 'RB'),
+    (3, 1, 3, 'WR'),
+    (4, 1, 5, 'D/ST'),
+    (5, 1, 4, 'BE'),
+    (6, 2, 2, 'RB/WR/TE'),
+    (7, 2, 4, 'IR'),
+    (8, 5, 1, 'QB'),
+    (9, 5, 3, 'WR'),
+    (10, 5, 4, 'BE'),
+    (11, 6, 2, 'RB'),
+    (12, 6, 5, 'D/ST');
+
 SELECT setval(pg_get_serial_sequence('leagues', 'id'), (SELECT COALESCE(MAX("id"), 1) FROM leagues));
 SELECT setval(pg_get_serial_sequence('drafts', 'id'), (SELECT COALESCE(MAX("id"), 1) FROM drafts));
 SELECT setval(pg_get_serial_sequence('matchups', 'id'), (SELECT COALESCE(MAX("id"), 1) FROM matchups));
+SELECT setval(pg_get_serial_sequence('rosters', 'id'), (SELECT COALESCE(MAX("id"), 1) FROM rosters));

@@ -83,3 +83,82 @@ func (q *Queries) ListRosterEntriesByLeagueAndWeek(ctx context.Context, arg List
 	}
 	return items, nil
 }
+
+const listRosterEntriesByLeagueWeekAndRoster = `-- name: ListRosterEntriesByLeagueWeekAndRoster :many
+SELECT
+    r.id, r.league_id, r.week, r.roster_id, r.player_id, r.roster_slot, r.is_starter,
+    p.sleeper_id,
+    p.espn_id,
+    p.name AS player_name,
+    p.first_name,
+    p.last_name,
+    p.position,
+    p.team AS nfl_team
+FROM rosters r
+JOIN players p ON p.id = r.player_id
+WHERE r.league_id = $1
+  AND r.week = $2
+  AND r.roster_id = $3
+ORDER BY r.is_starter DESC, p.position ASC, p.last_name ASC, p.name ASC
+`
+
+type ListRosterEntriesByLeagueWeekAndRosterParams struct {
+	LeagueID int64 `json:"league_id"`
+	Week     int32 `json:"week"`
+	RosterID int32 `json:"roster_id"`
+}
+
+type ListRosterEntriesByLeagueWeekAndRosterRow struct {
+	ID         int64          `json:"id"`
+	LeagueID   int64          `json:"league_id"`
+	Week       int32          `json:"week"`
+	RosterID   int32          `json:"roster_id"`
+	PlayerID   int64          `json:"player_id"`
+	RosterSlot string         `json:"roster_slot"`
+	IsStarter  bool           `json:"is_starter"`
+	SleeperID  string         `json:"sleeper_id"`
+	EspnID     sql.NullString `json:"espn_id"`
+	PlayerName string         `json:"player_name"`
+	FirstName  sql.NullString `json:"first_name"`
+	LastName   sql.NullString `json:"last_name"`
+	Position   sql.NullString `json:"position"`
+	NflTeam    sql.NullString `json:"nfl_team"`
+}
+
+func (q *Queries) ListRosterEntriesByLeagueWeekAndRoster(ctx context.Context, arg ListRosterEntriesByLeagueWeekAndRosterParams) ([]ListRosterEntriesByLeagueWeekAndRosterRow, error) {
+	rows, err := q.db.QueryContext(ctx, listRosterEntriesByLeagueWeekAndRoster, arg.LeagueID, arg.Week, arg.RosterID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRosterEntriesByLeagueWeekAndRosterRow
+	for rows.Next() {
+		var i ListRosterEntriesByLeagueWeekAndRosterRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.LeagueID,
+			&i.Week,
+			&i.RosterID,
+			&i.PlayerID,
+			&i.RosterSlot,
+			&i.IsStarter,
+			&i.SleeperID,
+			&i.EspnID,
+			&i.PlayerName,
+			&i.FirstName,
+			&i.LastName,
+			&i.Position,
+			&i.NflTeam,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

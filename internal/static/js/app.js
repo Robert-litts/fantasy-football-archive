@@ -205,6 +205,15 @@
 			return;
 		}
 
+		var closeRosterButton = event.target.closest("[data-close-roster-panel]");
+		if (closeRosterButton) {
+			var rosterSlot = closeRosterButton.closest("[data-roster-slot]");
+			if (rosterSlot) {
+				rosterSlot.innerHTML = "";
+			}
+			return;
+		}
+
 		var weekButton = event.target.closest("[data-matchups-week-tab]");
 		if (!weekButton) {
 			return;
