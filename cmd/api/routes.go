@@ -24,6 +24,7 @@ func (app *application) routes() http.Handler {
 
 	// API routes return JSON for programmatic clients.
 	router.HandlerFunc(http.MethodGet, "/api/v1/healthcheck", app.healthcheckHandler)
+	router.HandlerFunc(http.MethodGet, "/api/v1/readyz", app.readyzHandler)
 	router.HandlerFunc(http.MethodGet, "/api/v1/leagues", app.listLeaguesHandler)
 	router.HandlerFunc(http.MethodGet, "/api/v1/leagues/:id", app.showLeagueHandler)
 	router.HandlerFunc(http.MethodGet, "/api/v1/leagues/:id/teams", app.apiListLeagueTeamsHandler)
@@ -56,6 +57,7 @@ func (app *application) routes() http.Handler {
 	router.HandlerFunc(http.MethodGet, "/app/drafts", app.requireAuthenticated(app.appDraftsPageHandler))
 	router.HandlerFunc(http.MethodGet, "/app/drafts/:id", app.requireAuthenticated(app.draftBoardHandler))
 	router.HandlerFunc(http.MethodGet, "/app/draftboard", app.requireAuthenticated(app.appDraftBoardFragmentHandler))
+	router.HandlerFunc(http.MethodGet, "/app/players", app.requireAuthenticated(app.playersPageHandler))
 	router.HandlerFunc(http.MethodGet, "/app/stats", app.requireAuthenticated(app.statsHandler))
 	router.HandlerFunc(http.MethodGet, "/app/stats/owners/:owner", app.requireAuthenticated(app.ownerProfileHandler))
 	router.HandlerFunc(http.MethodGet, "/app/rules", app.requireAuthenticated(app.rulesHandler))
@@ -65,6 +67,7 @@ func (app *application) routes() http.Handler {
 	router.HandlerFunc(http.MethodGet, "/app/fragments/user-info", app.requireAuthenticated(app.appUserInfoFragmentHandler))
 	router.HandlerFunc(http.MethodGet, "/app/fragments/leagues-table", app.requireAuthenticated(app.appLeaguesTableFragmentHandler))
 	router.HandlerFunc(http.MethodGet, "/app/fragments/teams-table", app.requireAuthenticated(app.appTeamsTableFragmentHandler))
+	router.HandlerFunc(http.MethodGet, "/app/fragments/teams-roster", app.requireAuthenticated(app.appTeamRosterFragmentHandler))
 	router.HandlerFunc(http.MethodGet, "/app/fragments/matchups-table", app.requireAuthenticated(app.appMatchupsTableFragmentHandler))
 	router.HandlerFunc(http.MethodGet, "/app/fragments/matchups-week/:week", app.requireAuthenticated(app.appMatchupsWeekFragmentHandler))
 	router.HandlerFunc(http.MethodGet, "/app/fragments/matchups-lineups", app.requireAuthenticated(app.appMatchupLineupsFragmentHandler))
@@ -72,6 +75,7 @@ func (app *application) routes() http.Handler {
 	router.HandlerFunc(http.MethodGet, "/app/fragments/draft-page", app.requireAuthenticated(app.appDraftsPageFragmentHandler))
 	router.HandlerFunc(http.MethodGet, "/app/fragments/draft-board", app.requireAuthenticated(app.appDraftBoardFragmentHandler))
 	router.HandlerFunc(http.MethodGet, "/app/fragments/draft-board/:id", app.requireAuthenticated(app.appDraftBoardByIDFragmentHandler))
+	router.HandlerFunc(http.MethodGet, "/app/fragments/players-results", app.requireAuthenticated(app.appPlayersResultsFragmentHandler))
 
-	return app.recoverPanic(app.securityHeaders(router))
+	return app.logRequest(app.recoverPanic(app.securityHeaders(router)))
 }

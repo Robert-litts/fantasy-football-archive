@@ -48,6 +48,13 @@ type Player struct {
 	Position sql.NullString `json:"position"`
 }
 
+type Roster struct {
+	ID         int32          `json:"id"`
+	TeamID     int32          `json:"team_id"`
+	PlayerID   int32          `json:"player_id"`
+	RosterSlot sql.NullString `json:"rosterSlot"`
+}
+
 type Team struct {
 	ID                     int32  `json:"id"`
 	LeagueID               int32  `json:"league_id"`

@@ -5,6 +5,7 @@ WHERE "id" = $1;
 
 -- name: GetTeamsByLeagueYear :many
 SELECT 
+    "d"."id",
     "d"."owners", 
     "d"."teamAbbrv",
     "d"."teamName",

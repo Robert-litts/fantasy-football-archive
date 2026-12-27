@@ -6,10 +6,14 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/Robert-litts/fantasy-football-archive/internal/db"
 	"github.com/Robert-litts/fantasy-football-archive/internal/sleeperdb"
 )
+
+const archiveCacheLoadTimeout = 30 * time.Second
 
 type Provider string
 
@@ -71,6 +75,19 @@ type SleeperTeamLister interface {
 	ListTeamsByLeague(context.Context, int64) ([]sleeperdb.Team, error)
 }
 
+type summaryFlight struct {
+	done chan struct{}
+	data LeagueList
+	err  error
+}
+
+type summaryCacheSlot struct {
+	hasEntry bool
+	entry    LeagueList
+	expires  time.Time
+	inflight *summaryFlight
+}
+
 type Service struct {
 	espn                ESPNLeagueLister
 	espnMatchups        ESPNMatchupLister
@@ -78,6 +95,12 @@ type Service struct {
 	sleeperTeams        SleeperTeamLister
 	ownerAliases        map[string]string
 	mainSleeperLeagueID string
+
+	mu            sync.Mutex
+	cacheTTL      time.Duration
+	now           func() time.Time
+	fullCache     summaryCacheSlot
+	canonCache    summaryCacheSlot
 }
 
 func New(espn ESPNLeagueLister, espnMatchups ESPNMatchupLister, sleeper SleeperLeagueReporter, sleeperTeams SleeperTeamLister, ownerAliases map[string]string, mainSleeperLeagueID string) *Service {
@@ -88,15 +111,126 @@ func New(espn ESPNLeagueLister, espnMatchups ESPNMatchupLister, sleeper SleeperL
 		sleeperTeams:        sleeperTeams,
 		ownerAliases:        ownerAliases,
 		mainSleeperLeagueID: strings.TrimSpace(mainSleeperLeagueID),
+		now:                 time.Now,
 	}
 }
 
+func (s *Service) SetCacheTTL(ttl time.Duration) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.cacheTTL = ttl
+	if s.now == nil {
+		s.now = time.Now
+	}
+	if ttl <= 0 {
+		s.fullCache = summaryCacheSlot{}
+		s.canonCache = summaryCacheSlot{}
+	}
+	s.mu.Unlock()
+}
+
+func (s *Service) InvalidateCache() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.fullCache = summaryCacheSlot{}
+	s.canonCache = summaryCacheSlot{}
+	s.mu.Unlock()
+}
+
+func cloneLeagueList(in LeagueList) LeagueList {
+	out := in
+	if in.Leagues != nil {
+		out.Leagues = append([]LeagueSummary(nil), in.Leagues...)
+	}
+	return out
+}
+
 func (s *Service) ListLeagueSummaries(ctx context.Context) (LeagueList, error) {
-	return s.listLeagueSummaries(ctx, false)
+	return s.cachedListLeagueSummaries(ctx, false)
 }
 
 func (s *Service) ListCanonicalLeagueSummaries(ctx context.Context) (LeagueList, error) {
-	return s.listLeagueSummaries(ctx, true)
+	return s.cachedListLeagueSummaries(ctx, true)
+}
+
+func (s *Service) cachedListLeagueSummaries(ctx context.Context, canonicalOnly bool) (LeagueList, error) {
+	if s == nil {
+		return LeagueList{}, fmt.Errorf("archive service is not configured")
+	}
+
+	s.mu.Lock()
+	ttl := s.cacheTTL
+	nowFn := s.now
+	if nowFn == nil {
+		nowFn = time.Now
+		s.now = nowFn
+	}
+	if ttl <= 0 {
+		s.mu.Unlock()
+		return s.listLeagueSummaries(ctx, canonicalOnly)
+	}
+
+	slot := &s.fullCache
+	if canonicalOnly {
+		slot = &s.canonCache
+	}
+	if slot.hasEntry && nowFn().Before(slot.expires) {
+		entry := cloneLeagueList(slot.entry)
+		s.mu.Unlock()
+		return entry, nil
+	}
+	if slot.inflight != nil {
+		flight := slot.inflight
+		s.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return LeagueList{}, ctx.Err()
+		case <-flight.done:
+			if flight.err != nil {
+				return LeagueList{}, flight.err
+			}
+			return cloneLeagueList(flight.data), nil
+		}
+	}
+
+	flight := &summaryFlight{done: make(chan struct{})}
+	slot.inflight = flight
+	s.mu.Unlock()
+
+	go func() {
+		loadCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), archiveCacheLoadTimeout)
+		defer cancel()
+
+		data, err := s.listLeagueSummaries(loadCtx, canonicalOnly)
+		flight.data = data
+		flight.err = err
+
+		s.mu.Lock()
+		if err == nil && (s.sleeper == nil || data.SleeperAvailable) {
+			slot.entry = cloneLeagueList(data)
+			slot.hasEntry = true
+			slot.expires = s.now().Add(s.cacheTTL)
+		}
+		if slot.inflight == flight {
+			slot.inflight = nil
+		}
+		s.mu.Unlock()
+		close(flight.done)
+	}()
+
+	select {
+	case <-ctx.Done():
+		return LeagueList{}, ctx.Err()
+	case <-flight.done:
+		if flight.err != nil {
+			return LeagueList{}, flight.err
+		}
+		return cloneLeagueList(flight.data), nil
+	}
 }
 
 func (s *Service) ListSeasonResults(ctx context.Context) (SeasonResultList, error) {

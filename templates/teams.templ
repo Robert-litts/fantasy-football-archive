@@ -3,7 +3,9 @@ package templates
 import (
 	"github.com/Robert-litts/fantasy-football-archive/internal/archive"
 	teamsview "github.com/Robert-litts/fantasy-football-archive/internal/teamsview"
+	"net/url"
 	"strconv"
+	"strings"
 )
 
 templ Teams(page teamsview.PageData) {
@@ -116,6 +118,7 @@ templ TeamsTable(page teamsview.PageData) {
 						<th class="px-5 py-3 text-left text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">Standing</th>
 						<th class="px-5 py-3 text-left text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">PF</th>
 						<th class="px-5 py-3 text-left text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">PA</th>
+						<th class="px-5 py-3 text-right text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">Roster</th>
 					</tr>
 				</thead>
 				<tbody class="divide-y divide-slate-800 bg-slate-950">
@@ -140,17 +143,133 @@ templ TeamsTable(page teamsview.PageData) {
 							<td class="whitespace-nowrap px-5 py-4 text-sm text-slate-300">{ strconv.Itoa(int(team.FinalStanding)) }</td>
 							<td class="whitespace-nowrap px-5 py-4 text-sm text-slate-300">{ team.PointsFor }</td>
 							<td class="whitespace-nowrap px-5 py-4 text-sm text-slate-300">{ team.PointsAgainst }</td>
+							<td class="whitespace-nowrap px-5 py-4 text-right text-sm">
+								if team.CanInspectRoster {
+									<button
+										type="button"
+										hx-get={ teamRosterURL(team) }
+										hx-target={ "#" + teamRosterTargetID(team) }
+										hx-swap="innerHTML"
+										class="rounded-full border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-amber-300/50 hover:text-amber-100"
+									>
+										Roster
+									</button>
+								} else {
+									<span class="text-slate-600">—</span>
+								}
+							</td>
 						</tr>
+						if team.CanInspectRoster {
+							<tr class="bg-slate-900/40">
+								<td colspan="8" id={ teamRosterTargetID(team) } data-roster-slot="true" class="p-0"></td>
+							</tr>
+						}
 					}
 					if len(page.Teams) == 0 {
 						<tr>
-							<td colspan="7" class="px-5 py-8 text-center text-sm text-slate-500">
+							<td colspan="8" class="px-5 py-8 text-center text-sm text-slate-500">
 								No teams found for this season.
 							</td>
 						</tr>
 					}
 				</tbody>
 			</table>
+		</div>
+	</div>
+}
+
+func teamRosterTargetID(team teamsview.TeamRow) string {
+	return "team-roster-" + strings.ReplaceAll(team.LeagueKey, ":", "-") + "-" + strconv.FormatInt(team.TeamID, 10)
+}
+
+func teamRosterURL(team teamsview.TeamRow) string {
+	return "/app/fragments/teams-roster?id=" + url.QueryEscape(team.LeagueKey) + "&team=" + strconv.FormatInt(team.TeamID, 10)
+}
+
+templ TeamRosterPanel(data teamsview.TeamRosterData) {
+	<div class="border-t border-slate-800 bg-slate-900/70 p-5">
+		<div class="mb-4 flex items-start justify-between gap-4">
+			<div>
+				<p class="text-[11px] font-bold uppercase tracking-[0.22em] text-amber-300">End-of-Season Roster</p>
+				<h3 class="mt-0.5 text-base font-bold text-white">{ data.TeamName }</h3>
+				<p class="mt-0.5 text-xs text-slate-400">
+					if data.OwnerLabel != "" {
+						@OwnerProfileLink(data.OwnerLabel, "hover:text-amber-200 transition-colors")
+						<span> · </span>
+					}
+					{ string(data.Provider) } · Season { strconv.Itoa(int(data.Season)) }
+					if data.LeagueName != "" {
+						<span> · { data.LeagueName }</span>
+					}
+				</p>
+			</div>
+			<button
+				type="button"
+				data-close-roster-panel="true"
+				class="rounded-full border border-slate-700 bg-slate-950 px-3 py-1 text-xs font-semibold text-slate-300 transition hover:border-slate-500 hover:text-white"
+			>
+				Hide
+			</button>
+		</div>
+		if data.Message != "" {
+			<div class="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
+				{ data.Message }
+			</div>
+		} else {
+			<div class="space-y-4">
+				if len(data.Starters) > 0 {
+					@rosterGroupSection("Starters", data.Starters)
+				}
+				if len(data.Bench) > 0 {
+					@rosterGroupSection("Bench", data.Bench)
+				}
+				if len(data.IR) > 0 {
+					@rosterGroupSection("Injured Reserve", data.IR)
+				}
+			</div>
+		}
+	</div>
+}
+
+templ rosterGroupSection(title string, players []teamsview.RosterPlayer) {
+	<div>
+		<h4 class="mb-2 text-[11px] font-bold uppercase tracking-[0.2em] text-slate-400">
+			{ title } ({ strconv.Itoa(len(players)) })
+		</h4>
+		<div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+			for _, player := range players {
+				<div class="flex items-center gap-3 rounded-xl border border-slate-800 bg-slate-950/90 px-3 py-2.5">
+					<div class="relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-slate-900 ring-1 ring-slate-700">
+						<span class="text-xs font-semibold text-slate-300">{ draftPlayerInitials(player.Name) }</span>
+						if draftPlayerImageURL(player.ESPNID) != "" {
+							<img
+								src={ draftPlayerImageURL(player.ESPNID) }
+								alt={ player.Name + " headshot" }
+								loading="lazy"
+								referrerpolicy="no-referrer"
+								data-fallback-hide="true"
+								class="absolute inset-0 h-full w-full object-cover"
+							/>
+						}
+					</div>
+					<div class="min-w-0 flex-1">
+						<div class="truncate text-sm font-semibold text-slate-100">
+							@PlayerCareerLink(player.Name, player.ESPNID, "hover:text-amber-200 transition-colors")
+						</div>
+						<div class="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
+							if player.Position != "" {
+								<span class={ lineupPositionBadgeClass(player.Position) }>{ player.Position }</span>
+							}
+							if player.Slot != "" && player.Slot != "STARTER" && player.Slot != "BENCH" && player.Slot != player.Position {
+								<span class="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400">{ player.Slot }</span>
+							}
+							if player.NFLTeam != "" {
+								<span class="text-[11px] font-medium text-slate-500">{ player.NFLTeam }</span>
+							}
+						</div>
+					</div>
+				</div>
+			}
 		</div>
 	</div>
 }

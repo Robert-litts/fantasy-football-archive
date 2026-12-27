@@ -64,6 +64,7 @@ func (q *Queries) GetTeamById(ctx context.Context, id int32) (GetTeamByIdRow, er
 
 const getTeamsByLeagueYear = `-- name: GetTeamsByLeagueYear :many
 SELECT 
+    "d"."id",
     "d"."owners", 
     "d"."teamAbbrv",
     "d"."teamName",
@@ -86,6 +87,7 @@ ORDER BY "finalStanding" ASC
 `
 
 type GetTeamsByLeagueYearRow struct {
+	ID                     int32  `json:"id"`
 	Owners                 string `json:"owners"`
 	TeamAbbrv              string `json:"teamAbbrv"`
 	TeamName               string `json:"teamName"`
@@ -113,6 +115,7 @@ func (q *Queries) GetTeamsByLeagueYear(ctx context.Context, id int32) ([]GetTeam
 	for rows.Next() {
 		var i GetTeamsByLeagueYearRow
 		if err := rows.Scan(
+			&i.ID,
 			&i.Owners,
 			&i.TeamAbbrv,
 			&i.TeamName,

@@ -59,6 +59,42 @@ func draftPickForSlot(picks []draftsview.PickRow, round, pick int32) (draftsview
 	return draftsview.PickRow{}, false
 }
 
+func draftCardPositionKey(position string) string {
+	switch strings.ToUpper(strings.TrimSpace(position)) {
+	case "QB":
+		return "QB"
+	case "RB":
+		return "RB"
+	case "WR":
+		return "WR"
+	case "TE":
+		return "TE"
+	case "K":
+		return "K"
+	case "DEF", "DST", "D/ST":
+		return "D/ST"
+	default:
+		return "OTHER"
+	}
+}
+
+func draftHasKeepers(picks []draftsview.PickRow) bool {
+	for _, pick := range picks {
+		if pick.KeeperStatus {
+			return true
+		}
+	}
+	return false
+}
+
+func draftFilterPillActiveClass() string {
+	return "rounded-full border border-amber-300/60 bg-amber-300/15 px-3 py-1.5 text-xs font-bold uppercase tracking-[0.14em] text-amber-100 transition"
+}
+
+func draftFilterPillInactiveClass() string {
+	return "rounded-full border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-bold uppercase tracking-[0.14em] text-slate-300 transition hover:border-slate-500 hover:text-white"
+}
+
 func draftPositionClass(position string) string {
 	base := "min-h-44 rounded-xl border-2 bg-slate-950 p-4 shadow-lg shadow-black/10 transition-colors"
 	switch strings.ToUpper(strings.TrimSpace(position)) {
@@ -205,25 +241,107 @@ templ LeagueDraftSelector(leagues []archive.LeagueSummary, selectedLeagueKey str
 templ DraftBoard(page draftsview.PageData) {
 	<div id="draftboard-container" class="p-5">
 		if len(page.Picks) > 0 {
-			<div class="space-y-6">
-				for round := 1; round <= page.MaxRounds; round++ {
-					<div>
-						<div class="mb-3 flex items-center justify-between">
-							<h3 class="text-sm font-bold uppercase tracking-[0.22em] text-slate-400">Round { strconv.Itoa(round) }</h3>
+			<div data-draft-filter-root="true" class="space-y-6">
+				<div class="rounded-xl border border-slate-800 bg-slate-950/70 p-4">
+					<div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+						<div class="flex-1 lg:max-w-sm">
+							<label for="draft-filter-search" class="sr-only">Filter picks by player or team</label>
+							<input
+								id="draft-filter-search"
+								type="search"
+								data-draft-search="true"
+								aria-label="Filter picks by player or team"
+								placeholder="Filter by player or team..."
+								class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-sm text-slate-100 placeholder-slate-500 outline-none transition focus:border-amber-300/50 focus:ring-2 focus:ring-amber-300/20"
+							/>
 						</div>
-						<div class="overflow-x-auto pb-2">
-							<div class="grid min-w-max gap-3" style={ draftRoundGridStyle(page.TeamCount) }>
-								for pick := 1; pick <= int(page.TeamCount); pick++ {
-									if draftPick, ok := draftPickForSlot(page.Picks, int32(round), int32(pick)); ok {
-										@DraftPickCard(draftPick)
-									} else {
-										<div class="min-h-44 rounded-xl border border-dashed border-slate-800 bg-slate-950/60"></div>
-									}
-								}
-							</div>
+						<div class="flex flex-wrap items-center gap-2">
+							<span
+								data-draft-match-count="true"
+								class="rounded-full border border-slate-700 bg-slate-900 px-3 py-1 text-xs font-semibold text-slate-300"
+							>
+								All { strconv.Itoa(len(page.Picks)) } picks
+							</span>
+							<button
+								type="button"
+								data-draft-hide-toggle="true"
+								aria-pressed="false"
+								data-active-class={ draftFilterPillActiveClass() }
+								data-inactive-class={ draftFilterPillInactiveClass() }
+								class={ draftFilterPillInactiveClass() }
+							>
+								Hide non-matching
+							</button>
+							<button
+								type="button"
+								data-draft-reset="true"
+								class="hidden rounded-full border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-300 transition hover:border-amber-300/50 hover:text-amber-100"
+							>
+								Reset
+							</button>
 						</div>
 					</div>
-				}
+					<div class="mt-3 flex flex-wrap items-center gap-2">
+						for _, pill := range []struct {
+							value string
+							label string
+						}{
+							{value: "ALL", label: "All"},
+							{value: "QB", label: "QB"},
+							{value: "RB", label: "RB"},
+							{value: "WR", label: "WR"},
+							{value: "TE", label: "TE"},
+							{value: "K", label: "K"},
+							{value: "D/ST", label: "D/ST"},
+						} {
+							<button
+								type="button"
+								data-draft-pos-pill={ pill.value }
+								aria-pressed={ strconv.FormatBool(pill.value == "ALL") }
+								data-active-class={ draftFilterPillActiveClass() }
+								data-inactive-class={ draftFilterPillInactiveClass() }
+								class={
+									templ.KV(draftFilterPillActiveClass(), pill.value == "ALL"),
+									templ.KV(draftFilterPillInactiveClass(), pill.value != "ALL"),
+								}
+							>
+								{ pill.label }
+							</button>
+						}
+						if draftHasKeepers(page.Picks) {
+							<button
+								type="button"
+								data-draft-keeper-pill="true"
+								aria-pressed="false"
+								data-active-class={ draftFilterPillActiveClass() }
+								data-inactive-class={ draftFilterPillInactiveClass() }
+								class={ draftFilterPillInactiveClass() }
+							>
+								Keepers
+							</button>
+						}
+					</div>
+				</div>
+				<div class="space-y-6">
+					for round := 1; round <= page.MaxRounds; round++ {
+						<div data-draft-round="true">
+							<div class="mb-3 flex items-center justify-between">
+								<h3 class="text-sm font-bold uppercase tracking-[0.22em] text-slate-400">Round { strconv.Itoa(round) }</h3>
+							</div>
+							<div class="overflow-x-auto pb-2">
+								<div class="grid min-w-max gap-3" style={ draftRoundGridStyle(page.TeamCount) }>
+									for pick := 1; pick <= int(page.TeamCount); pick++ {
+										if draftPick, ok := draftPickForSlot(page.Picks, int32(round), int32(pick)); ok {
+											@DraftPickCard(draftPick)
+										} else {
+											<div data-draft-empty-slot="true" class="min-h-44 rounded-xl border border-dashed border-slate-800 bg-slate-950/60"></div>
+										}
+									}
+								</div>
+							</div>
+						</div>
+					}
+				</div>
 			</div>
 		} else {
 			<div class="rounded-2xl border border-slate-800 bg-slate-950 px-5 py-10 text-center text-sm text-slate-500">
@@ -234,7 +352,13 @@ templ DraftBoard(page draftsview.PageData) {
 }
 
 templ DraftPickCard(draftPick draftsview.PickRow) {
-	<div class={ draftPositionClass(draftPick.Position) }>
+	<div
+		data-draft-card="true"
+		data-position={ draftCardPositionKey(draftPick.Position) }
+		data-keeper={ strconv.FormatBool(draftPick.KeeperStatus) }
+		data-search={ strings.ToLower(strings.TrimSpace(draftPick.PlayerName + " " + draftPick.TeamName)) }
+		class={ draftPositionClass(draftPick.Position) }
+	>
 		<div class="flex h-full flex-col gap-3">
 			<div class="flex items-center justify-between gap-3">
 				<span class="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
@@ -253,13 +377,15 @@ templ DraftPickCard(draftPick draftsview.PickRow) {
 							alt={ draftPick.PlayerName + " headshot" }
 							loading="lazy"
 							referrerpolicy="no-referrer"
-							onerror="this.remove()"
+							data-fallback-hide="true"
 							class="absolute inset-0 h-full w-full object-cover"
 						/>
 					}
 				</div>
 				<div class="min-w-0">
-					<div class="truncate text-sm font-semibold text-slate-100">{ draftPick.PlayerName }</div>
+					<div class="truncate text-sm font-semibold text-slate-100">
+						@PlayerCareerLink(draftPick.PlayerName, draftPick.PlayerESPNID, "hover:text-amber-200 transition-colors")
+					</div>
 					if draftPick.Position != "" {
 						<div class={ draftPositionBadgeClass(draftPick.Position) }>{ draftPick.Position }</div>
 					}

@@ -19,6 +19,7 @@ import (
 
 	"github.com/Robert-litts/fantasy-football-archive/internal/archive"
 	"github.com/Robert-litts/fantasy-football-archive/internal/db"
+	"github.com/Robert-litts/fantasy-football-archive/internal/playersview"
 	"github.com/Robert-litts/fantasy-football-archive/internal/sleeperdb"
 	appstats "github.com/Robert-litts/fantasy-football-archive/internal/stats"
 	"github.com/gorilla/sessions"
@@ -166,16 +167,17 @@ func TestLiveDBIntegration(t *testing.T) {
 	defer cancel()
 
 	var (
-		espnDB   *sql.DB
-		queries  *db.Queries
-		sQueries *sleeperdb.Queries
+		espnDB    *sql.DB
+		sleeperDB *sql.DB
+		queries   *db.Queries
+		sQueries  *sleeperdb.Queries
 	)
 	if cfg.espnDSN != "" {
 		espnDB = openReadOnlyLiveDB(t, ctx, cfg.espnDSN)
 		queries = db.New(espnDB)
 	}
 	if cfg.sleeperDSN != "" {
-		sleeperDB := openReadOnlyLiveDB(t, ctx, cfg.sleeperDSN)
+		sleeperDB = openReadOnlyLiveDB(t, ctx, cfg.sleeperDSN)
 		sQueries = sleeperdb.New(sleeperDB)
 	}
 
@@ -194,6 +196,17 @@ func TestLiveDBIntegration(t *testing.T) {
 		sTeamList = sQueries
 	}
 
+	archiveSvc := archive.New(espnLister, espnMatch, sReporter, sTeamList, nil, cfg.mainLeagueID)
+	archiveSvc.SetCacheTTL(5 * time.Minute)
+
+	var espnPingFn, sleeperPingFn dependencyPinger
+	if espnDB != nil {
+		espnPingFn = espnDB.PingContext
+	}
+	if sleeperDB != nil {
+		sleeperPingFn = sleeperDB.PingContext
+	}
+
 	app := &application{
 		config: config{
 			env:                       "test",
@@ -203,9 +216,13 @@ func TestLiveDBIntegration(t *testing.T) {
 		logger:         slog.New(slog.NewTextHandler(io.Discard, nil)),
 		queries:        queries,
 		sleeperQueries: sQueries,
-		archive:        archive.New(espnLister, espnMatch, sReporter, sTeamList, nil, cfg.mainLeagueID),
+		archive:        archiveSvc,
 		sessionStore:   sessions.NewCookieStore([]byte("live-test-session-key")),
+		espnPing:       espnPingFn,
+		sleeperPing:    sleeperPingFn,
+		redisPing:      func(context.Context) error { return nil },
 		statsCache:     newStatsPageCache(5 * time.Minute),
+		playersCache:   newPlayersIndexCache(5 * time.Minute),
 	}
 	app.seasonResults = app.seasonResultsPage
 	routes := app.routes()
@@ -283,6 +300,19 @@ func TestLiveDBIntegration(t *testing.T) {
 		}
 		if teamCount == 0 {
 			t.Fatal("expected at least 1 ESPN team")
+		}
+
+		espnRosterURL := fmt.Sprintf("/app/fragments/teams-roster?id=espn%%3A%d&team=%d", firstTeamLeagueID, firstTeamID)
+		rrRoster := httptest.NewRecorder()
+		routes.ServeHTTP(rrRoster, makeAuthedReq(http.MethodGet, espnRosterURL, true))
+		if rrRoster.Code != http.StatusOK {
+			t.Fatalf("GET %s -> %d: %s", espnRosterURL, rrRoster.Code, rrRoster.Body.String()[:min(300, rrRoster.Body.Len())])
+		}
+		if !strings.Contains(rrRoster.Body.String(), "End-of-Season Roster") {
+			t.Fatalf("ESPN roster fragment missing heading")
+		}
+		if strings.Contains(rrRoster.Body.String(), "full/-") {
+			t.Fatalf("ESPN roster fragment emitted negative espnId headshot URL")
 		}
 
 		jsonAPIs := []string{
@@ -372,6 +402,7 @@ func TestLiveDBIntegration(t *testing.T) {
 				"/app/matchups?id=" + key + "&view=bracket",
 				"/app/fragments/matchups-bracket?id=" + key,
 				"/app/teams?id=" + key,
+				"/app/fragments/teams-roster?id=" + url.QueryEscape(key) + "&team=1",
 				"/app/draftboard?id=" + key,
 			} {
 				rr := httptest.NewRecorder()
@@ -514,7 +545,7 @@ func TestLiveDBIntegration(t *testing.T) {
 		}
 	}
 
-	pages := []string{"/app/home", "/app/leagues", "/app/teams", "/app/matchups", "/app/drafts", "/app/stats", "/app/rules", "/app/dashboard"}
+	pages := []string{"/app/home", "/app/leagues", "/app/teams", "/app/matchups", "/app/drafts", "/app/players", "/app/stats", "/app/rules", "/app/dashboard"}
 	for _, p := range pages {
 		for _, htmx := range []bool{false, true} {
 			rr := httptest.NewRecorder()
@@ -524,12 +555,27 @@ func TestLiveDBIntegration(t *testing.T) {
 			}
 		}
 	}
-	for _, f := range []string{"/app/fragments/user-info", "/app/fragments/leagues-table"} {
+	for _, f := range []string{"/app/fragments/user-info", "/app/fragments/leagues-table", "/app/fragments/players-results?q=chase&pos=WR"} {
 		rr := httptest.NewRecorder()
 		routes.ServeHTTP(rr, makeAuthedReq(http.MethodGet, f, true))
 		if rr.Code != http.StatusOK {
 			t.Fatalf("GET %s -> %d", f, rr.Code)
 		}
+	}
+
+	// Verify /api/v1/readyz succeeds against live Postgres (with stubbed Redis OK)
+	// and unknown /app paths render HTML 404.
+	if espnDB != nil {
+		rrReady := httptest.NewRecorder()
+		routes.ServeHTTP(rrReady, httptest.NewRequest(http.MethodGet, "/api/v1/readyz", nil))
+		if rrReady.Code != http.StatusOK {
+			t.Fatalf("GET /api/v1/readyz -> %d: %s", rrReady.Code, rrReady.Body.String())
+		}
+	}
+	rrApp404 := httptest.NewRecorder()
+	routes.ServeHTTP(rrApp404, makeAuthedReq(http.MethodGet, "/app/does-not-exist", false))
+	if rrApp404.Code != http.StatusNotFound || !strings.HasPrefix(rrApp404.Header().Get("Content-Type"), "text/html") {
+		t.Fatalf("GET /app/does-not-exist -> (%d, %q); want (404, text/html)", rrApp404.Code, rrApp404.Header().Get("Content-Type"))
 	}
 
 	if cfg.expectSeedFixtures {
@@ -561,6 +607,12 @@ func verifySeedFixtures(
 	}
 	if !strings.Contains(diagHTML, "Side League") {
 		t.Fatalf("diagnostics page missing non-canonical Side League")
+	}
+	if !strings.Contains(diagHTML, "Owner Identity Diagnostics") {
+		t.Fatalf("diagnostics page missing Owner Identity Diagnostics section")
+	}
+	if strings.Contains(diagHTML, "SideOne") {
+		t.Fatalf("non-canonical SideOne leaked into canonical Owner Identity Diagnostics")
 	}
 
 	if fullStats.SeasonCount != 4 || len(fullStats.Champions) != 4 || len(fullStats.Warnings) != 0 {
@@ -643,6 +695,66 @@ func verifySeedFixtures(
 		if !strings.Contains(rrBracket.Body.String(), want) {
 			t.Fatalf("bracket HTML missing %q", want)
 		}
+	}
+
+	// Verify ESPN and Sleeper end-of-season roster fragments in seed fixtures.
+	rrESPNRoster := httptest.NewRecorder()
+	routes.ServeHTTP(rrESPNRoster, makeAuthedReq(http.MethodGet, "/app/fragments/teams-roster?id=espn%3A1&team=1", true))
+	if rrESPNRoster.Code != http.StatusOK {
+		t.Fatalf("ESPN seed roster status = %d; want 200", rrESPNRoster.Code)
+	}
+	for _, want := range []string{"Starters", "Bench", "Drake Maye", "Rams D/ST"} {
+		if !strings.Contains(rrESPNRoster.Body.String(), want) {
+			t.Fatalf("ESPN seed roster missing %q", want)
+		}
+	}
+	if strings.Contains(rrESPNRoster.Body.String(), "full/-16014") {
+		t.Fatal("ESPN seed roster emitted headshot URL for negative D/ST espnId")
+	}
+
+	rrSleeperRoster := httptest.NewRecorder()
+	routes.ServeHTTP(rrSleeperRoster, makeAuthedReq(http.MethodGet, "/app/fragments/teams-roster?id=sleeper%3A3&team=1", true))
+	if rrSleeperRoster.Code != http.StatusOK {
+		t.Fatalf("Sleeper seed roster status = %d; want 200", rrSleeperRoster.Code)
+	}
+	for _, want := range []string{"Starters", "Bench", "Drake Maye", "Ja'Marr Chase", "Parker Washington"} {
+		if !strings.Contains(rrSleeperRoster.Body.String(), want) && !strings.Contains(rrSleeperRoster.Body.String(), strings.ReplaceAll(want, "'", "&#39;")) {
+			t.Fatalf("Sleeper seed roster missing %q", want)
+		}
+	}
+	for _, slug := range []string{"drakemaye", "chasebrown", "jamarrchase", "parkerwashington"} {
+		if strings.Contains(rrSleeperRoster.Body.String(), slug) {
+			t.Fatalf("Sleeper seed roster leaked slug %q", slug)
+		}
+	}
+
+	// Verify cross-season player index bridges ESPN (2020-2021) + Sleeper (2024-2025)
+	// and excludes non-canonical Side League.
+	playersIdx, err := app.loadPlayersIndex(ctx)
+	if err != nil {
+		t.Fatalf("loadPlayersIndex: %v", err)
+	}
+	for _, want := range []struct {
+		key  string
+		name string
+	}{
+		{key: "espn:4040715", name: "Drake Maye"},
+		{key: "espn:4241457", name: "Chase Brown"},
+		{key: "espn:4362628", name: "Ja'Marr Chase"},
+	} {
+		page := playersIdx.Search(playersview.FilterOptions{SelectedKey: want.key})
+		if page.SelectedPlayer == nil {
+			t.Fatalf("missing bridged player %s (%s)", want.name, want.key)
+		}
+		if page.SelectedPlayer.TimesDrafted != 4 {
+			t.Fatalf("%s TimesDrafted = %d; want 4 (2 ESPN + 2 Sleeper)", want.name, page.SelectedPlayer.TimesDrafted)
+		}
+		if len(page.SelectedPlayer.Providers) != 2 {
+			t.Fatalf("%s Providers = %v; want [espn sleeper]", want.name, page.SelectedPlayer.Providers)
+		}
+	}
+	if side := playersIdx.Search(playersview.FilterOptions{Query: "Side Team"}); side.TotalMatches != 0 {
+		t.Fatalf("non-canonical Side League leaked into players index: %+v", side.Results)
 	}
 
 	// Verify 2021 ESPN draft position enrichment from Sleeper matches 3/4 picks (QB, RB, WR).

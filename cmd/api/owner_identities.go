@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Robert-litts/fantasy-football-archive/internal/db"
+	"github.com/Robert-litts/fantasy-football-archive/internal/diagnosticsview"
 	"github.com/Robert-litts/fantasy-football-archive/internal/sleeperdb"
 )
 
@@ -456,4 +457,271 @@ func appendUniqueSorted(values []string, additions ...string) []string {
 
 func cleanOwnerIdentityValue(value string) string {
 	return strings.Join(strings.Fields(strings.TrimSpace(value)), " ")
+}
+
+func buildOwnerIdentityDiagnostics(
+	ctx context.Context,
+	espn ownerIdentitiesESPNLister,
+	sleeper ownerIdentitiesSleeperLister,
+	mainSleeperLeagueID string,
+	ownerAliases map[string]string,
+	identitiesFile string,
+) diagnosticsview.OwnerIdentityReport {
+	report := diagnosticsview.OwnerIdentityReport{
+		IdentitiesFile: strings.TrimSpace(identitiesFile),
+		AliasCount:     len(ownerAliases),
+	}
+
+	resolveCanonical := func(raw string) string {
+		cleaned := cleanOwnerIdentityValue(raw)
+		if cleaned == "" {
+			return ""
+		}
+		if ownerAliases != nil {
+			if canonical, ok := ownerAliases[cleaned]; ok && cleanOwnerIdentityValue(canonical) != "" {
+				return cleanOwnerIdentityValue(canonical)
+			}
+		}
+		return cleaned
+	}
+
+	type espnAcc struct {
+		rawName        string
+		normalizedName string
+		canonicalName  string
+		seasons        map[int32]bool
+	}
+	espnByRaw := make(map[string]*espnAcc)
+
+	if espn == nil {
+		report.Warnings = append(report.Warnings, "ESPN database is not configured; showing Sleeper owners only.")
+	} else {
+		leagues, err := espn.GetAllLeagues(ctx)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			report.Warnings = append(report.Warnings, "Unable to list ESPN leagues for identity diagnostics: "+err.Error())
+		} else {
+			for _, league := range leagues {
+				teams, err := espn.GetTeamsByLeagueYear(ctx, league.ID)
+				if err != nil {
+					if !errors.Is(err, sql.ErrNoRows) {
+						report.Warnings = append(report.Warnings, fmt.Sprintf("Unable to load ESPN teams for season %d.", league.Year))
+					}
+					continue
+				}
+				for _, team := range teams {
+					raw := strings.TrimSpace(team.Owners)
+					norm := cleanOwnerIdentityValue(raw)
+					if norm == "" {
+						continue
+					}
+					acc := espnByRaw[raw]
+					if acc == nil {
+						acc = &espnAcc{
+							rawName:        raw,
+							normalizedName: norm,
+							canonicalName:  resolveCanonical(norm),
+							seasons:        make(map[int32]bool),
+						}
+						espnByRaw[raw] = acc
+					}
+					if league.Year > 0 {
+						acc.seasons[league.Year] = true
+					}
+				}
+			}
+		}
+	}
+
+	type sleeperAcc struct {
+		ownerID       string
+		displayNames  []string
+		usernames     []string
+		canonicalName string
+		seasons       map[int32]bool
+	}
+	sleeperByID := make(map[string]*sleeperAcc)
+
+	if sleeper != nil {
+		reports, err := sleeper.ListLeagueReports(ctx)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			report.Warnings = append(report.Warnings, "Unable to list Sleeper leagues for identity diagnostics: "+err.Error())
+		} else {
+			selectedReports := selectCanonicalDiagnosticReports(reports, mainSleeperLeagueID)
+			for _, league := range selectedReports {
+				teams, err := sleeper.ListTeamsByLeague(ctx, league.LeagueID)
+				if err != nil {
+					if !errors.Is(err, sql.ErrNoRows) {
+						report.Warnings = append(report.Warnings, fmt.Sprintf("Unable to load Sleeper teams for season %d.", league.Season))
+					}
+					continue
+				}
+				for _, team := range teams {
+					ownerID := cleanOwnerIdentityValue(team.OwnerID)
+					if ownerID == "" {
+						continue
+					}
+					acc := sleeperByID[ownerID]
+					if acc == nil {
+						acc = &sleeperAcc{
+							ownerID: ownerID,
+							seasons: make(map[int32]bool),
+						}
+						sleeperByID[ownerID] = acc
+					}
+					if dn := cleanOwnerIdentityValue(team.DisplayName.String); dn != "" {
+						acc.displayNames = appendUniqueSorted(acc.displayNames, dn)
+					}
+					if un := cleanOwnerIdentityValue(team.Username.String); un != "" {
+						acc.usernames = appendUniqueSorted(acc.usernames, un)
+					}
+					if league.Season > 0 {
+						acc.seasons[league.Season] = true
+					}
+				}
+			}
+		}
+	}
+
+	for _, acc := range sleeperByID {
+		canonical := ""
+		if ownerAliases != nil {
+			if mapped, ok := ownerAliases[acc.ownerID]; ok && cleanOwnerIdentityValue(mapped) != "" {
+				canonical = cleanOwnerIdentityValue(mapped)
+			}
+		}
+		if canonical == "" && len(acc.displayNames) > 0 {
+			canonical = resolveCanonical(acc.displayNames[0])
+		}
+		if canonical == "" && len(acc.usernames) > 0 {
+			canonical = resolveCanonical(acc.usernames[0])
+		}
+		if canonical == "" {
+			canonical = acc.ownerID
+		}
+		acc.canonicalName = canonical
+	}
+
+	espnByCanonical := make(map[string][]*espnAcc)
+	for _, acc := range espnByRaw {
+		espnByCanonical[acc.canonicalName] = append(espnByCanonical[acc.canonicalName], acc)
+	}
+	sleeperByCanonical := make(map[string][]*sleeperAcc)
+	for _, acc := range sleeperByID {
+		sleeperByCanonical[acc.canonicalName] = append(sleeperByCanonical[acc.canonicalName], acc)
+	}
+
+	for canonical, eList := range espnByCanonical {
+		sList := sleeperByCanonical[canonical]
+		if len(sList) == 0 {
+			continue
+		}
+		merged := diagnosticsview.MergedOwnerEntry{CanonicalName: canonical}
+		seasons := make(map[int32]bool)
+		for _, e := range eList {
+			merged.ESPNNames = appendUniqueSorted(merged.ESPNNames, e.normalizedName)
+			for season := range e.seasons {
+				seasons[season] = true
+			}
+		}
+		for _, s := range sList {
+			merged.SleeperOwnerIDs = appendUniqueSorted(merged.SleeperOwnerIDs, s.ownerID)
+			merged.SleeperDisplays = appendUniqueSorted(merged.SleeperDisplays, s.displayNames...)
+			for season := range s.seasons {
+				seasons[season] = true
+			}
+		}
+		merged.Seasons = sortedSeasons(seasons)
+		report.MergedOwners = append(report.MergedOwners, merged)
+	}
+	sort.Slice(report.MergedOwners, func(i, j int) bool {
+		return report.MergedOwners[i].CanonicalName < report.MergedOwners[j].CanonicalName
+	})
+	report.MergedCount = len(report.MergedOwners)
+
+	for _, e := range espnByRaw {
+		if len(sleeperByCanonical[e.canonicalName]) > 0 {
+			continue
+		}
+		report.UnmergedESPN = append(report.UnmergedESPN, diagnosticsview.ESPNOwnerEntry{
+			RawName:        e.rawName,
+			NormalizedName: e.normalizedName,
+			CanonicalName:  e.canonicalName,
+			Seasons:        sortedSeasons(e.seasons),
+		})
+	}
+	sort.Slice(report.UnmergedESPN, func(i, j int) bool {
+		return report.UnmergedESPN[i].RawName < report.UnmergedESPN[j].RawName
+	})
+
+	for _, s := range sleeperByID {
+		if len(espnByCanonical[s.canonicalName]) > 0 {
+			continue
+		}
+		report.UnmergedSleeper = append(report.UnmergedSleeper, diagnosticsview.SleeperOwnerEntry{
+			OwnerID:       s.ownerID,
+			DisplayNames:  s.displayNames,
+			Usernames:     s.usernames,
+			CanonicalName: s.canonicalName,
+			Seasons:       sortedSeasons(s.seasons),
+		})
+	}
+	sort.Slice(report.UnmergedSleeper, func(i, j int) bool {
+		li := sDisplaySortKey(report.UnmergedSleeper[i])
+		lj := sDisplaySortKey(report.UnmergedSleeper[j])
+		if li != lj {
+			return li < lj
+		}
+		return report.UnmergedSleeper[i].OwnerID < report.UnmergedSleeper[j].OwnerID
+	})
+
+	return report
+}
+
+func selectCanonicalDiagnosticReports(reports []sleeperdb.ListLeagueReportsRow, mainSleeperLeagueID string) []sleeperdb.ListLeagueReportsRow {
+	canonicalID := strings.TrimSpace(mainSleeperLeagueID)
+	if canonicalID == "" {
+		found := make(map[string]bool)
+		for _, r := range reports {
+			if cid := strings.TrimSpace(r.CanonicalLeagueID); cid != "" {
+				found[cid] = true
+			}
+		}
+		if len(found) == 1 {
+			for cid := range found {
+				canonicalID = cid
+			}
+		}
+	}
+	if canonicalID == "" {
+		return reports
+	}
+	selected := make([]sleeperdb.ListLeagueReportsRow, 0, len(reports))
+	for _, r := range reports {
+		if strings.TrimSpace(r.CanonicalLeagueID) == canonicalID {
+			selected = append(selected, r)
+		}
+	}
+	if len(selected) == 0 {
+		return reports
+	}
+	return selected
+}
+
+func sDisplaySortKey(entry diagnosticsview.SleeperOwnerEntry) string {
+	if len(entry.DisplayNames) > 0 {
+		return strings.ToLower(entry.DisplayNames[0])
+	}
+	if len(entry.Usernames) > 0 {
+		return strings.ToLower(entry.Usernames[0])
+	}
+	return strings.ToLower(entry.OwnerID)
+}
+
+func sortedSeasons(seasons map[int32]bool) []int32 {
+	out := make([]int32, 0, len(seasons))
+	for season := range seasons {
+		out = append(out, season)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	return out
 }

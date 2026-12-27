@@ -859,6 +859,10 @@ func (s matchupsLineupsFullSleeperStub) ListDraftPicksByLeague(context.Context, 
 	return nil, nil
 }
 
+func (s matchupsLineupsFullSleeperStub) ListDraftHistoryByLeague(context.Context, int64) ([]sleeperdb.ListDraftHistoryByLeagueRow, error) {
+	return nil, nil
+}
+
 func (s matchupsLineupsFullSleeperStub) ListPlayerPositionsByESPNIDs(context.Context, []string) ([]sleeperdb.PlayerPositionByESPNID, error) {
 	return nil, nil
 }
@@ -873,6 +877,10 @@ func (s matchupsLineupsFullSleeperStub) ListPlayoffBracketMatchupsByLeague(conte
 
 func (s matchupsLineupsFullSleeperStub) ListRosterEntriesByLeagueAndWeek(context.Context, sleeperdb.ListRosterEntriesByLeagueAndWeekParams) ([]sleeperdb.ListRosterEntriesByLeagueAndWeekRow, error) {
 	return s.rosters, nil
+}
+
+func (s matchupsLineupsFullSleeperStub) ListRosterEntriesByLeagueWeekAndRoster(context.Context, sleeperdb.ListRosterEntriesByLeagueWeekAndRosterParams) ([]sleeperdb.ListRosterEntriesByLeagueWeekAndRosterRow, error) {
+	return nil, nil
 }
 
 func sqlNullInt32(v int32) sql.NullInt32 {

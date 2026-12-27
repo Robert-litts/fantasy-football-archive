@@ -4,6 +4,7 @@ module.exports = {
       "./templates/**/*.templ",
       "./templates/**/*.html",
       "./internal/static/**/*.html",
+      "./internal/static/js/**/*.js",
       "./cmd/**/*.go",
       "./internal/**/*.go",
     ],

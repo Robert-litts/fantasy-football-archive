@@ -73,6 +73,7 @@ func TestUnauthenticatedAppRoutesRedirectToLogin(t *testing.T) {
 		"/app/drafts",
 		"/app/drafts/1",
 		"/app/draftboard",
+		"/app/players",
 		"/app/stats",
 		"/app/stats/owners/Alice",
 		"/app/rules",
@@ -80,6 +81,7 @@ func TestUnauthenticatedAppRoutesRedirectToLogin(t *testing.T) {
 		"/app/fragments/user-info",
 		"/app/fragments/leagues-table",
 		"/app/fragments/teams-table",
+		"/app/fragments/teams-roster",
 		"/app/fragments/matchups-table",
 		"/app/fragments/matchups-week/1",
 		"/app/fragments/matchups-lineups",
@@ -87,6 +89,7 @@ func TestUnauthenticatedAppRoutesRedirectToLogin(t *testing.T) {
 		"/app/fragments/draft-page",
 		"/app/fragments/draft-board",
 		"/app/fragments/draft-board/1",
+		"/app/fragments/players-results",
 	}
 
 	for _, path := range tests {

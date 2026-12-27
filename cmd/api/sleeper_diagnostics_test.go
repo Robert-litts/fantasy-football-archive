@@ -28,6 +28,10 @@ func (s diagnosticsSleeperStub) ListDraftPicksByLeague(context.Context, int64) (
 	return nil, nil
 }
 
+func (s diagnosticsSleeperStub) ListDraftHistoryByLeague(context.Context, int64) ([]sleeperdb.ListDraftHistoryByLeagueRow, error) {
+	return nil, nil
+}
+
 func (s diagnosticsSleeperStub) ListPlayerPositionsByESPNIDs(context.Context, []string) ([]sleeperdb.PlayerPositionByESPNID, error) {
 	return nil, nil
 }
@@ -41,6 +45,10 @@ func (s diagnosticsSleeperStub) ListPlayoffBracketMatchupsByLeague(context.Conte
 }
 
 func (s diagnosticsSleeperStub) ListRosterEntriesByLeagueAndWeek(context.Context, sleeperdb.ListRosterEntriesByLeagueAndWeekParams) ([]sleeperdb.ListRosterEntriesByLeagueAndWeekRow, error) {
+	return nil, nil
+}
+
+func (s diagnosticsSleeperStub) ListRosterEntriesByLeagueWeekAndRoster(context.Context, sleeperdb.ListRosterEntriesByLeagueWeekAndRosterParams) ([]sleeperdb.ListRosterEntriesByLeagueWeekAndRosterRow, error) {
 	return nil, nil
 }
 
@@ -89,8 +97,8 @@ func TestSleeperDiagnosticsRouteReturnsServiceUnavailableWhenQueriesNil(t *testi
 	if rr.Code != http.StatusServiceUnavailable {
 		t.Fatalf("got status %d, want %d", rr.Code, http.StatusServiceUnavailable)
 	}
-	if got := rr.Header().Get("Content-Type"); !strings.HasPrefix(got, "application/json") {
-		t.Fatalf("Content-Type = %q, want application/json", got)
+	if got := rr.Header().Get("Content-Type"); !strings.HasPrefix(got, "text/html") {
+		t.Fatalf("Content-Type = %q, want text/html", got)
 	}
 	if !strings.Contains(rr.Body.String(), "sleeper database is not configured") {
 		t.Fatalf("response body = %q, want configured message", rr.Body.String())
