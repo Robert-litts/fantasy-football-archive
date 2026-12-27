@@ -14,6 +14,7 @@ import (
 	"github.com/Robert-litts/fantasy-football-archive/internal/sleeperdb"
 	appstats "github.com/Robert-litts/fantasy-football-archive/internal/stats"
 	"github.com/Robert-litts/fantasy-football-archive/templates"
+	"github.com/julienschmidt/httprouter"
 )
 
 type statsArchiveLister interface {
@@ -44,8 +45,21 @@ type statsSeasonLoad struct {
 	Warning error
 }
 
+func (app *application) loadStatsPageData(ctx context.Context) (appstats.PageData, error) {
+	if app.statsPageData != nil {
+		return app.statsPageData(ctx)
+	}
+	load := func(loadCtx context.Context) (appstats.PageData, error) {
+		return buildStatsPageData(loadCtx, app.archive, app.queries, app.sleeperQueries, app.sleeperQueries, app.sleeperQueries, app.config.ownerAliases)
+	}
+	if app.statsCache != nil {
+		return app.statsCache.GetOrLoad(ctx, load)
+	}
+	return load(ctx)
+}
+
 func (app *application) statsHandler(w http.ResponseWriter, r *http.Request) {
-	pageData, err := buildStatsPageData(r.Context(), app.archive, app.queries, app.sleeperQueries, app.sleeperQueries, app.sleeperQueries, app.config.ownerAliases)
+	pageData, err := app.loadStatsPageData(r.Context())
 	if err != nil {
 		app.serverErrorResponse(w, r, err)
 		return
@@ -54,16 +68,32 @@ func (app *application) statsHandler(w http.ResponseWriter, r *http.Request) {
 		app.logger.Warn("stats aggregation warning", "warning", warning)
 	}
 
-	if r.Header.Get("HX-Request") == "true" {
-		if err := templates.Stats(pageData).Render(r.Context(), w); err != nil {
-			app.serverErrorResponse(w, r, err)
-		}
+	app.renderAppPage(w, r, "/app/stats", templates.Stats(pageData))
+}
+
+func (app *application) ownerProfileHandler(w http.ResponseWriter, r *http.Request) {
+	ownerParam := strings.TrimSpace(httprouter.ParamsFromContext(r.Context()).ByName("owner"))
+	if ownerParam == "" {
+		app.notFoundResponse(w, r)
 		return
 	}
 
-	if err := templates.Base(templates.Stats(pageData)).Render(r.Context(), w); err != nil {
+	pageData, err := app.loadStatsPageData(r.Context())
+	if err != nil {
 		app.serverErrorResponse(w, r, err)
+		return
 	}
+	for _, warning := range pageData.Warnings {
+		app.logger.Warn("stats aggregation warning", "warning", warning)
+	}
+
+	profile, ok := pageData.FindOwnerProfile(ownerParam)
+	if !ok {
+		app.notFoundResponse(w, r)
+		return
+	}
+
+	app.renderAppPage(w, r, "/app/stats", templates.OwnerProfile(profile, pageData))
 }
 
 type statsPageBuild struct {
@@ -109,6 +139,7 @@ func buildStatsPageDataDetailed(
 	}
 
 	seasons := make([]appstats.SeasonInput, 0, len(leagueList.Leagues))
+	seasonLeagueKeys := make(map[int]string, len(leagueList.Leagues))
 	notices := make([]string, 0)
 	warnings := make([]error, 0)
 	for _, league := range leagueList.Leagues {
@@ -124,10 +155,12 @@ func buildStatsPageDataDetailed(
 		}
 		if load.Include {
 			seasons = append(seasons, load.Season)
+			seasonLeagueKeys[int(league.Season)] = archiveLeagueSelectionKey(league)
 		}
 	}
 
 	page := appstats.BuildPageDataFromSeasons(seasons, ownerAliases)
+	page.SeasonLeagueKeys = seasonLeagueKeys
 	page.SleeperAvailable = leagueList.SleeperAvailable
 	if leagueList.SleeperMessage != "" {
 		page.SleeperMessage = leagueList.SleeperMessage
@@ -297,14 +330,21 @@ func normalizeSleeperStatsSeason(league archive.LeagueSummary, teamRows []sleepe
 		if err != nil {
 			return nil, nil, fmt.Errorf("sleeper league %d roster %d points against: %w", league.ID, row.RosterID, err)
 		}
+		var altNames []string
+		for _, candidate := range []string{row.DisplayName.String, row.Username.String, row.OwnerID} {
+			if trimmed := strings.TrimSpace(candidate); trimmed != "" {
+				altNames = append(altNames, trimmed)
+			}
+		}
 		teams = append(teams, appstats.TeamInput{
-			Owner:         sleeperStatsOwnerKey(row),
-			Wins:          int(row.Wins),
-			Losses:        int(row.Losses),
-			Ties:          int(row.Ties),
-			FinalStanding: int(row.FinalStanding),
-			PointsFor:     pointsFor,
-			PointsAgainst: pointsAgainst,
+			Owner:          sleeperStatsOwnerKey(row),
+			AlternateNames: altNames,
+			Wins:           int(row.Wins),
+			Losses:         int(row.Losses),
+			Ties:           int(row.Ties),
+			FinalStanding:  int(row.FinalStanding),
+			PointsFor:      pointsFor,
+			PointsAgainst:  pointsAgainst,
 		})
 	}
 

@@ -655,3 +655,202 @@ func mustPoints(t *testing.T, value string) Points {
 	}
 	return points
 }
+
+func TestHeadToHeadCountsRegularSeasonAndWinnersBracketOnly(t *testing.T) {
+	seasons := []SeasonInput{
+		{
+			Year: 2021,
+			Teams: []TeamInput{
+				{Owner: "Alice ESPN", Wins: 1, Losses: 0, PointsFor: mustPoints(t, "100"), PointsAgainst: mustPoints(t, "90"), FinalStanding: 1},
+				{Owner: "Bob ESPN", Wins: 0, Losses: 1, PointsFor: mustPoints(t, "90"), PointsAgainst: mustPoints(t, "100"), FinalStanding: 2},
+				{Owner: "Carol", Wins: 0, Losses: 0, PointsFor: mustPoints(t, "0"), PointsAgainst: mustPoints(t, "0"), FinalStanding: 3},
+			},
+			Matchups: []MatchupInput{
+				// Regular season win for Alice.
+				{Week: 1, HomePresent: true, AwayPresent: true, HomeOwner: "Alice ESPN", HomeScore: mustPoints(t, "120"), AwayOwner: "Bob ESPN", AwayScore: mustPoints(t, "100")},
+				// Regular season tie.
+				{Week: 2, HomePresent: true, AwayPresent: true, HomeOwner: "Alice ESPN", HomeScore: mustPoints(t, "105"), AwayOwner: "Bob ESPN", AwayScore: mustPoints(t, "105")},
+				// Winners bracket championship tie decided by official winner.
+				{Week: 16, HomePresent: true, AwayPresent: true, HomeOwner: "Alice ESPN", HomeScore: mustPoints(t, "110"), AwayOwner: "Bob ESPN", AwayScore: mustPoints(t, "110"), IsPlayoff: true, IsChampionship: true, ChampionshipWinner: MatchupWinnerHome, MatchupType: "WINNERS_BRACKET"},
+				// Losers/consolation bracket should be excluded from H2H.
+				{Week: 16, HomePresent: true, AwayPresent: true, HomeOwner: "Carol", HomeScore: mustPoints(t, "130"), AwayOwner: "Bob ESPN", AwayScore: mustPoints(t, "80"), IsPlayoff: true, MatchupType: "LOSERS_BRACKET"},
+				// BYE week should be excluded.
+				{Week: 15, HomePresent: true, AwayPresent: false, HomeOwner: "Alice ESPN", HomeScore: mustPoints(t, "100"), IsPlayoff: true, MatchupType: "WINNERS_BRACKET"},
+			},
+		},
+		{
+			Year: 2022,
+			Teams: []TeamInput{
+				{Owner: "Alice Sleeper", Wins: 0, Losses: 1, PointsFor: mustPoints(t, "90"), PointsAgainst: mustPoints(t, "120"), FinalStanding: 2},
+				{Owner: "Bob Sleeper", Wins: 1, Losses: 0, PointsFor: mustPoints(t, "120"), PointsAgainst: mustPoints(t, "90"), FinalStanding: 1},
+			},
+			Matchups: []MatchupInput{
+				{Week: 1, HomePresent: true, AwayPresent: true, HomeOwner: "Alice Sleeper", HomeScore: mustPoints(t, "90"), AwayOwner: "Bob Sleeper", AwayScore: mustPoints(t, "120")},
+			},
+		},
+	}
+	aliases := map[string]string{
+		"Alice ESPN":    "Alice",
+		"Alice Sleeper": "Alice",
+		"Bob ESPN":      "Bob",
+		"Bob Sleeper":   "Bob",
+	}
+
+	page := BuildPageDataFromSeasons(seasons, aliases)
+	aliceProfile, ok := page.FindOwnerProfile("alice")
+	if !ok {
+		t.Fatal("expected FindOwnerProfile(alice) to succeed case-insensitively")
+	}
+	var vsBob HeadToHeadCell
+	for _, cell := range aliceProfile.HeadToHead {
+		if cell.Opponent == "Bob" {
+			vsBob = cell
+		}
+		if cell.Opponent == "Carol" {
+			t.Fatalf("unexpected losers-bracket opponent Carol in Alice H2H: %+v", cell)
+		}
+	}
+	if vsBob.Wins != 2 || vsBob.Losses != 1 || vsBob.Ties != 1 || vsBob.Games != 4 {
+		t.Fatalf("Alice vs Bob = %+v; want 2-1-1 (4 games)", vsBob)
+	}
+	if vsBob.PlayoffWins != 1 || vsBob.PlayoffLosses != 0 {
+		t.Fatalf("Alice playoff split vs Bob = %d-%d; want 1-0", vsBob.PlayoffWins, vsBob.PlayoffLosses)
+	}
+	if vsBob.PointsFor.String() != "425" || vsBob.PointsAgainst.String() != "435" {
+		t.Fatalf("Alice vs Bob points = %s-%s; want 425-435", vsBob.PointsFor, vsBob.PointsAgainst)
+	}
+
+	// Matrix symmetry check.
+	bobProfile, ok := page.FindOwnerProfile("Bob")
+	if !ok {
+		t.Fatal("expected Bob profile")
+	}
+	if len(bobProfile.HeadToHead) != 1 || bobProfile.HeadToHead[0].Opponent != "Alice" || bobProfile.HeadToHead[0].Wins != 1 || bobProfile.HeadToHead[0].Losses != 2 || bobProfile.HeadToHead[0].Ties != 1 {
+		t.Fatalf("Bob H2H = %+v; want 1-2-1 vs Alice", bobProfile.HeadToHead)
+	}
+}
+
+func TestOwnerProfilesIncludeAllSeasonsRecordsAndRivals(t *testing.T) {
+	seasons := make([]SeasonInput, 0, 12)
+	for year := 2013; year < 2025; year++ {
+		seasons = append(seasons, SeasonInput{
+			Year: year,
+			Teams: []TeamInput{
+				{Owner: "Alice", Wins: 8, Losses: 6, FinalStanding: 1, PointsFor: mustPoints(t, "1200"), PointsAgainst: mustPoints(t, "1100")},
+				{Owner: "Bob", Wins: 6, Losses: 8, FinalStanding: 2, PointsFor: mustPoints(t, "1100"), PointsAgainst: mustPoints(t, "1200")},
+				{Owner: "Carol", Wins: 7, Losses: 7, FinalStanding: 3, PointsFor: mustPoints(t, "1150"), PointsAgainst: mustPoints(t, "1150")},
+			},
+			Matchups: []MatchupInput{
+				{Week: 1, HomePresent: true, AwayPresent: true, HomeOwner: "Alice", HomeScore: mustPoints(t, "130"), AwayOwner: "Bob", AwayScore: mustPoints(t, "100")},
+				{Week: 2, HomePresent: true, AwayPresent: true, HomeOwner: "Alice", HomeScore: mustPoints(t, "90"), AwayOwner: "Carol", AwayScore: mustPoints(t, "140")},
+			},
+		})
+	}
+
+	page := BuildPageDataFromSeasons(seasons, nil)
+	alice, ok := page.FindOwnerProfile("Alice")
+	if !ok {
+		t.Fatal("missing Alice profile")
+	}
+	if len(alice.Seasons) != 12 {
+		t.Fatalf("len(alice.Seasons) = %d; want all 12 seasons uncapped", len(alice.Seasons))
+	}
+	if alice.Seasons[0].Year != 2024 || alice.Seasons[11].Year != 2013 {
+		t.Fatalf("seasons order = %d..%d; want 2024..2013", alice.Seasons[0].Year, alice.Seasons[11].Year)
+	}
+	if alice.FavoriteOpponent == nil || alice.FavoriteOpponent.Opponent != "Bob" {
+		t.Fatalf("FavoriteOpponent = %+v; want Bob", alice.FavoriteOpponent)
+	}
+	if alice.Nemesis == nil || alice.Nemesis.Opponent != "Carol" {
+		t.Fatalf("Nemesis = %+v; want Carol", alice.Nemesis)
+	}
+	if alice.BestWeek == nil || alice.BestWeek.Value != 130 || alice.WorstWeek == nil || alice.WorstWeek.Value != 90 {
+		t.Fatalf("Best/Worst week = (%+v, %+v); want 130/90", alice.BestWeek, alice.WorstWeek)
+	}
+	if alice.BiggestWin == nil || alice.BiggestWin.Value != 30 {
+		t.Fatalf("BiggestWin = %+v; want 30", alice.BiggestWin)
+	}
+}
+
+func TestRivalryHighlightsDeterministic(t *testing.T) {
+	seasons := []SeasonInput{
+		{
+			Year: 2024,
+			Teams: []TeamInput{
+				{Owner: "Alice", Wins: 3, Losses: 0},
+				{Owner: "Bob", Wins: 2, Losses: 2},
+				{Owner: "Carol", Wins: 1, Losses: 4},
+			},
+			Matchups: []MatchupInput{
+				{Week: 1, HomePresent: true, AwayPresent: true, HomeOwner: "Alice", HomeScore: mustPoints(t, "120"), AwayOwner: "Carol", AwayScore: mustPoints(t, "80")},
+				{Week: 2, HomePresent: true, AwayPresent: true, HomeOwner: "Alice", HomeScore: mustPoints(t, "125"), AwayOwner: "Carol", AwayScore: mustPoints(t, "90")},
+				{Week: 3, HomePresent: true, AwayPresent: true, HomeOwner: "Alice", HomeScore: mustPoints(t, "115"), AwayOwner: "Carol", AwayScore: mustPoints(t, "100")},
+				{Week: 4, HomePresent: true, AwayPresent: true, HomeOwner: "Bob", HomeScore: mustPoints(t, "105"), AwayOwner: "Carol", AwayScore: mustPoints(t, "100")},
+				{Week: 5, HomePresent: true, AwayPresent: true, HomeOwner: "Bob", HomeScore: mustPoints(t, "99"), AwayOwner: "Carol", AwayScore: mustPoints(t, "102")},
+				{Week: 6, HomePresent: true, AwayPresent: true, HomeOwner: "Bob", HomeScore: mustPoints(t, "101"), AwayOwner: "Carol", AwayScore: mustPoints(t, "99")},
+				{Week: 7, HomePresent: true, AwayPresent: true, HomeOwner: "Bob", HomeScore: mustPoints(t, "98"), AwayOwner: "Carol", AwayScore: mustPoints(t, "104")},
+			},
+		},
+	}
+
+	page1 := BuildPageDataFromSeasons(seasons, nil)
+	page2 := BuildPageDataFromSeasons(seasons, nil)
+	if len(page1.RivalryHighlights) != 3 {
+		t.Fatalf("len(RivalryHighlights) = %d; want 3", len(page1.RivalryHighlights))
+	}
+	for i := range page1.RivalryHighlights {
+		if page1.RivalryHighlights[i] != page2.RivalryHighlights[i] {
+			t.Fatalf("non-deterministic rivalry highlight at %d: %+v vs %+v", i, page1.RivalryHighlights[i], page2.RivalryHighlights[i])
+		}
+	}
+	if page1.RivalryHighlights[0].Label != "Most played rivalry" || page1.RivalryHighlights[0].Summary != "4 games" {
+		t.Fatalf("most played = %+v; want Bob vs Carol 4 games", page1.RivalryHighlights[0])
+	}
+	if page1.RivalryHighlights[1].Label != "Most lopsided rivalry" || page1.RivalryHighlights[1].OwnerA != "Alice" {
+		t.Fatalf("most lopsided = %+v; want Alice vs Carol", page1.RivalryHighlights[1])
+	}
+	if page1.RivalryHighlights[2].Label != "Closest rivalry" || page1.RivalryHighlights[2].Summary != "2-2" {
+		t.Fatalf("closest = %+v; want 2-2", page1.RivalryHighlights[2])
+	}
+}
+
+func TestFindOwnerProfileResolvesNormalizedNamesAliasesAndAlternateNames(t *testing.T) {
+	page := BuildPageDataFromSeasons([]SeasonInput{
+		{
+			Year: 2024,
+			Teams: []TeamInput{
+				{
+					Owner:          "owner-1001",
+					AlternateNames: []string{"WLee", "wlee_user"},
+					Wins:           10,
+					Losses:         4,
+					FinalStanding:  1,
+					PointsFor:      PointsFromWhole(1500),
+					PointsAgainst:  PointsFromWhole(1300),
+				},
+				{
+					Owner:         "Eric  Gineros",
+					Wins:          7,
+					Losses:        7,
+					FinalStanding: 2,
+				},
+			},
+		},
+	}, map[string]string{
+		"owner-1001": "Wally Leecock",
+		"Old Name":   "Wally Leecock",
+	})
+
+	for _, query := range []string{"Wally Leecock", "wally leecock", "Wally   Leecock", "Old Name", "WLee", "wlee", "wlee_user", "owner-1001"} {
+		profile, ok := page.FindOwnerProfile(query)
+		if !ok || profile.Owner != "Wally Leecock" {
+			t.Fatalf("FindOwnerProfile(%q) = (%q, %v); want (Wally Leecock, true)", query, profile.Owner, ok)
+		}
+	}
+	if profile, ok := page.FindOwnerProfile("Eric  Gineros"); !ok || profile.Owner != "Eric Gineros" {
+		t.Fatalf("FindOwnerProfile(Eric  Gineros) = (%q, %v); want (Eric Gineros, true)", profile.Owner, ok)
+	}
+	if _, ok := page.FindOwnerProfile("Unknown Person"); ok {
+		t.Fatal("expected Unknown Person lookup to return false")
+	}
+}

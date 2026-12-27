@@ -108,6 +108,11 @@ ci: templ/generate
 	@VERSION=$${VERSION:-$(shell git describe --tags --always --dirty 2>/dev/null || echo development)}; \
 		GOTOOLCHAIN=go1.23.3 go build -trimpath -ldflags="-s -w -X main.version=$$VERSION" -o=./bin/api ./cmd/api
 
+## test/live: run read-only Postgres integration smoke tests (uses LIVE_*_DATABASE_URL or .env)
+.PHONY: test/live
+test/live: templ/generate
+	GOTOOLCHAIN=go1.23.3 go test -tags=live -v -count=1 -run TestLiveDB ./cmd/api
+
 # ==================================================================================== #
 # BUILD
 # ==================================================================================== #
@@ -133,7 +138,7 @@ clean:
 	@echo 'Cleaning build artifacts...'
 	rm -rf ./bin
 	rm -rf ./internal/static/css
-	rm -rf ./internal/static/js
+	rm -f ./internal/static/js/htmx.min.js
 	rm -rf ./node_modules
 
 ## clean/css: remove generated CSS files
@@ -146,4 +151,4 @@ clean/css:
 .PHONY: clean/js
 clean/js:
 	@echo 'Cleaning JS files...'
-	rm -rf ./internal/static/js
+	rm -f ./internal/static/js/htmx.min.js

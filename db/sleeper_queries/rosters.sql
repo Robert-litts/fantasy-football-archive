@@ -4,6 +4,8 @@ SELECT
     p.sleeper_id,
     p.espn_id,
     p.name AS player_name,
+    p.first_name,
+    p.last_name,
     p.position
 FROM rosters r
 JOIN players p ON p.id = r.player_id

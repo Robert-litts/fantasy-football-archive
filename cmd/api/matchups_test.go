@@ -4,10 +4,14 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/Robert-litts/fantasy-football-archive/internal/archive"
 	"github.com/Robert-litts/fantasy-football-archive/internal/db"
+	matchupsview "github.com/Robert-litts/fantasy-football-archive/internal/matchupsview"
 	"github.com/Robert-litts/fantasy-football-archive/internal/sleeperdb"
 )
 
@@ -313,8 +317,55 @@ func TestNormalizeSleeperMatchupsDoesNotGuessWithoutReliablePair(t *testing.T) {
 	}
 }
 
+func TestNormalizeSleeperMatchupsReclassifiesLosersBracketAndIdleByes(t *testing.T) {
+	got := normalizeSleeperMatchups(
+		[]sleeperdb.Matchup{
+			// Winners bracket game (tagged WINNERS_BRACKET)
+			{Week: 15, MatchupID: 1, RosterID: 1, OpponentRosterID: sqlNullInt32(2), Points: "140.00", IsPlayoff: true, MatchupType: "WINNERS_BRACKET"},
+			{Week: 15, MatchupID: 1, RosterID: 2, OpponentRosterID: sqlNullInt32(1), Points: "120.00", IsPlayoff: true, MatchupType: "WINNERS_BRACKET"},
+			// Losers bracket game erroneously tagged WINNERS_BRACKET in sleeper_archive
+			{Week: 15, MatchupID: 2, RosterID: 3, OpponentRosterID: sqlNullInt32(4), Points: "90.00", IsPlayoff: true, MatchupType: "WINNERS_BRACKET"},
+			{Week: 15, MatchupID: 2, RosterID: 4, OpponentRosterID: sqlNullInt32(3), Points: "110.00", IsPlayoff: true, MatchupType: "WINNERS_BRACKET"},
+			// Winners bye row
+			{Week: 15, MatchupID: -5, RosterID: 5, Points: "130.00", IsPlayoff: true, MatchupType: "WINNERS_BRACKET"},
+			// Non-playoff idle bye row (not in either bracket) erroneously tagged WINNERS_BRACKET
+			{Week: 15, MatchupID: -6, RosterID: 6, Points: "80.00", IsPlayoff: true, MatchupType: "WINNERS_BRACKET"},
+		},
+		[]sleeperdb.Team{
+			{RosterID: 1, TeamName: "W1"},
+			{RosterID: 2, TeamName: "W2"},
+			{RosterID: 3, TeamName: "L1"},
+			{RosterID: 4, TeamName: "L2"},
+			{RosterID: 5, TeamName: "WBye"},
+			{RosterID: 6, TeamName: "Idle"},
+		},
+		[]sleeperdb.PlayoffBracketMatchup{
+			{BracketType: "WINNERS_BRACKET", RoundNum: 1, MatchupID: 1, Slot1RosterID: sqlNullInt32(1), Slot2RosterID: sqlNullInt32(2), WinnerRosterID: sqlNullInt32(1), LoserRosterID: sqlNullInt32(2)},
+			{BracketType: "WINNERS_BRACKET", RoundNum: 2, MatchupID: 2, Placement: sqlNullInt32(1), Slot1RosterID: sqlNullInt32(5), Slot2RosterID: sqlNullInt32(1), WinnerRosterID: sqlNullInt32(5), LoserRosterID: sqlNullInt32(1)},
+			{BracketType: "LOSERS_BRACKET", RoundNum: 1, MatchupID: 1, Slot1RosterID: sqlNullInt32(3), Slot2RosterID: sqlNullInt32(4), WinnerRosterID: sqlNullInt32(3), LoserRosterID: sqlNullInt32(4)},
+		},
+	)
+
+	byHome := make(map[string]matchupsview.MatchupRow, len(got))
+	for _, m := range got {
+		byHome[m.HomeTeamName] = m
+	}
+	if byHome["W1"].MatchupType != "WINNERS_BRACKET" {
+		t.Fatalf("W1 MatchupType = %q, want WINNERS_BRACKET", byHome["W1"].MatchupType)
+	}
+	if byHome["L1"].MatchupType != "LOSERS_BRACKET" || byHome["L1"].TypeLabel != "Losers Bracket" {
+		t.Fatalf("L1 = %#v, want LOSERS_BRACKET / Losers Bracket", byHome["L1"])
+	}
+	if byHome["WBye"].MatchupType != "WINNERS_BRACKET" {
+		t.Fatalf("WBye MatchupType = %q, want WINNERS_BRACKET", byHome["WBye"].MatchupType)
+	}
+	if byHome["Idle"].MatchupType != "LOSERS_BRACKET" {
+		t.Fatalf("Idle MatchupType = %q, want LOSERS_BRACKET", byHome["Idle"].MatchupType)
+	}
+}
+
 func TestLoadMatchupsForLeagueWarnsAndUsesStandingsWhenBracketQueryFails(t *testing.T) {
-	rows, warning, err := loadMatchupsForLeague(
+	rows, brackets, warning, err := loadMatchupsForLeague(
 		context.Background(),
 		archive.LeagueSummary{Provider: archive.ProviderSleeper, ID: 2001},
 		nil,
@@ -338,8 +389,183 @@ func TestLoadMatchupsForLeagueWarnsAndUsesStandingsWhenBracketQueryFails(t *test
 	if warning == "" {
 		t.Fatal("warning is empty, want safe bracket warning")
 	}
+	if brackets.Available || !strings.Contains(brackets.Message, "temporarily unavailable") {
+		t.Fatalf("brackets = %+v, want unavailable notice", brackets)
+	}
 	if len(rows) != 1 || !rows[0].IsChampionship || !rows[0].HomeWinner {
 		t.Fatalf("rows = %#v, want matchup data retained with standings championship", rows)
+	}
+}
+
+func TestBuildSleeperPlayoffBracketsOrganizesWinnersAndConsolationWithScores(t *testing.T) {
+	teams := []sleeperdb.Team{
+		{RosterID: 1, TeamName: "Alpha", DisplayName: sqlNullString("Alice")},
+		{RosterID: 2, TeamName: "Beta", DisplayName: sqlNullString("Bob")},
+		{RosterID: 3, TeamName: "Gamma", DisplayName: sqlNullString("Carol")},
+		{RosterID: 4, TeamName: "Delta", DisplayName: sqlNullString("Dave")},
+	}
+	brackets := []sleeperdb.PlayoffBracketMatchup{
+		{BracketType: "winners_bracket", RoundNum: 1, MatchupID: 1, Slot1RosterID: sqlNullInt32(1), Slot2RosterID: sqlNullInt32(2), WinnerRosterID: sqlNullInt32(1)},
+		{BracketType: "winners_bracket", RoundNum: 2, MatchupID: 2, Placement: sqlNullInt32(1), Slot1RosterID: sqlNullInt32(1), Slot2RosterID: sqlNullInt32(3), WinnerRosterID: sqlNullInt32(1)},
+		{BracketType: "winners_bracket", RoundNum: 2, MatchupID: 3, Placement: sqlNullInt32(3), Slot1SourceMatchupID: sqlNullInt32(1), Slot1SourceResult: sql.NullString{String: "l", Valid: true}, Slot2SourceMatchupID: sqlNullInt32(4), Slot2SourceResult: sql.NullString{String: "w", Valid: true}},
+		{BracketType: "losers_bracket", RoundNum: 1, MatchupID: 10, Placement: sqlNullInt32(5), Slot1RosterID: sqlNullInt32(2), Slot2RosterID: sqlNullInt32(4), WinnerRosterID: sqlNullInt32(4)},
+	}
+	normalized := []matchupsview.MatchupRow{
+		{Week: 16, HomeRosterID: 1, AwayRosterID: 2, HomeScore: "120.00", AwayScore: "100.00", HomePresent: true, AwayPresent: true, IsPlayoff: true},
+		{Week: 17, HomeRosterID: 3, AwayRosterID: 1, HomeScore: "110.50", AwayScore: "135.25", HomePresent: true, AwayPresent: true, IsPlayoff: true},
+	}
+
+	got := buildSleeperPlayoffBrackets(brackets, teams, normalized)
+	if !got.Available {
+		t.Fatalf("expected Available=true, got %+v", got)
+	}
+	if len(got.Winners) != 2 || got.Winners[0].Label != "Semifinals" || got.Winners[1].Label != "Finals" {
+		t.Fatalf("Winners rounds = %+v, want Semifinals -> Finals", got.Winners)
+	}
+	finals := got.Winners[1].Matchups
+	if len(finals) != 2 || !finals[0].IsChampionship || finals[0].PlacementLabel != "Championship" {
+		t.Fatalf("Finals matchups = %+v, want Championship first", finals)
+	}
+	if finals[0].Week != 17 || finals[0].Slot1Score != "135.25" || finals[0].Slot2Score != "110.50" || !finals[0].Slot1Winner {
+		t.Fatalf("Championship card = %+v, want week 17 135.25 vs 110.50 slot1 winner", finals[0])
+	}
+	if finals[1].Slot1TeamName != "Loser of M1" || finals[1].Slot2TeamName != "Winner of M4" {
+		t.Fatalf("3rd place card slots = %q vs %q, want Loser of M1 vs Winner of M4", finals[1].Slot1TeamName, finals[1].Slot2TeamName)
+	}
+	if len(got.Consolation) != 1 || got.Consolation[0].Label != "Round 1" || got.Consolation[0].Matchups[0].PlacementLabel != "Consolation #5" {
+		t.Fatalf("Consolation = %+v, want Round 1 Consolation #5", got.Consolation)
+	}
+}
+
+func TestBuildSleeperPlayoffBracketsOrdersSemifinalsBeforePlacementAndDetectsToiletBowl(t *testing.T) {
+	teams := []sleeperdb.Team{
+		{RosterID: 1, TeamName: "T1"},
+		{RosterID: 2, TeamName: "T2"},
+		{RosterID: 3, TeamName: "T3"},
+		{RosterID: 4, TeamName: "T4"},
+		{RosterID: 5, TeamName: "L1"},
+		{RosterID: 6, TeamName: "L2"},
+		{RosterID: 7, TeamName: "L3"},
+		{RosterID: 8, TeamName: "L4"},
+	}
+	brackets := []sleeperdb.PlayoffBracketMatchup{
+		// Round 2 includes a 5th place game (M5, p=5) AND two semifinals (M3, M4, p=NULL).
+		{BracketType: "WINNERS_BRACKET", RoundNum: 1, MatchupID: 1, Slot1RosterID: sqlNullInt32(1), Slot2RosterID: sqlNullInt32(2), WinnerRosterID: sqlNullInt32(1)},
+		{BracketType: "WINNERS_BRACKET", RoundNum: 2, MatchupID: 5, Placement: sqlNullInt32(5), Slot1RosterID: sqlNullInt32(2), Slot2RosterID: sqlNullInt32(4), WinnerRosterID: sqlNullInt32(2)},
+		{BracketType: "WINNERS_BRACKET", RoundNum: 2, MatchupID: 3, Slot1RosterID: sqlNullInt32(1), Slot2RosterID: sqlNullInt32(3), WinnerRosterID: sqlNullInt32(1)},
+		{BracketType: "WINNERS_BRACKET", RoundNum: 2, MatchupID: 4, Slot1RosterID: sqlNullInt32(1), Slot2RosterID: sqlNullInt32(4), WinnerRosterID: sqlNullInt32(4)},
+		{BracketType: "WINNERS_BRACKET", RoundNum: 3, MatchupID: 7, Placement: sqlNullInt32(3), Slot1RosterID: sqlNullInt32(2), Slot2RosterID: sqlNullInt32(3), WinnerRosterID: sqlNullInt32(3)},
+		{BracketType: "WINNERS_BRACKET", RoundNum: 3, MatchupID: 6, Placement: sqlNullInt32(1), Slot1RosterID: sqlNullInt32(1), Slot2RosterID: sqlNullInt32(4), WinnerRosterID: sqlNullInt32(1)},
+		// Losers bracket where the LOWER scorer advances (Toilet Bowl).
+		{BracketType: "LOSERS_BRACKET", RoundNum: 1, MatchupID: 1, Slot1RosterID: sqlNullInt32(5), Slot2RosterID: sqlNullInt32(6), WinnerRosterID: sqlNullInt32(5)},
+		{BracketType: "LOSERS_BRACKET", RoundNum: 2, MatchupID: 3, Placement: sqlNullInt32(1), Slot1RosterID: sqlNullInt32(5), Slot2RosterID: sqlNullInt32(7), WinnerRosterID: sqlNullInt32(7)},
+		{BracketType: "LOSERS_BRACKET", RoundNum: 2, MatchupID: 4, Placement: sqlNullInt32(3), Slot1RosterID: sqlNullInt32(6), Slot2RosterID: sqlNullInt32(8), WinnerRosterID: sqlNullInt32(8)},
+	}
+	normalized := []matchupsview.MatchupRow{
+		{Week: 15, HomeRosterID: 5, AwayRosterID: 6, HomeScore: "98.30", AwayScore: "134.34", HomePresent: true, AwayPresent: true, IsPlayoff: true},
+		{Week: 16, HomeRosterID: 5, AwayRosterID: 7, HomeScore: "128.06", AwayScore: "57.80", HomePresent: true, AwayPresent: true, IsPlayoff: true},
+		{Week: 16, HomeRosterID: 6, AwayRosterID: 8, HomeScore: "139.36", AwayScore: "106.90", HomePresent: true, AwayPresent: true, IsPlayoff: true},
+	}
+
+	got := buildSleeperPlayoffBrackets(brackets, teams, normalized)
+	if !got.IsToiletBowl {
+		t.Fatalf("expected IsToiletBowl=true, got %+v", got)
+	}
+	round2 := got.Winners[1].Matchups
+	if len(round2) != 3 || round2[0].MatchupID != 3 || round2[1].MatchupID != 4 || round2[2].MatchupID != 5 {
+		t.Fatalf("Round 2 order = %+v, want M3, M4 (semifinals) before M5 (5th Place)", round2)
+	}
+	finals := got.Winners[2].Matchups
+	if len(finals) != 2 || !finals[0].IsChampionship || finals[1].PlacementLabel != "3rd Place" {
+		t.Fatalf("Finals order = %+v, want Championship before 3rd Place", finals)
+	}
+	losersR2 := got.Consolation[1].Matchups
+	if losersR2[0].PlacementLabel != "Toilet Bowl (Last Place)" || losersR2[1].PlacementLabel != "3rd-to-Last" {
+		t.Fatalf("Losers R2 labels = %q, %q; want Toilet Bowl (Last Place), 3rd-to-Last", losersR2[0].PlacementLabel, losersR2[1].PlacementLabel)
+	}
+}
+
+func TestBuildMatchupsPageDataBracketUnavailableStates(t *testing.T) {
+	t.Run("ESPN season", func(t *testing.T) {
+		_, brackets, _, err := loadMatchupsForLeague(
+			context.Background(),
+			archive.LeagueSummary{Provider: archive.ProviderESPN, ID: 10},
+			matchupsESPNStub{rows: map[int32][]db.GetMatchupsByLeagueIdRow{10: {}}},
+			nil, nil, nil,
+		)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if brackets.Available || !strings.Contains(brackets.Message, "Sleeper") {
+			t.Fatalf("brackets = %+v, want ESPN unavailable message", brackets)
+		}
+	})
+
+	t.Run("Sleeper empty brackets", func(t *testing.T) {
+		_, brackets, _, err := loadMatchupsForLeague(
+			context.Background(),
+			archive.LeagueSummary{Provider: archive.ProviderSleeper, ID: 2001},
+			nil,
+			matchupsSleeperStub{rows: map[int64][]sleeperdb.Matchup{2001: {}}},
+			matchupsSleeperTeamsStub{rows: map[int64][]sleeperdb.Team{2001: {}}},
+			matchupsSleeperBracketsStub{},
+		)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if brackets.Available || !strings.Contains(brackets.Message, "No playoff bracket") {
+			t.Fatalf("brackets = %+v, want empty bracket message", brackets)
+		}
+	})
+}
+
+func TestAppMatchupsBracketFragmentHandlerRendersBracketHTML(t *testing.T) {
+	app := newTestApplication()
+	app.sessionStore = authenticatedTestStore{}
+	app.archive = archive.New(
+		matchupsESPNLeagueStub{},
+		nil,
+		matchupsSleeperReportStub{reports: []sleeperdb.ListLeagueReportsRow{{LeagueID: 2001, SleeperLeagueID: "main-2024", CanonicalLeagueID: "main-2024", Season: 2024, Name: "Main 2024"}}},
+		nil, nil, "",
+	)
+	app.sleeperQueries = matchupsLineupsFullSleeperStub{
+		teams: []sleeperdb.Team{
+			{RosterID: 1, TeamName: "Alpha"},
+			{RosterID: 2, TeamName: "Beta"},
+		},
+		matchups: []sleeperdb.Matchup{
+			{Week: 17, MatchupID: 1, RosterID: 1, OpponentRosterID: sqlNullInt32(2), Points: "140.00", IsPlayoff: true},
+			{Week: 17, MatchupID: 1, RosterID: 2, OpponentRosterID: sqlNullInt32(1), Points: "120.00", IsPlayoff: true},
+		},
+		brackets: []sleeperdb.PlayoffBracketMatchup{
+			{BracketType: "winners_bracket", RoundNum: 1, MatchupID: 1, Placement: sqlNullInt32(1), Slot1RosterID: sqlNullInt32(1), Slot2RosterID: sqlNullInt32(2), WinnerRosterID: sqlNullInt32(1)},
+		},
+	}
+
+	handler := app.routes()
+
+	req := httptest.NewRequest(http.MethodGet, "/app/fragments/matchups-bracket?id=sleeper:2001", nil)
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("fragment status = %d; want 200 (body: %s)", rr.Code, rr.Body.String())
+	}
+	for _, want := range []string{"Winners Bracket", "Finals", "Championship", "Alpha", "140.00", "Wk 17"} {
+		if !strings.Contains(rr.Body.String(), want) {
+			t.Fatalf("fragment missing %q", want)
+		}
+	}
+
+	pageReq := httptest.NewRequest(http.MethodGet, "/app/matchups?id=sleeper:2001&view=bracket", nil)
+	pageRR := httptest.NewRecorder()
+	handler.ServeHTTP(pageRR, pageReq)
+	if pageRR.Code != http.StatusOK {
+		t.Fatalf("page status = %d; want 200", pageRR.Code)
+	}
+	for _, want := range []string{"Playoff Bracket", "Winners Bracket", "Championship", "140.00"} {
+		if !strings.Contains(pageRR.Body.String(), want) {
+			t.Fatalf("page missing %q", want)
+		}
 	}
 }
 
@@ -410,6 +636,243 @@ func (s matchupsSleeperBracketsStub) ListPlayoffBracketMatchupsByLeague(_ contex
 		return rows, nil
 	}
 	return nil, sql.ErrNoRows
+}
+
+func TestBuildMatchupLineupsDataPartitionsStartersAndBench(t *testing.T) {
+	rosterStub := &matchupsSleeperRostersStub{
+		rows: []sleeperdb.ListRosterEntriesByLeagueAndWeekRow{
+			{LeagueID: 2001, Week: 5, RosterID: 1, PlayerName: "Bench WR", Position: sqlNullString("wr"), RosterSlot: "BN", IsStarter: false},
+			{LeagueID: 2001, Week: 5, RosterID: 1, PlayerName: "Star RB", Position: sqlNullString("rb"), RosterSlot: "RB", IsStarter: true},
+			{LeagueID: 2001, Week: 5, RosterID: 1, PlayerName: "Flex WR", Position: sqlNullString("wr"), RosterSlot: "FLEX", IsStarter: true},
+			{LeagueID: 2001, Week: 5, RosterID: 1, PlayerName: "drakemaye", FirstName: sqlNullString("Drake"), LastName: sqlNullString("Maye"), Position: sqlNullString("qb"), RosterSlot: "QB", IsStarter: true},
+			{LeagueID: 2001, Week: 5, RosterID: 2, PlayerName: "Away TE", Position: sqlNullString("te"), RosterSlot: "TE", IsStarter: true},
+			{LeagueID: 2001, Week: 5, RosterID: 9, PlayerName: "Other Team", Position: sqlNullString("qb"), RosterSlot: "QB", IsStarter: true},
+		},
+	}
+
+	data, err := buildMatchupLineupsData(
+		context.Background(),
+		matchupsArchiveStub{leagueList: archive.LeagueList{
+			Leagues:          []archive.LeagueSummary{{Provider: archive.ProviderSleeper, ID: 2001, Season: 2024, Name: "Main 2024"}},
+			SleeperAvailable: true,
+		}},
+		matchupsSleeperStub{rows: map[int64][]sleeperdb.Matchup{
+			2001: {
+				{Week: 5, MatchupID: 1, RosterID: 1, OpponentRosterID: sqlNullInt32(2), Points: "120.50"},
+				{Week: 5, MatchupID: 1, RosterID: 2, OpponentRosterID: sqlNullInt32(1), Points: "98.25"},
+			},
+		}},
+		matchupsSleeperTeamsStub{rows: map[int64][]sleeperdb.Team{
+			2001: {
+				{RosterID: 1, TeamName: "Home Squad", DisplayName: sqlNullString("Alice")},
+				{RosterID: 2, TeamName: "Away Squad", DisplayName: sqlNullString("Bob")},
+			},
+		}},
+		matchupsSleeperBracketsStub{},
+		rosterStub,
+		"sleeper:2001",
+		5,
+		1,
+		2,
+	)
+	if err != nil {
+		t.Fatalf("buildMatchupLineupsData returned error: %v", err)
+	}
+	if data.Message != "" {
+		t.Fatalf("unexpected Message: %q", data.Message)
+	}
+	if data.Home.TeamName != "Home Squad" || data.Home.Score != "120.50" || !data.Home.Winner {
+		t.Fatalf("Home = %+v, want Home Squad 120.50 winner", data.Home)
+	}
+	if data.Away.TeamName != "Away Squad" || data.Away.Score != "98.25" || data.Away.Winner || !data.Away.Present {
+		t.Fatalf("Away = %+v, want Away Squad 98.25 present non-winner", data.Away)
+	}
+	if len(data.Home.Starters) != 3 || data.Home.Starters[0].Name != "Drake Maye" || data.Home.Starters[1].Name != "Star RB" || data.Home.Starters[2].Name != "Flex WR" {
+		t.Fatalf("Home.Starters = %#v, want Drake Maye (QB), Star RB (RB), Flex WR (FLEX) order", data.Home.Starters)
+	}
+	if len(data.Home.Bench) != 1 || data.Home.Bench[0].Name != "Bench WR" {
+		t.Fatalf("Home.Bench = %#v, want Bench WR", data.Home.Bench)
+	}
+	if len(data.Away.Starters) != 1 || data.Away.Starters[0].Name != "Away TE" {
+		t.Fatalf("Away.Starters = %#v, want Away TE", data.Away.Starters)
+	}
+}
+
+func TestBuildMatchupLineupsDataHandlesESPNGracefully(t *testing.T) {
+	rosterStub := &matchupsSleeperRostersStub{}
+	data, err := buildMatchupLineupsData(
+		context.Background(),
+		matchupsArchiveStub{leagueList: archive.LeagueList{
+			Leagues: []archive.LeagueSummary{{Provider: archive.ProviderESPN, ID: 7, Season: 2020, Name: "ESPN 2020"}},
+		}},
+		nil, nil, nil, rosterStub,
+		"espn:7",
+		3, 1, 2,
+	)
+	if err != nil {
+		t.Fatalf("buildMatchupLineupsData returned error: %v", err)
+	}
+	if !strings.Contains(data.Message, "Sleeper") {
+		t.Fatalf("Message = %q, want ESPN fallback notice mentioning Sleeper", data.Message)
+	}
+	if rosterStub.called {
+		t.Fatal("Sleeper roster query should not be called for ESPN seasons")
+	}
+}
+
+func TestBuildMatchupLineupsDataHandlesEmptyAndUnavailableRosters(t *testing.T) {
+	archiveStub := matchupsArchiveStub{leagueList: archive.LeagueList{
+		Leagues:          []archive.LeagueSummary{{Provider: archive.ProviderSleeper, ID: 2001, Season: 2024, Name: "Main 2024"}},
+		SleeperAvailable: true,
+	}}
+
+	t.Run("nil store", func(t *testing.T) {
+		data, err := buildMatchupLineupsData(context.Background(), archiveStub, nil, nil, nil, nil, "sleeper:2001", 1, 1, 2)
+		if err != nil {
+			t.Fatalf("returned error: %v", err)
+		}
+		if !strings.Contains(data.Message, "not configured") {
+			t.Fatalf("Message = %q, want not configured", data.Message)
+		}
+	})
+
+	t.Run("query error", func(t *testing.T) {
+		data, err := buildMatchupLineupsData(context.Background(), archiveStub, nil, nil, nil, &matchupsSleeperRostersStub{err: errors.New("db down")}, "sleeper:2001", 1, 1, 2)
+		if err != nil {
+			t.Fatalf("returned error: %v", err)
+		}
+		if !strings.Contains(data.Message, "temporarily unavailable") {
+			t.Fatalf("Message = %q, want temporarily unavailable", data.Message)
+		}
+	})
+
+	t.Run("empty week", func(t *testing.T) {
+		data, err := buildMatchupLineupsData(context.Background(), archiveStub, nil, nil, nil, &matchupsSleeperRostersStub{}, "sleeper:2001", 1, 1, 2)
+		if err != nil {
+			t.Fatalf("returned error: %v", err)
+		}
+		if !strings.Contains(data.Message, "not archived") {
+			t.Fatalf("Message = %q, want not archived", data.Message)
+		}
+	})
+}
+
+func TestAppMatchupLineupsFragmentHandlerValidatesParamsAndRendersHTML(t *testing.T) {
+	app := newTestApplication()
+	app.sessionStore = authenticatedTestStore{}
+	app.archive = archive.New(
+		matchupsESPNLeagueStub{},
+		nil,
+		matchupsSleeperReportStub{reports: []sleeperdb.ListLeagueReportsRow{{LeagueID: 2001, SleeperLeagueID: "main-2024", CanonicalLeagueID: "main-2024", Season: 2024, Name: "Main 2024"}}},
+		nil, nil, "",
+	)
+	app.sleeperQueries = matchupsLineupsFullSleeperStub{
+		teams: []sleeperdb.Team{
+			{RosterID: 1, TeamName: "Home Squad"},
+			{RosterID: 2, TeamName: "Away Squad"},
+		},
+		matchups: []sleeperdb.Matchup{
+			{Week: 2, MatchupID: 1, RosterID: 1, OpponentRosterID: sqlNullInt32(2), Points: "110.00"},
+			{Week: 2, MatchupID: 1, RosterID: 2, OpponentRosterID: sqlNullInt32(1), Points: "95.00"},
+		},
+		rosters: []sleeperdb.ListRosterEntriesByLeagueAndWeekRow{
+			{LeagueID: 2001, Week: 2, RosterID: 1, PlayerName: "Josh Allen", Position: sqlNullString("QB"), RosterSlot: "QB", IsStarter: true},
+			{LeagueID: 2001, Week: 2, RosterID: 1, PlayerName: "Backup RB", Position: sqlNullString("RB"), RosterSlot: "BN", IsStarter: false},
+		},
+	}
+
+	handler := app.routes()
+
+	for _, bad := range []string{
+		"/app/fragments/matchups-lineups",
+		"/app/fragments/matchups-lineups?id=invalid&week=2&home=1&away=2",
+		"/app/fragments/matchups-lineups?id=sleeper:2001&week=0&home=1&away=2",
+		"/app/fragments/matchups-lineups?id=sleeper:2001&week=2&home=0&away=2",
+		"/app/fragments/matchups-lineups?id=sleeper:2001&week=2&home=1&away=-1",
+	} {
+		req := httptest.NewRequest(http.MethodGet, bad, nil)
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+		if rr.Code != http.StatusBadRequest {
+			t.Fatalf("%s: got status %d; want 400", bad, rr.Code)
+		}
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/app/fragments/matchups-lineups?id=sleeper:2001&week=2&home=1&away=2", nil)
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("got status %d; want 200 (body: %s)", rr.Code, rr.Body.String())
+	}
+	if got := rr.Header().Get("Content-Type"); got != "text/html; charset=utf-8" {
+		t.Fatalf("Content-Type = %q; want text/html; charset=utf-8", got)
+	}
+	body := rr.Body.String()
+	for _, want := range []string{"Week 2 Lineups", "Home Squad", "Josh Allen", "Backup RB", "Starters", "Bench"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("response missing %q", want)
+		}
+	}
+}
+
+type matchupsSleeperRostersStub struct {
+	rows   []sleeperdb.ListRosterEntriesByLeagueAndWeekRow
+	err    error
+	called bool
+}
+
+func (s *matchupsSleeperRostersStub) ListRosterEntriesByLeagueAndWeek(context.Context, sleeperdb.ListRosterEntriesByLeagueAndWeekParams) ([]sleeperdb.ListRosterEntriesByLeagueAndWeekRow, error) {
+	s.called = true
+	return s.rows, s.err
+}
+
+type matchupsESPNLeagueStub struct{}
+
+func (matchupsESPNLeagueStub) GetLeaguesAsc(context.Context, db.GetLeaguesAscParams) ([]db.League, error) {
+	return nil, nil
+}
+
+type matchupsSleeperReportStub struct {
+	reports []sleeperdb.ListLeagueReportsRow
+}
+
+func (s matchupsSleeperReportStub) ListLeagueReports(context.Context) ([]sleeperdb.ListLeagueReportsRow, error) {
+	return s.reports, nil
+}
+
+type matchupsLineupsFullSleeperStub struct {
+	teams    []sleeperdb.Team
+	matchups []sleeperdb.Matchup
+	brackets []sleeperdb.PlayoffBracketMatchup
+	rosters  []sleeperdb.ListRosterEntriesByLeagueAndWeekRow
+}
+
+func (s matchupsLineupsFullSleeperStub) ListLeagueReports(context.Context) ([]sleeperdb.ListLeagueReportsRow, error) {
+	return nil, nil
+}
+
+func (s matchupsLineupsFullSleeperStub) ListTeamsByLeague(context.Context, int64) ([]sleeperdb.Team, error) {
+	return s.teams, nil
+}
+
+func (s matchupsLineupsFullSleeperStub) ListDraftPicksByLeague(context.Context, int64) ([]sleeperdb.ListDraftPicksByLeagueRow, error) {
+	return nil, nil
+}
+
+func (s matchupsLineupsFullSleeperStub) ListPlayerPositionsByESPNIDs(context.Context, []string) ([]sleeperdb.PlayerPositionByESPNID, error) {
+	return nil, nil
+}
+
+func (s matchupsLineupsFullSleeperStub) ListMatchupsByLeague(context.Context, int64) ([]sleeperdb.Matchup, error) {
+	return s.matchups, nil
+}
+
+func (s matchupsLineupsFullSleeperStub) ListPlayoffBracketMatchupsByLeague(context.Context, int64) ([]sleeperdb.PlayoffBracketMatchup, error) {
+	return s.brackets, nil
+}
+
+func (s matchupsLineupsFullSleeperStub) ListRosterEntriesByLeagueAndWeek(context.Context, sleeperdb.ListRosterEntriesByLeagueAndWeekParams) ([]sleeperdb.ListRosterEntriesByLeagueAndWeekRow, error) {
+	return s.rosters, nil
 }
 
 func sqlNullInt32(v int32) sql.NullInt32 {

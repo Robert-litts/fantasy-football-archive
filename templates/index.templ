@@ -1,32 +1,73 @@
 package templates
 
-templ Index() {
+import (
+	"strconv"
+	"time"
+)
+
+type navItem struct {
+	Label string
+	Path  string
+}
+
+var appNavItems = []navItem{
+	{Label: "Home", Path: "/app/home"},
+	{Label: "Leagues", Path: "/app/leagues"},
+	{Label: "Teams", Path: "/app/teams"},
+	{Label: "Matchups", Path: "/app/matchups"},
+	{Label: "Drafts", Path: "/app/drafts"},
+	{Label: "Stats", Path: "/app/stats"},
+	{Label: "Rules", Path: "/app/rules"},
+}
+
+func navAttrs(oob bool) templ.Attributes {
+	attrs := templ.Attributes{}
+	if oob {
+		attrs["hx-swap-oob"] = "outerHTML"
+	}
+	return attrs
+}
+
+func navLinkAttrs(active bool) templ.Attributes {
+	attrs := templ.Attributes{}
+	if active {
+		attrs["aria-current"] = "page"
+	}
+	return attrs
+}
+
+func navLinkClass(active bool) string {
+	if active {
+		return "text-amber-300 font-semibold border-b-2 border-amber-300 pb-1 transition-colors"
+	}
+	return "text-slate-300 hover:text-white border-b-2 border-transparent pb-1 transition-colors"
+}
+
+templ AppShell(activePath string, content templ.Component) {
 	<!DOCTYPE html>
 	<html lang="en">
 		<head>
 			<meta charset="UTF-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
 			<title>Fantasy Football Archive</title>
-			// <script src="https://unpkg.com/htmx.org@1.9.10"></script>
-			// <script src="https://cdn.tailwindcss.com"></script>
-			// <script src="https://unpkg.com/hyperscript.org@0.9.12"></script>
-			// <script src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js" defer></script>
-			<link rel="stylesheet" href="/static/css/styles.css">
+			<link rel="stylesheet" href="/static/css/styles.css"/>
 			<script src="/static/js/htmx.min.js"></script>
+			<script defer src="/static/js/app.js"></script>
 		</head>
-		<body class="flex flex-col min-h-screen bg-gray-900 text-white">
+		<body class="flex flex-col min-h-screen bg-gray-900 text-white font-sans antialiased">
 			@Header()
-			@Navigation()
-			<main
-				class="flex-grow container mx-auto px-4 py-8"
-				hx-get="/app/home"
-				hx-trigger="load"
-			>
-				{ children... }
+			@Navigation(activePath, false)
+			<main id="app-main" class="flex-grow">
+				@content
 			</main>
 			@Footer()
 		</body>
 	</html>
+}
+
+templ AppPagePartial(activePath string, content templ.Component) {
+	@content
+	@Navigation(activePath, true)
 }
 
 templ Header() {
@@ -46,77 +87,29 @@ templ Header() {
 	</header>
 }
 
-templ Navigation() {
-	<nav class="bg-gray-800 shadow">
+templ Navigation(activePath string, oob bool) {
+	<nav id="app-nav" class="bg-gray-800 border-b border-slate-700/80 shadow" { navAttrs(oob)... }>
 		<div class="container mx-auto px-4">
-			<ul class="flex items-center gap-6 py-3">
-				<li>
-					<a
-						hx-get="/app/home"
-						hx-target="main"
-						class="hover:text-blue-600 cursor-pointer"
-					>
-						Home
-					</a>
-				</li>
-				<li>
-					<a
-						hx-get="/app/leagues"
-						hx-target="main"
-						class="hover:text-blue-600 cursor-pointer"
-					>
-						Leagues
-					</a>
-				</li>
-				<li>
-					<a
-						hx-get="/app/teams"
-						hx-target="main"
-						class="hover:text-blue-600 cursor-pointer"
-					>
-						Teams
-					</a>
-				</li>
-				<li>
-					<a
-						hx-get="/app/matchups"
-						hx-target="main"
-						class="hover:text-blue-600 cursor-pointer"
-					>
-						Matchups
-					</a>
-				</li>
-				<li>
-					<a
-						hx-get="/app/drafts"
-						hx-target="main"
-						class="hover:text-blue-600 cursor-pointer"
-					>
-						Drafts
-					</a>
-				</li>
-				<li>
-					<a
-						hx-get="/app/stats"
-						hx-target="main"
-						class="hover:text-blue-600 cursor-pointer"
-					>
-						Stats
-					</a>
-				</li>
-				<li>
-					<a
-						hx-get="/app/rules"
-						hx-target="main"
-						class="hover:text-blue-600 cursor-pointer"
-					>
-						Rules
-					</a>
-				</li>
+			<ul class="flex flex-wrap items-center gap-6 py-3">
+				for _, item := range appNavItems {
+					<li>
+						<a
+							href={ templ.SafeURL(item.Path) }
+							hx-get={ item.Path }
+							hx-target="#app-main"
+							hx-swap="innerHTML"
+							hx-push-url="true"
+							class={ navLinkClass(item.Path == activePath) }
+							{ navLinkAttrs(item.Path == activePath)... }
+						>
+							{ item.Label }
+						</a>
+					</li>
+				}
 				<li class="ml-auto">
 					<a
 						href="/auth/auth0/logout"
-						class="hover:text-blue-600"
+						class="text-slate-300 hover:text-white transition-colors"
 					>
 						Logout
 					</a>
@@ -127,9 +120,9 @@ templ Navigation() {
 }
 
 templ Footer() {
-	<footer class="bg-gray-800 text-white mt-auto">
-		<div class="container mx-auto px-4 py-4 text-center">
-			<p>© 2025 Fantasy Football Archive, R. Litts</p>
+	<footer class="bg-gray-800 border-t border-slate-700/80 text-slate-300 mt-auto">
+		<div class="container mx-auto px-4 py-4 text-center text-sm">
+			<p>© { strconv.Itoa(time.Now().Year()) } Fantasy Football Archive, R. Litts</p>
 		</div>
 	</footer>
 }

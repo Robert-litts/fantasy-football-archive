@@ -449,3 +449,32 @@ func (s sleeperTeamsStub) ListTeamsByLeague(context.Context, int64) ([]sleeperdb
 func validID(id int32) sql.NullInt32 {
 	return sql.NullInt32{Int32: id, Valid: true}
 }
+
+func TestListSeasonResultsPopulatesLeagueID(t *testing.T) {
+	svc := New(
+		espnStub{leagues: []db.League{
+			{ID: 7, LeagueId: 747376, Year: 2021, TeamCount: 10},
+		}},
+		nil,
+		sleeperStub{reports: []sleeperdb.ListLeagueReportsRow{
+			{LeagueID: 42, SleeperLeagueID: "main-2024", CanonicalLeagueID: "main-2024", Season: 2024, Name: "Main League", TeamCount: 10},
+		}},
+		nil,
+		nil,
+		"main-2024",
+	)
+
+	res, err := svc.ListSeasonResults(context.Background())
+	if err != nil {
+		t.Fatalf("ListSeasonResults: %v", err)
+	}
+	if len(res.Seasons) != 2 {
+		t.Fatalf("len(Seasons) = %d; want 2", len(res.Seasons))
+	}
+	if res.Seasons[0].Provider != ProviderESPN || res.Seasons[0].LeagueID != 7 {
+		t.Fatalf("espn season = %+v; want LeagueID=7", res.Seasons[0])
+	}
+	if res.Seasons[1].Provider != ProviderSleeper || res.Seasons[1].LeagueID != 42 {
+		t.Fatalf("sleeper season = %+v; want LeagueID=42", res.Seasons[1])
+	}
+}

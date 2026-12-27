@@ -30,23 +30,58 @@ type teamsSleeperLister interface {
 
 var errInvalidTeamsQuery = errors.New("invalid query parameters")
 
+type teamByIDGetter interface {
+	GetTeamById(context.Context, int32) (db.GetTeamByIdRow, error)
+}
+
+func (app *application) teamByIDStore() teamByIDGetter {
+	if app.teamByID != nil {
+		return app.teamByID
+	}
+	if app.queries != nil {
+		return app.queries
+	}
+	return nil
+}
+
 func (app *application) showTeamHandler(w http.ResponseWriter, r *http.Request) {
-	id, err := app.readIDParam(r)
+	leagueID, err := app.readIDParam(r)
 	if err != nil {
 		app.notFoundResponse(w, r)
 		return
 	}
 
-	app.logger.Info("attempting to fetch team", "id", id)
-
-	team, err := app.queries.GetTeamById(r.Context(), int32(id))
+	teamID, err := app.readTeamIDParam(r)
 	if err != nil {
-		app.logger.Error("database error", "error", err)
-		if err == sql.ErrNoRows {
+		app.notFoundResponse(w, r)
+		return
+	}
+
+	store := app.teamByIDStore()
+	if store == nil {
+		app.serverErrorResponse(w, r, sql.ErrConnDone)
+		return
+	}
+
+	if app.logger != nil {
+		app.logger.Info("attempting to fetch team", "league_id", leagueID, "team_id", teamID)
+	}
+
+	team, err := store.GetTeamById(r.Context(), int32(teamID))
+	if err != nil {
+		if app.logger != nil {
+			app.logger.Error("database error", "error", err)
+		}
+		if errors.Is(err, sql.ErrNoRows) {
 			app.notFoundResponse(w, r)
 			return
 		}
 		app.serverErrorResponse(w, r, err)
+		return
+	}
+
+	if int64(team.LeagueID) != leagueID {
+		app.notFoundResponse(w, r)
 		return
 	}
 
@@ -85,9 +120,7 @@ func (app *application) teamDisplayHandler(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	if err := templates.Teams(page).Render(r.Context(), w); err != nil {
-		app.serverErrorResponse(w, r, err)
-	}
+	app.renderAppPage(w, r, "/app/teams", templates.Teams(page))
 }
 
 func (app *application) appTeamsTableFragmentHandler(w http.ResponseWriter, r *http.Request) {
@@ -98,25 +131,6 @@ func (app *application) appTeamsTableFragmentHandler(w http.ResponseWriter, r *h
 	}
 
 	if err := templates.TeamsTable(page).Render(r.Context(), w); err != nil {
-		app.serverErrorResponse(w, r, err)
-	}
-}
-
-func (app *application) teamBoardDisplayHandler(w http.ResponseWriter, r *http.Request) {
-	page, err := app.teamsPageData(r)
-	if err != nil {
-		app.handleTeamsPageError(w, r, err)
-		return
-	}
-
-	if r.Header.Get("HX-Request") == "true" {
-		if err := templates.TeamsTable(page).Render(r.Context(), w); err != nil {
-			app.serverErrorResponse(w, r, err)
-		}
-		return
-	}
-
-	if err := templates.Base(templates.Teams(page)).Render(r.Context(), w); err != nil {
 		app.serverErrorResponse(w, r, err)
 	}
 }

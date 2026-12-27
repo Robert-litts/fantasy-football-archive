@@ -1,17 +1,12 @@
-GNU nano 7.2 Caddyfile
 demboys.litts.xyz {
 	tls {
 		dns cloudflare {env.CF_API_TOKEN}
 		resolvers 1.1.1.1
 	}
 
+	# Application security headers (CSP, X-Frame-Options, etc.) are served by the Go API.
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
-		X-Frame-Options "SAMEORIGIN"
-		X-Content-Type-Options "nosniff"
-		Referrer-Policy "strict-origin-when-cross-origin"
-		Permissions-Policy "camera=(), microphone=(), geolocation=()"
-		Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self';
 	}
 
 	reverse_proxy api:4000 {

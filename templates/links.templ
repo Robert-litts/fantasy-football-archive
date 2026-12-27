@@ -1,0 +1,90 @@
+package templates
+
+import (
+	"net/url"
+	"strconv"
+
+	"github.com/Robert-litts/fantasy-football-archive/internal/archive"
+)
+
+func ownerProfileURL(owner string) string {
+	return "/app/stats/owners/" + url.PathEscape(owner)
+}
+
+func archiveLeagueKey(provider archive.Provider, leagueID int64) string {
+	return string(provider) + ":" + strconv.FormatInt(leagueID, 10)
+}
+
+func leagueTeamsURL(key string) string {
+	return "/app/teams?id=" + url.QueryEscape(key)
+}
+
+func leagueMatchupsURL(key string) string {
+	return "/app/matchups?id=" + url.QueryEscape(key)
+}
+
+func leagueBracketURL(key string) string {
+	return "/app/matchups?id=" + url.QueryEscape(key) + "&view=bracket"
+}
+
+func leagueDraftsURL(key string) string {
+	return "/app/drafts?id=" + url.QueryEscape(key)
+}
+
+templ OwnerProfileLink(owner, className string) {
+	<a
+		href={ templ.SafeURL(ownerProfileURL(owner)) }
+		hx-get={ ownerProfileURL(owner) }
+		hx-target="#app-main"
+		hx-swap="innerHTML"
+		hx-push-url="true"
+		class={ className }
+	>{ owner }</a>
+}
+
+templ SeasonQuickLinks(provider archive.Provider, leagueID int64, activeSection string) {
+	if leagueID > 0 && provider != "" {
+		<div class="mt-1.5 flex flex-wrap gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+			if activeSection != "teams" {
+				<a
+					href={ templ.SafeURL(leagueTeamsURL(archiveLeagueKey(provider, leagueID))) }
+					hx-get={ leagueTeamsURL(archiveLeagueKey(provider, leagueID)) }
+					hx-target="#app-main"
+					hx-swap="innerHTML"
+					hx-push-url="true"
+					class="rounded-full border border-slate-700/80 bg-slate-900/80 px-2.5 py-0.5 transition hover:border-amber-300/50 hover:text-amber-200"
+				>Teams</a>
+			}
+			if activeSection != "matchups" {
+				<a
+					href={ templ.SafeURL(leagueMatchupsURL(archiveLeagueKey(provider, leagueID))) }
+					hx-get={ leagueMatchupsURL(archiveLeagueKey(provider, leagueID)) }
+					hx-target="#app-main"
+					hx-swap="innerHTML"
+					hx-push-url="true"
+					class="rounded-full border border-slate-700/80 bg-slate-900/80 px-2.5 py-0.5 transition hover:border-amber-300/50 hover:text-amber-200"
+				>Matchups</a>
+			}
+			if activeSection != "drafts" {
+				<a
+					href={ templ.SafeURL(leagueDraftsURL(archiveLeagueKey(provider, leagueID))) }
+					hx-get={ leagueDraftsURL(archiveLeagueKey(provider, leagueID)) }
+					hx-target="#app-main"
+					hx-swap="innerHTML"
+					hx-push-url="true"
+					class="rounded-full border border-slate-700/80 bg-slate-900/80 px-2.5 py-0.5 transition hover:border-amber-300/50 hover:text-amber-200"
+				>Draft</a>
+			}
+			if provider == archive.ProviderSleeper && activeSection != "matchups" {
+				<a
+					href={ templ.SafeURL(leagueBracketURL(archiveLeagueKey(provider, leagueID))) }
+					hx-get={ leagueBracketURL(archiveLeagueKey(provider, leagueID)) }
+					hx-target="#app-main"
+					hx-swap="innerHTML"
+					hx-push-url="true"
+					class="rounded-full border border-slate-700/80 bg-slate-900/80 px-2.5 py-0.5 transition hover:border-amber-300/50 hover:text-amber-200"
+				>Bracket</a>
+			}
+		</div>
+	}
+}

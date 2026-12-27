@@ -7,10 +7,5 @@ import (
 )
 
 func (app *application) rulesHandler(w http.ResponseWriter, r *http.Request) {
-
-	err := templates.Rules().Render(r.Context(), w)
-
-	if err != nil {
-		app.serverErrorResponse(w, r, err)
-	}
+	app.renderAppPage(w, r, "/app/rules", templates.Rules())
 }

@@ -14,8 +14,6 @@ services:
       SLEEPER_DATABASE_URL: ${DOCKER_SLEEPER_DATABASE_URL:-postgres://sleeper:sleeper@host.docker.internal:5434/sleeper_archive?sslmode=disable}
       OWNER_IDENTITIES_FILE: ${DOCKER_OWNER_IDENTITIES_FILE:-/config/owner-identities.json}
     volumes:
-      - ./templates:/templates
-      - ./internal/mailer/templates:/internal/mailer/templates
       - ./config:/config
     extra_hosts:
       - "host.docker.internal:host-gateway"

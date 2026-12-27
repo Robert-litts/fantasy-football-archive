@@ -33,6 +33,7 @@ func TestBuildDraftsPageDataDefaultsToFirstArchiveLeague(t *testing.T) {
 			},
 		},
 		draftsSleeperStub{},
+		nil,
 		"",
 	)
 	if err != nil {
@@ -80,6 +81,7 @@ func TestBuildDraftsPageDataUsesProviderAwareSelectionKey(t *testing.T) {
 				},
 			},
 		},
+		nil,
 		"sleeper:8",
 	)
 	if err != nil {
@@ -111,6 +113,7 @@ func TestBuildDraftsPageDataHandlesSleeperUnavailableGracefully(t *testing.T) {
 		},
 		draftsESPNStub{},
 		draftsSleeperStub{err: errors.New("sleeper down")},
+		nil,
 		"sleeper:2001",
 	)
 	if err != nil {
@@ -172,15 +175,9 @@ func TestApplyESPNDraftPositionFallbackUsesSleeperDBFirst(t *testing.T) {
 		{PlayerESPNID: "200"},
 		{PlayerESPNID: "300", Position: "QB"},
 	}
-	var apiIDs []string
-	originalLoader := loadESPNAthletePositionsFunc
-	loadESPNAthletePositionsFunc = func(_ context.Context, ids []string) (map[string]string, error) {
-		apiIDs = append(apiIDs, ids...)
-		return map[string]string{"200": "TE"}, nil
+	lookup := &espnPositionLookupStub{
+		positions: map[string]string{"200": "TE"},
 	}
-	defer func() {
-		loadESPNAthletePositionsFunc = originalLoader
-	}()
 
 	applyESPNDraftPositionFallback(
 		context.Background(),
@@ -190,6 +187,7 @@ func TestApplyESPNDraftPositionFallbackUsesSleeperDBFirst(t *testing.T) {
 				{ESPNID: "100", Position: sqlNullString("wide receiver")},
 			},
 		},
+		lookup,
 	)
 
 	if picks[0].Position != "WR" {
@@ -201,9 +199,64 @@ func TestApplyESPNDraftPositionFallbackUsesSleeperDBFirst(t *testing.T) {
 	if picks[2].Position != "QB" {
 		t.Fatalf("existing position = %q, want unchanged QB", picks[2].Position)
 	}
-	if len(apiIDs) != 1 || apiIDs[0] != "200" {
-		t.Fatalf("api fallback IDs = %#v, want only missing ID 200", apiIDs)
+	if len(lookup.calledIDs) != 1 || lookup.calledIDs[0] != "200" {
+		t.Fatalf("api fallback IDs = %#v, want only missing ID 200", lookup.calledIDs)
 	}
+}
+
+func TestApplyESPNDraftPositionFallbackSkipsLiveLookupWhenNil(t *testing.T) {
+	picks := []draftsview.PickRow{
+		{PlayerESPNID: "100"},
+		{PlayerESPNID: "200"},
+	}
+
+	applyESPNDraftPositionFallback(
+		context.Background(),
+		picks,
+		draftsSleeperPositionStub{
+			rows: []sleeperdb.PlayerPositionByESPNID{
+				{ESPNID: "100", Position: sqlNullString("rb")},
+			},
+		},
+		nil,
+	)
+
+	if picks[0].Position != "RB" {
+		t.Fatalf("Sleeper DB position = %q, want RB", picks[0].Position)
+	}
+	if picks[1].Position != "" {
+		t.Fatalf("missing position with nil lookup = %q, want empty", picks[1].Position)
+	}
+}
+
+func TestApplyESPNDraftPositionFallbackIgnoresLookupErrors(t *testing.T) {
+	picks := []draftsview.PickRow{
+		{PlayerESPNID: "200"},
+	}
+	lookup := &espnPositionLookupStub{
+		positions: map[string]string{"200": "TE"},
+		err:       errors.New("espn down"),
+	}
+
+	applyESPNDraftPositionFallback(context.Background(), picks, draftsSleeperPositionStub{}, lookup)
+
+	if picks[0].Position != "" {
+		t.Fatalf("position on lookup error = %q, want empty", picks[0].Position)
+	}
+}
+
+type espnPositionLookupStub struct {
+	calledIDs []string
+	positions map[string]string
+	err       error
+}
+
+func (s *espnPositionLookupStub) LookupPositions(_ context.Context, ids []string) (map[string]string, error) {
+	s.calledIDs = append(s.calledIDs, ids...)
+	if s.err != nil {
+		return nil, s.err
+	}
+	return s.positions, nil
 }
 
 type draftsArchiveStub struct {

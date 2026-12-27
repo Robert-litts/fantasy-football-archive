@@ -57,8 +57,8 @@ type ownerIdentitySleeper struct {
 	DisplayNames []string `json:"display_names,omitempty"`
 }
 
-func ownerIdentitiesPathFromEnv() string {
-	if path := strings.TrimSpace(os.Getenv("OWNER_IDENTITIES_FILE")); path != "" {
+func ownerIdentitiesPathFromEnv(getenv func(string) string) string {
+	if path := strings.TrimSpace(getenv("OWNER_IDENTITIES_FILE")); path != "" {
 		return path
 	}
 	return defaultOwnerIdentitiesFile

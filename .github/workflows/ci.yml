@@ -6,7 +6,6 @@ on:
   push:
     branches:
       - main
-      - sleeper-integration
 
 jobs:
   test:
@@ -85,3 +84,73 @@ jobs:
 
       - name: Docker build
         run: docker build --pull -t fantasy-football-archive:ci -f Dockerfile .
+
+  integration-db:
+    runs-on: ubuntu-latest
+    env:
+      GOTOOLCHAIN: go1.23.3
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.3'
+
+      - name: Cache Go modules
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ runner.os }}-go-${{ hashFiles('go.sum') }}
+
+      - name: Install pinned templ
+        run: go install github.com/a-h/templ/cmd/templ@v0.3.943
+        env:
+          GOPROXY: https://proxy.golang.org,direct
+
+      - name: Templ generate
+        run: templ generate
+
+      - name: Ensure psql client
+        run: command -v psql >/dev/null || (sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client)
+
+      - name: Create and seed ephemeral test databases
+        env:
+          PGPASSWORD: ci
+        run: |
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U ci -d postgres -c "CREATE DATABASE fantasy_espn_clone;"
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U ci -d postgres -c "CREATE DATABASE sleeper_archive;"
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U ci -d fantasy_espn_clone -c "CREATE EXTENSION IF NOT EXISTS citext;"
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U ci -d fantasy_espn_clone -f db/schema/schema.sql
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U ci -d fantasy_espn_clone -f testdata/seed_espn.sql
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U ci -d sleeper_archive -f db/sleeper_schema/schema.sql
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U ci -d sleeper_archive -f testdata/seed_sleeper.sql
+
+      - name: go vet (live tag)
+        run: go vet -tags=live ./...
+
+      - name: Run read-only Postgres integration suite
+        env:
+          LIVE_ESPN_DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/fantasy_espn_clone?sslmode=disable
+          LIVE_SLEEPER_DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/sleeper_archive?sslmode=disable
+          LIVE_SLEEPER_MAIN_LEAGUE_ID: main-2025
+          LIVE_DB_REQUIRED: "true"
+          LIVE_EXPECT_SEED_FIXTURES: "true"
+        run: go test -tags=live -race -vet=off -count=1 -v -run TestLiveDB ./cmd/api

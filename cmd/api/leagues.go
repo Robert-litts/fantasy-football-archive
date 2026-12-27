@@ -130,12 +130,7 @@ func (app *application) appLeaguesPageHandler(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	err = templates.Base(
-		templates.Leagues(page),
-	).Render(r.Context(), w)
-	if err != nil {
-		app.serverErrorResponse(w, r, err)
-	}
+	app.renderAppPage(w, r, "/app/leagues", templates.Leagues(page))
 }
 
 func (app *application) appLeaguesTableFragmentHandler(w http.ResponseWriter, r *http.Request) {
@@ -152,35 +147,6 @@ func (app *application) appLeaguesTableFragmentHandler(w http.ResponseWriter, r 
 	}
 }
 
-// leaguesPageHandler renders the leagues page for authenticated users.
-func (app *application) leaguesPageHandler(w http.ResponseWriter, r *http.Request) {
-	page, err := app.leagueArchivePage(r)
-	if err != nil {
-		app.logger.Error("database error", "error", err)
-		app.serverErrorResponse(w, r, err)
-		return
-	}
-
-	if r.Header.Get("HX-Request") == "true" {
-		err := templates.LeaguesTable(page.Leagues).Render(r.Context(), w)
-		if err != nil {
-			app.serverErrorResponse(w, r, err)
-		}
-		return
-	}
-
-	err = templates.Base(
-		templates.Leagues(page),
-	).Render(r.Context(), w)
-	if err != nil {
-		app.serverErrorResponse(w, r, err)
-	}
-}
-
-// leaguesRefreshHandler removed; was dead code.
-
 func (app *application) leaguesIndexHandler(w http.ResponseWriter, r *http.Request) {
-	component := templates.Index()
-	//component := templates.LeaguesPage()
-	component.Render(r.Context(), w)
+	http.Redirect(w, r, "/app/home", http.StatusSeeOther)
 }

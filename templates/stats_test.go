@@ -40,6 +40,14 @@ func TestStatsTemplateRendersTabbedSectionsAndFixtureData(t *testing.T) {
 		Champions: []appstats.ChampionRecord{
 			{Year: 2023, Owner: "Alice", TeamName: "Alice Alpha", Opponent: "Bob Brigade", WinningScore: mustTemplatePoints(t, "130.25"), LosingScore: mustTemplatePoints(t, "125.1")},
 		},
+		HeadToHeadOwners: []string{"Alice", "Bob"},
+		HeadToHeadRows: []appstats.HeadToHeadRow{
+			{Owner: "Alice", Cells: []appstats.HeadToHeadCell{{Opponent: "Alice", IsSelf: true}, {Opponent: "Bob", Wins: 2, Losses: 1, PlayoffWins: 1, Games: 3}}},
+			{Owner: "Bob", Cells: []appstats.HeadToHeadCell{{Opponent: "Alice", Wins: 1, Losses: 2, PlayoffLosses: 1, Games: 3}, {Opponent: "Bob", IsSelf: true}}},
+		},
+		RivalryHighlights: []appstats.RivalryHighlight{
+			{Label: "Most played rivalry", OwnerA: "Alice", OwnerB: "Bob", Summary: "3 games", Detail: "Alice leads 2-1"},
+		},
 	}
 
 	var output bytes.Buffer
@@ -68,6 +76,41 @@ func TestStatsTemplateRendersTabbedSectionsAndFixtureData(t *testing.T) {
 	assertContains(t, html, "Sleeper archive is temporarily unavailable")
 	assertContains(t, html, "all winners-bracket participation")
 	assertContains(t, html, "verified winner")
+	assertContains(t, html, "Head-to-Head")
+	assertContains(t, html, "Head-to-head matrix")
+	assertContains(t, html, "Most played rivalry")
+	assertContains(t, html, "PO 1-0")
+	assertContains(t, html, `href="/app/stats/owners/Alice"`)
+}
+
+func TestOwnerProfileTemplateRendersCareerAndH2H(t *testing.T) {
+	pageData := appstats.BuildPageDataFromSeasons([]appstats.SeasonInput{
+		{
+			Year: 2024,
+			Teams: []appstats.TeamInput{
+				{Owner: "Alice", Wins: 10, Losses: 4, FinalStanding: 1, PointsFor: mustTemplatePoints(t, "1500.25"), PointsAgainst: mustTemplatePoints(t, "1300.5")},
+				{Owner: "Bob", Wins: 8, Losses: 6, FinalStanding: 2, PointsFor: mustTemplatePoints(t, "1400"), PointsAgainst: mustTemplatePoints(t, "1450")},
+			},
+			Matchups: []appstats.MatchupInput{
+				{Week: 1, HomePresent: true, AwayPresent: true, HomeOwner: "Alice", HomeScore: mustTemplatePoints(t, "135.5"), AwayOwner: "Bob", AwayScore: mustTemplatePoints(t, "110.25")},
+			},
+		},
+	}, nil)
+
+	profile, ok := pageData.FindOwnerProfile("Alice")
+	if !ok {
+		t.Fatal("missing Alice profile")
+	}
+	pageData.SeasonLeagueKeys = map[int]string{2024: "sleeper:9"}
+
+	var output bytes.Buffer
+	if err := OwnerProfile(profile, pageData).Render(context.Background(), &output); err != nil {
+		t.Fatalf("render OwnerProfile: %v", err)
+	}
+	html := output.String()
+	for _, want := range []string{"Owner career profile", "Alice", "Back to stats", "Favorite opponent:", "Head-to-head vs all opponents", "Season-by-season history", "Champion", `href="/app/stats/owners/Bob"`, `/app/teams?id=sleeper%3A9`, `/app/matchups?id=sleeper%3A9`, `/app/drafts?id=sleeper%3A9`} {
+		assertContains(t, html, want)
+	}
 }
 
 func assertContains(t *testing.T, body string, want string) {
