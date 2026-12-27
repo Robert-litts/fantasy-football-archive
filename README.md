@@ -17,9 +17,10 @@ Checkout the rest of the background and motivations for this projcect [here](htt
 - **Browser pages**: provider-neutral (ESPN + Sleeper).
 - **JSON APIs**: ESPN-only (`/api/v1/...`).
 - **Sleeper ingestion**: integrated via `internal/sleeper`,
-  `internal/sleepersync`, and `cmd/sleeper-sync` sharing `db/sleeper_schema/`,
-  `db/sleeper_migrations/`, and `internal/sleeperdb/` with the web app. The web
-  server (`cmd/api`) remains read-only.
+  `internal/sleepersync`, an optional background-only scheduler inside `cmd/api`
+  (`SLEEPER_SYNC_ENABLED=true`), and `cmd/sleeper-sync` — all sharing
+  `db/sleeper_schema/`, `db/sleeper_migrations/`, and `internal/sleeperdb/`.
+  The HTTP surface stays strictly read-only (no write or manual sync endpoints).
 - **Live Sleeper call**: an optional draft-time lookup against
   `https://api.sleeper.app` for the home page draft schedule. It is bounded,
   read-only, and never blocks rendering.
@@ -167,12 +168,37 @@ docker compose config --quiet
 docker compose build --no-cache api
 ```
 
-### Sleeper sync CLI and migrations
+### Background archival sync & `cmd/sleeper-sync`
 
 The Sleeper archive schema, Goose migrations (`db/sleeper_migrations/`), API
 client (`internal/sleeper`), sync engine (`internal/sleepersync`), and CLI
 (`cmd/sleeper-sync`) live in this repository and share `internal/sleeperdb/`
 with the web app.
+
+To enable automatic background archival inside `cmd/api` (off by default, with
+zero write/sync HTTP endpoints — `/app/diagnostics/sleeper` stays strictly
+read-only), add these two variables to your server `.env`:
+
+```env
+SLEEPER_SYNC_ENABLED=true
+SLEEPER_USER_ID=your_sleeper_user_id
+```
+
+Optional overrides: `SLEEPER_SYNC_INTERVAL` (default `6h`),
+`SLEEPER_SYNC_RUN_ON_STARTUP` (default `true`), `SLEEPER_SYNC_DATABASE_URL`
+(write DSN override; falls back to `SLEEPER_DATABASE_URL`),
+`SLEEPER_SYNC_START_SEASON` (default `2022`, falls back to `START_SEASON`),
+`SLEEPER_SYNC_END_SEASON` (default `0`, auto-discovered from `/state/<sport>`,
+falls back to `END_SEASON`), `SLEEPER_SYNC_PLAYERS_TTL` (default `24h`, falls
+back to `PLAYERS_REFRESH_TTL`), `SLEEPER_SYNC_SPORT` (default `nfl`), and
+`SLEEPER_API_BASE_URL`.
+
+When enabled, startup idempotently ensures `sleeper_sync_runs` exists
+(non-fatal if the DB role is read-only), runs incremental syncs under a
+Postgres advisory lock, freezes completed warning-free seasons, preserves all
+archived data during Sleeper outages, and invalidates in-memory caches after
+each successful sync. Set `SLEEPER_SYNC_ENABLED=false` at any time to freeze
+the archive indefinitely.
 
 ```bash
 # Apply Goose migrations to the Sleeper archive database
@@ -186,13 +212,6 @@ MODE=sync-history make run/sleeper-sync
 MODE=backfill-basic make run/sleeper-sync
 MODE=report make run/sleeper-sync
 ```
-
-Optional environment variables for `cmd/sleeper-sync`: `SLEEPER_USER_ID`
-(required for league/sync/backfill modes), `SLEEPER_SYNC_DATABASE_URL` (write
-DSN override), `SLEEPER_SPORT` (default `nfl`), `START_SEASON` (default
-`2022`), `END_SEASON` (default `0`, auto-discovered from `/state/<sport>`),
-`PLAYERS_REFRESH_TTL` (default `24h`), `SLEEPER_API_BASE_URL`, and
-`HTTP_TIMEOUT`.
 
 `db/sleeper_migrations/00004_sync_runs.sql` adds the idempotent
 `sleeper_sync_runs` tracking table used by incremental sync and run history.

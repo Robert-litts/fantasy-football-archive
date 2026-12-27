@@ -179,3 +179,96 @@ func TestLoadEnvironmentFromRejectsMissingOrInvalidVars(t *testing.T) {
 		}
 	})
 }
+
+func TestLoadEnvironmentFromSleeperSyncConfig(t *testing.T) {
+	t.Run("defaults disabled", func(t *testing.T) {
+		cfg, err := loadEnvironmentFrom(mapGetenv(baseTestEnv()))
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		sc := cfg.sleeperSync
+		if sc.enabled || !sc.runOnStartup || sc.interval != 6*time.Hour || sc.playersRefreshTTL != 24*time.Hour ||
+			sc.startSeason != 2022 || sc.endSeason != 0 || sc.sport != "nfl" {
+			t.Fatalf("unexpected default sleeperSync config: %+v", sc)
+		}
+	})
+
+	t.Run("fallback precedence and overrides", func(t *testing.T) {
+		env := baseTestEnv()
+		env["SLEEPER_DATABASE_URL"] = "postgres://read/sleeper"
+		env["SLEEPER_SYNC_ENABLED"] = "true"
+		env["SLEEPER_USER_ID"] = "u123"
+		env["START_SEASON"] = "2023"
+		env["END_SEASON"] = "2025"
+		env["PLAYERS_REFRESH_TTL"] = "12h"
+		env["SLEEPER_SYNC_INTERVAL"] = "3h"
+		env["SLEEPER_SYNC_RUN_ON_STARTUP"] = "false"
+
+		cfg, err := loadEnvironmentFrom(mapGetenv(env))
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		sc := cfg.sleeperSync
+		if !sc.enabled || sc.runOnStartup || sc.dsn != "postgres://read/sleeper" || sc.userID != "u123" ||
+			sc.interval != 3*time.Hour || sc.playersRefreshTTL != 12*time.Hour || sc.startSeason != 2023 || sc.endSeason != 2025 {
+			t.Fatalf("unexpected fallback sleeperSync config: %+v", sc)
+		}
+
+		env["SLEEPER_SYNC_DATABASE_URL"] = "postgres://write/sleeper"
+		env["SLEEPER_SYNC_START_SEASON"] = "2022"
+		env["SLEEPER_SYNC_END_SEASON"] = "0"
+		env["SLEEPER_SYNC_PLAYERS_TTL"] = "48h"
+		env["SLEEPER_SYNC_SPORT"] = "nba"
+
+		cfg2, err := loadEnvironmentFrom(mapGetenv(env))
+		if err != nil {
+			t.Fatalf("unexpected error with overrides: %v", err)
+		}
+		sc2 := cfg2.sleeperSync
+		if sc2.dsn != "postgres://write/sleeper" || sc2.startSeason != 2022 || sc2.endSeason != 0 ||
+			sc2.playersRefreshTTL != 48*time.Hour || sc2.sport != "nba" {
+			t.Fatalf("unexpected override sleeperSync config: %+v", sc2)
+		}
+	})
+
+	t.Run("validation errors", func(t *testing.T) {
+		cases := []struct {
+			name string
+			mod  func(map[string]string)
+		}{
+			{"enabled without DSN", func(e map[string]string) {
+				e["SLEEPER_SYNC_ENABLED"] = "true"
+				e["SLEEPER_USER_ID"] = "u1"
+			}},
+			{"enabled without user ID", func(e map[string]string) {
+				e["SLEEPER_SYNC_ENABLED"] = "true"
+				e["SLEEPER_DATABASE_URL"] = "postgres://sleeper"
+			}},
+			{"invalid bool", func(e map[string]string) {
+				e["SLEEPER_SYNC_ENABLED"] = "maybe"
+			}},
+			{"zero interval", func(e map[string]string) {
+				e["SLEEPER_SYNC_INTERVAL"] = "0s"
+			}},
+			{"negative TTL", func(e map[string]string) {
+				e["SLEEPER_SYNC_PLAYERS_TTL"] = "-1h"
+			}},
+			{"invalid season range", func(e map[string]string) {
+				e["SLEEPER_SYNC_START_SEASON"] = "2026"
+				e["SLEEPER_SYNC_END_SEASON"] = "2024"
+			}},
+			{"negative end season", func(e map[string]string) {
+				e["SLEEPER_SYNC_END_SEASON"] = "-1"
+			}},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				env := baseTestEnv()
+				tc.mod(env)
+				if _, err := loadEnvironmentFrom(mapGetenv(env)); err == nil {
+					t.Fatalf("expected error for %s, got nil", tc.name)
+				}
+			})
+		}
+	})
+}

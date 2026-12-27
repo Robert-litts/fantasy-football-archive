@@ -14,6 +14,7 @@ import (
 	"time"
 	_ "time/tzdata"
 
+	"github.com/Robert-litts/fantasy-football-archive/internal/sleeper"
 	"github.com/Robert-litts/fantasy-football-archive/internal/validator"
 	"github.com/joho/godotenv"
 	"github.com/julienschmidt/httprouter"
@@ -120,20 +121,34 @@ func parseOwnerAliasesJSON(raw string) (map[string]string, error) {
 	return normalizeOwnerAliasMap(aliases, "OWNER_ALIASES_JSON")
 }
 
+type sleeperSyncConfig struct {
+	enabled           bool
+	dsn               string
+	userID            string
+	sport             string
+	apiBaseURL        string
+	interval          time.Duration
+	playersRefreshTTL time.Duration
+	startSeason       int
+	endSeason         int
+	runOnStartup      bool
+}
+
 type envConfig struct {
 	sleeperLeagueID           string
 	sleeperMainLeagueID       string
 	auth0IssuerURL            string
 	baseCallbackURL           string
-	port                int
-	env                 string
-	ownerAliases        map[string]string
-	ownerIdentitiesFile string
-	dsn                 string
-	sleeperDSN          string
-	dbMaxOpenConns      int
-	dbMaxIdleConns      int
-	dbMaxIdleTime       time.Duration
+	port                      int
+	env                       string
+	ownerAliases              map[string]string
+	ownerIdentitiesFile       string
+	dsn                       string
+	sleeperDSN                string
+	sleeperSync               sleeperSyncConfig
+	dbMaxOpenConns            int
+	dbMaxIdleConns            int
+	dbMaxIdleTime             time.Duration
 	redisAddr                 string
 	redisPassword             string
 	redisDB                   int
@@ -238,6 +253,12 @@ func loadEnvironmentFrom(getenv func(string) string) (envConfig, error) {
 	}
 	cfg.statsCacheTTL = statsCacheTTL
 
+	syncCfg, err := loadSleeperSyncConfig(getenv, cfg.sleeperDSN)
+	if err != nil {
+		return envConfig{}, err
+	}
+	cfg.sleeperSync = syncCfg
+
 	if rawIssuer := strings.TrimSpace(getenv("AUTH0_ISSUER_URL")); rawIssuer != "" {
 		parsed, err := url.Parse(rawIssuer)
 		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
@@ -283,4 +304,112 @@ func FromNullString(ns sql.NullString) *string {
 		return nil
 	}
 	return &ns.String
+}
+
+const (
+	defaultSleeperSyncInterval   = 6 * time.Hour
+	defaultSleeperSyncPlayersTTL = 24 * time.Hour
+	defaultSleeperSyncStartYear  = 2022
+)
+
+func firstNonEmptyEnv(getenv func(string) string, keys ...string) string {
+	for _, key := range keys {
+		if value := strings.TrimSpace(getenv(key)); value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+func loadSleeperSyncConfig(getenv func(string) string, sleeperDSN string) (sleeperSyncConfig, error) {
+	cfg := sleeperSyncConfig{
+		enabled:           false,
+		dsn:               strings.TrimSpace(getenv("SLEEPER_SYNC_DATABASE_URL")),
+		userID:            strings.TrimSpace(getenv("SLEEPER_USER_ID")),
+		sport:             firstNonEmptyEnv(getenv, "SLEEPER_SYNC_SPORT", "SLEEPER_SPORT"),
+		apiBaseURL:        strings.TrimSpace(getenv("SLEEPER_API_BASE_URL")),
+		interval:          defaultSleeperSyncInterval,
+		playersRefreshTTL: defaultSleeperSyncPlayersTTL,
+		startSeason:       defaultSleeperSyncStartYear,
+		endSeason:         0,
+		runOnStartup:      true,
+	}
+	if cfg.dsn == "" {
+		cfg.dsn = strings.TrimSpace(sleeperDSN)
+	}
+	if cfg.sport == "" {
+		cfg.sport = "nfl"
+	}
+	if cfg.apiBaseURL == "" {
+		cfg.apiBaseURL = sleeper.DefaultBaseURL
+	}
+
+	if raw := strings.TrimSpace(getenv("SLEEPER_SYNC_ENABLED")); raw != "" {
+		parsed, err := strconv.ParseBool(raw)
+		if err != nil {
+			return sleeperSyncConfig{}, fmt.Errorf("invalid SLEEPER_SYNC_ENABLED: %w", err)
+		}
+		cfg.enabled = parsed
+	}
+
+	if raw := strings.TrimSpace(getenv("SLEEPER_SYNC_RUN_ON_STARTUP")); raw != "" {
+		parsed, err := strconv.ParseBool(raw)
+		if err != nil {
+			return sleeperSyncConfig{}, fmt.Errorf("invalid SLEEPER_SYNC_RUN_ON_STARTUP: %w", err)
+		}
+		cfg.runOnStartup = parsed
+	}
+
+	if raw := strings.TrimSpace(getenv("SLEEPER_SYNC_INTERVAL")); raw != "" {
+		parsed, err := time.ParseDuration(raw)
+		if err != nil {
+			return sleeperSyncConfig{}, fmt.Errorf("invalid SLEEPER_SYNC_INTERVAL: %w", err)
+		}
+		if parsed <= 0 {
+			return sleeperSyncConfig{}, errors.New("invalid SLEEPER_SYNC_INTERVAL: must be positive")
+		}
+		cfg.interval = parsed
+	}
+
+	if raw := firstNonEmptyEnv(getenv, "SLEEPER_SYNC_PLAYERS_TTL", "PLAYERS_REFRESH_TTL"); raw != "" {
+		parsed, err := time.ParseDuration(raw)
+		if err != nil {
+			return sleeperSyncConfig{}, fmt.Errorf("invalid SLEEPER_SYNC_PLAYERS_TTL: %w", err)
+		}
+		if parsed <= 0 {
+			return sleeperSyncConfig{}, errors.New("invalid SLEEPER_SYNC_PLAYERS_TTL: must be positive")
+		}
+		cfg.playersRefreshTTL = parsed
+	}
+
+	if raw := firstNonEmptyEnv(getenv, "SLEEPER_SYNC_START_SEASON", "START_SEASON"); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed <= 0 {
+			return sleeperSyncConfig{}, errors.New("invalid SLEEPER_SYNC_START_SEASON: must be a positive integer")
+		}
+		cfg.startSeason = parsed
+	}
+
+	if raw := firstNonEmptyEnv(getenv, "SLEEPER_SYNC_END_SEASON", "END_SEASON"); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 0 {
+			return sleeperSyncConfig{}, errors.New("invalid SLEEPER_SYNC_END_SEASON: must be a non-negative integer")
+		}
+		cfg.endSeason = parsed
+	}
+
+	if cfg.endSeason > 0 && cfg.startSeason > cfg.endSeason {
+		return sleeperSyncConfig{}, fmt.Errorf("invalid Sleeper sync season range: start season %d exceeds end season %d", cfg.startSeason, cfg.endSeason)
+	}
+
+	if cfg.enabled {
+		if cfg.dsn == "" {
+			return sleeperSyncConfig{}, errors.New("SLEEPER_SYNC_DATABASE_URL or SLEEPER_DATABASE_URL must be set when SLEEPER_SYNC_ENABLED=true")
+		}
+		if cfg.userID == "" {
+			return sleeperSyncConfig{}, errors.New("SLEEPER_USER_ID must be set when SLEEPER_SYNC_ENABLED=true")
+		}
+	}
+
+	return cfg, nil
 }

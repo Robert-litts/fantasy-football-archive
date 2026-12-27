@@ -35,7 +35,20 @@ type OwnerIdentityReport struct {
 	Warnings        []string
 }
 
+type SleeperSyncStatus struct {
+	Enabled           bool
+	StartupError      string
+	Interval          string
+	StartSeason       int
+	EndSeason         int
+	PlayersRefreshTTL string
+	HistoryAvailable  bool
+	HistoryMessage    string
+	RecentRuns        []sleeperdb.SleeperSyncRun
+}
+
 type SleeperDiagnosticsPage struct {
 	Reports         []sleeperdb.ListLeagueReportsRow
+	SyncStatus      SleeperSyncStatus
 	OwnerIdentities OwnerIdentityReport
 }

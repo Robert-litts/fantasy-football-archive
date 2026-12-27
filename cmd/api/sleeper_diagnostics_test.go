@@ -2,14 +2,26 @@ package main
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Robert-litts/fantasy-football-archive/internal/sleeperdb"
 	"github.com/gorilla/sessions"
 )
+
+type diagnosticsSyncRunStub struct {
+	runs []sleeperdb.SleeperSyncRun
+	err  error
+}
+
+func (s diagnosticsSyncRunStub) ListRecentSyncRuns(context.Context, int32) ([]sleeperdb.SleeperSyncRun, error) {
+	return s.runs, s.err
+}
 
 type diagnosticsSleeperStub struct {
 	reports []sleeperdb.ListLeagueReportsRow
@@ -139,6 +151,93 @@ func TestSleeperDiagnosticsRouteRendersHTMLWhenQueriesAvailable(t *testing.T) {
 	if !strings.Contains(rr.Body.String(), "Champ") {
 		t.Fatalf("response body does not contain stub champion: %s", rr.Body.String())
 	}
+	if !strings.Contains(rr.Body.String(), "Background Sync Status") || !strings.Contains(rr.Body.String(), "Background Sync Disabled") {
+		t.Fatalf("expected Background Sync Disabled status on diagnostics page")
+	}
+	if strings.Contains(rr.Body.String(), "<form") || strings.Contains(rr.Body.String(), "<button") {
+		t.Fatalf("diagnostics page must stay strictly read-only with zero forms or buttons")
+	}
+}
+
+func TestSleeperDiagnosticsRendersSyncRunsDegradedAndHistoryError(t *testing.T) {
+	baseStub := diagnosticsSleeperStub{
+		reports: []sleeperdb.ListLeagueReportsRow{
+			{LeagueID: 1, Season: 2025, Name: "Sleeper 2025", TeamCount: 12, TotalRosters: 12},
+		},
+	}
+
+	t.Run("active with succeeded and failed runs", func(t *testing.T) {
+		app := newDiagnosticsApp(t, baseStub, true)
+		app.config.sleeperSync = sleeperSyncConfig{
+			enabled:           true,
+			interval:          6 * time.Hour,
+			startSeason:       2022,
+			endSeason:         0,
+			playersRefreshTTL: 24 * time.Hour,
+		}
+		app.sleeperSyncRuns = diagnosticsSyncRunStub{
+			runs: []sleeperdb.SleeperSyncRun{
+				{
+					ID:                     2,
+					Mode:                   "incremental",
+					Status:                 "failed",
+					StartedAt:              time.Date(2026, 12, 27, 18, 0, 0, 0, time.UTC),
+					FinishedAt:             sql.NullTime{Time: time.Date(2026, 12, 27, 18, 0, 5, 0, time.UTC), Valid: true},
+					ErrorMessage:           "sleeper api returned 503",
+					SkippedCompleteLeagues: 2,
+				},
+				{
+					ID:                     1,
+					Mode:                   "incremental",
+					Status:                 "succeeded",
+					StartedAt:              time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC),
+					FinishedAt:             sql.NullTime{Time: time.Date(2026, 12, 27, 12, 0, 12, 0, time.UTC), Valid: true},
+					PlayersSynced:          12000,
+					PlayersRefreshed:       true,
+					LeaguesSynced:          1,
+					SkippedCompleteLeagues: 3,
+				},
+			},
+		}
+
+		req := httptest.NewRequest(http.MethodGet, "/app/diagnostics/sleeper", nil)
+		rr := httptest.NewRecorder()
+		app.routes().ServeHTTP(rr, req)
+
+		if rr.Code != http.StatusOK {
+			t.Fatalf("got status %d, want 200", rr.Code)
+		}
+		body := rr.Body.String()
+		for _, want := range []string{"Background Sync Active", "every 6h", "2022–auto", "sleeper api returned 503", "12000", "succeeded", "failed"} {
+			if !strings.Contains(body, want) {
+				t.Fatalf("expected body to contain %q", want)
+			}
+		}
+		if strings.Contains(body, "<form") || strings.Contains(body, "<button") {
+			t.Fatal("diagnostics page must not render any form or button")
+		}
+	})
+
+	t.Run("degraded startup error and missing history table stay HTTP 200", func(t *testing.T) {
+		app := newDiagnosticsApp(t, baseStub, true)
+		app.config.sleeperSync = sleeperSyncConfig{enabled: true, interval: 6 * time.Hour, startSeason: 2022}
+		app.sleeperSyncStartupErr = "permission denied for schema public"
+		app.sleeperSyncRuns = diagnosticsSyncRunStub{err: errors.New("relation sleeper_sync_runs does not exist")}
+
+		req := httptest.NewRequest(http.MethodGet, "/app/diagnostics/sleeper", nil)
+		rr := httptest.NewRecorder()
+		app.routes().ServeHTTP(rr, req)
+
+		if rr.Code != http.StatusOK {
+			t.Fatalf("got status %d, want 200", rr.Code)
+		}
+		body := rr.Body.String()
+		for _, want := range []string{"Background Sync Degraded", "permission denied for schema public", "00004_sync_runs.sql"} {
+			if !strings.Contains(body, want) {
+				t.Fatalf("expected body to contain %q", want)
+			}
+		}
+	})
 }
 
 func TestLegacySleeperReportAPIRouteIsRemoved(t *testing.T) {

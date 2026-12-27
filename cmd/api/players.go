@@ -116,6 +116,17 @@ func (c *playersIndexCache) GetOrLoad(ctx context.Context, load func(context.Con
 	}
 }
 
+func (c *playersIndexCache) Invalidate() {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	c.hasEntry = false
+	c.entry = playersview.Index{}
+	c.expires = time.Time{}
+	c.mu.Unlock()
+}
+
 func (app *application) loadPlayersIndex(ctx context.Context) (playersview.Index, error) {
 	load := func(loadCtx context.Context) (playersview.Index, error) {
 		var espn playersESPNStore
