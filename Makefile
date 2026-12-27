@@ -42,7 +42,7 @@ assets/install:
 	npm ci
 	@echo 'Downloading htmx...'
 	@mkdir -p ./internal/static/js
-	curl -fsSLo ./internal/static/js/htmx.min.js https://unpkg.com/htmx.org@1.9.12/dist/htmx.min.js
+	curl -fsSLo ./internal/static/js/htmx.min.js https://unpkg.com/htmx.org@2.0.11/dist/htmx.min.js
 
 
 ## css/build: build CSS from Tailwind
@@ -63,7 +63,7 @@ css/watch:
 htmx/update:
 	@echo 'Updating htmx...'
 	@mkdir -p internal/static/js
-	curl -o internal/static/js/htmx.min.js https://unpkg.com/htmx.org@1.9.12/dist/htmx.min.js
+	curl -fsSLo internal/static/js/htmx.min.js https://unpkg.com/htmx.org@2.0.11/dist/htmx.min.js
 
 
 
