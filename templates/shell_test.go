@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Robert-litts/fantasy-football-archive/internal/archive"
+	"github.com/Robert-litts/fantasy-football-archive/internal/diagnosticsview"
 	draftsview "github.com/Robert-litts/fantasy-football-archive/internal/draftsview"
 	matchupsview "github.com/Robert-litts/fantasy-football-archive/internal/matchupsview"
 	playersview "github.com/Robert-litts/fantasy-football-archive/internal/playersview"
@@ -129,7 +130,7 @@ func TestSleeperDiagnosticsTemplateRendersReportsAndEmptyState(t *testing.T) {
 				MatchupMinWeek: 0,
 			},
 		}
-		if err := SleeperDiagnostics(reports).Render(context.Background(), &out); err != nil {
+		if err := SleeperDiagnostics(diagnosticsview.SleeperDiagnosticsPage{Reports: reports}).Render(context.Background(), &out); err != nil {
 			t.Fatalf("render SleeperDiagnostics: %v", err)
 		}
 		html := out.String()
@@ -144,7 +145,7 @@ func TestSleeperDiagnosticsTemplateRendersReportsAndEmptyState(t *testing.T) {
 
 	t.Run("empty", func(t *testing.T) {
 		var out bytes.Buffer
-		if err := SleeperDiagnostics(nil).Render(context.Background(), &out); err != nil {
+		if err := SleeperDiagnostics(diagnosticsview.SleeperDiagnosticsPage{}).Render(context.Background(), &out); err != nil {
 			t.Fatalf("render SleeperDiagnostics empty: %v", err)
 		}
 		assertContains(t, out.String(), "No Sleeper archive leagues found.")

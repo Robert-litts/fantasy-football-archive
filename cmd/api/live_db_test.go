@@ -195,6 +195,9 @@ func TestLiveDBIntegration(t *testing.T) {
 		sTeamList = sQueries
 	}
 
+	archiveSvc := archive.New(espnLister, espnMatch, sReporter, sTeamList, nil, cfg.mainLeagueID)
+	archiveSvc.SetCacheTTL(5 * time.Minute)
+
 	app := &application{
 		config: config{
 			env:                       "test",
@@ -204,7 +207,7 @@ func TestLiveDBIntegration(t *testing.T) {
 		logger:         slog.New(slog.NewTextHandler(io.Discard, nil)),
 		queries:        queries,
 		sleeperQueries: sQueries,
-		archive:        archive.New(espnLister, espnMatch, sReporter, sTeamList, nil, cfg.mainLeagueID),
+		archive:        archiveSvc,
 		sessionStore:   sessions.NewCookieStore([]byte("live-test-session-key")),
 		statsCache:     newStatsPageCache(5 * time.Minute),
 		playersCache:   newPlayersIndexCache(5 * time.Minute),
@@ -577,6 +580,12 @@ func verifySeedFixtures(
 	}
 	if !strings.Contains(diagHTML, "Side League") {
 		t.Fatalf("diagnostics page missing non-canonical Side League")
+	}
+	if !strings.Contains(diagHTML, "Owner Identity Diagnostics") {
+		t.Fatalf("diagnostics page missing Owner Identity Diagnostics section")
+	}
+	if strings.Contains(diagHTML, "SideOne") {
+		t.Fatalf("non-canonical SideOne leaked into canonical Owner Identity Diagnostics")
 	}
 
 	if fullStats.SeasonCount != 4 || len(fullStats.Champions) != 4 || len(fullStats.Warnings) != 0 {

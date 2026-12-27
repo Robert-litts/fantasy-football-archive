@@ -222,12 +222,15 @@ func main() {
 		logger.Info("live ESPN athlete position lookup disabled via ESPN_POSITION_LOOKUP_ENABLED")
 	}
 
+	archiveSvc := archive.New(queries, queries, sleeperQueries, sleeperQueries, cfg.ownerAliases, cfg.sleeperMainLeagueID)
+	archiveSvc.SetCacheTTL(cfg.statsCacheTTL)
+
 	app := &application{
 		config:         cfg,
 		logger:         logger,
 		queries:        queries,
 		sleeperQueries: sleeperQueries,
-		archive:        archive.New(queries, queries, sleeperQueries, sleeperQueries, cfg.ownerAliases, cfg.sleeperMainLeagueID),
+		archive:        archiveSvc,
 		sessionStore:   store,
 		authManager:    NewAuthManager(),
 		redisClient:    redisClient,

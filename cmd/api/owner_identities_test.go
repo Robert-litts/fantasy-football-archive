@@ -347,3 +347,61 @@ func writeOwnerIdentitiesTestFile(t *testing.T, raw string) string {
 	}
 	return path
 }
+
+func TestBuildOwnerIdentityDiagnostics(t *testing.T) {
+	espn := ownerIdentityESPNStub{
+		leagues: []db.GetAllLeaguesRow{{ID: 1, Year: 2021}},
+		teams: map[int32][]db.GetTeamsByLeagueYearRow{
+			1: {
+				{Owners: "Robert Litts"},
+				{Owners: "Eric  Gineros"},
+				{Owners: "Legacy Only"},
+			},
+		},
+	}
+	sleeper := ownerIdentitySleeperStub{
+		reports: []sleeperdb.ListLeagueReportsRow{
+			{LeagueID: 10, Season: 2024, CanonicalLeagueID: "main-2025"},
+			{LeagueID: 11, Season: 2025, CanonicalLeagueID: "main-2025"},
+			{LeagueID: 99, Season: 2024, CanonicalLeagueID: ""},
+		},
+		teams: map[int64][]sleeperdb.Team{
+			10: {
+				{OwnerID: "owner-rob", DisplayName: sqlNullString("RobSleeper")},
+				{OwnerID: "owner-wlee", DisplayName: sqlNullString("MrBolgecock")},
+			},
+			11: {
+				{OwnerID: "owner-rob", DisplayName: sqlNullString("RobertLitts")},
+				{OwnerID: "owner-eric", DisplayName: sqlNullString("egineros")},
+				{OwnerID: "owner-wlee", DisplayName: sqlNullString("WLee")},
+			},
+			99: {
+				{OwnerID: "side-owner", DisplayName: sqlNullString("SideOne")},
+			},
+		},
+	}
+	aliases := map[string]string{
+		"owner-rob":    "Robert Litts",
+		"Eric Gineros": "Eric Gineros",
+		"egineros":     "Eric Gineros",
+	}
+
+	report := buildOwnerIdentityDiagnostics(context.Background(), espn, sleeper, "main-2025", aliases, "/config/owner-identities.json")
+	if report.MergedCount != 2 {
+		t.Fatalf("MergedCount = %d; want 2 (%+v)", report.MergedCount, report.MergedOwners)
+	}
+	if len(report.UnmergedESPN) != 1 || report.UnmergedESPN[0].RawName != "Legacy Only" {
+		t.Fatalf("UnmergedESPN = %+v; want [Legacy Only]", report.UnmergedESPN)
+	}
+	if len(report.UnmergedSleeper) != 1 || report.UnmergedSleeper[0].OwnerID != "owner-wlee" {
+		t.Fatalf("UnmergedSleeper = %+v; want [owner-wlee] (excluding SideOne)", report.UnmergedSleeper)
+	}
+	if len(report.UnmergedSleeper[0].DisplayNames) != 2 {
+		t.Fatalf("expected both display names for owner-wlee, got %+v", report.UnmergedSleeper[0].DisplayNames)
+	}
+
+	nilESPN := buildOwnerIdentityDiagnostics(context.Background(), nil, sleeper, "main-2025", nil, "")
+	if len(nilESPN.Warnings) == 0 {
+		t.Fatal("expected warning when ESPN lister is nil")
+	}
+}

@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 
+	"github.com/Robert-litts/fantasy-football-archive/internal/diagnosticsview"
 	"github.com/Robert-litts/fantasy-football-archive/internal/sleeperdb"
 	"github.com/Robert-litts/fantasy-football-archive/templates"
 )
@@ -13,7 +14,28 @@ func (app *application) sleeperReportPageHandler(w http.ResponseWriter, r *http.
 		return
 	}
 
-	app.renderAppPage(w, r, "/app/diagnostics/sleeper", templates.SleeperDiagnostics(reports))
+	var espnLister ownerIdentitiesESPNLister
+	if app.queries != nil {
+		espnLister = app.queries
+	}
+	var sleeperLister ownerIdentitiesSleeperLister
+	if app.sleeperQueries != nil {
+		sleeperLister = app.sleeperQueries
+	}
+	ownerReport := buildOwnerIdentityDiagnostics(
+		r.Context(),
+		espnLister,
+		sleeperLister,
+		app.config.sleeperMainLeagueID,
+		app.config.ownerAliases,
+		app.config.ownerIdentitiesFile,
+	)
+
+	page := diagnosticsview.SleeperDiagnosticsPage{
+		Reports:         reports,
+		OwnerIdentities: ownerReport,
+	}
+	app.renderAppPage(w, r, "/app/diagnostics/sleeper", templates.SleeperDiagnostics(page))
 }
 
 func (app *application) sleeperReports(w http.ResponseWriter, r *http.Request) ([]sleeperdb.ListLeagueReportsRow, bool) {

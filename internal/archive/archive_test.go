@@ -4,7 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Robert-litts/fantasy-football-archive/internal/db"
 	"github.com/Robert-litts/fantasy-football-archive/internal/sleeperdb"
@@ -476,5 +479,179 @@ func TestListSeasonResultsPopulatesLeagueID(t *testing.T) {
 	}
 	if res.Seasons[1].Provider != ProviderSleeper || res.Seasons[1].LeagueID != 42 {
 		t.Fatalf("sleeper season = %+v; want LeagueID=42", res.Seasons[1])
+	}
+}
+
+type countingESPNStub struct {
+	leagues []db.League
+	calls   atomic.Int32
+	err     error
+}
+
+func (s *countingESPNStub) GetLeaguesAsc(context.Context, db.GetLeaguesAscParams) ([]db.League, error) {
+	s.calls.Add(1)
+	if s.err != nil {
+		return nil, s.err
+	}
+	return s.leagues, nil
+}
+
+type countingSleeperStub struct {
+	reports []sleeperdb.ListLeagueReportsRow
+	calls   atomic.Int32
+	err     error
+}
+
+func (s *countingSleeperStub) ListLeagueReports(context.Context) ([]sleeperdb.ListLeagueReportsRow, error) {
+	s.calls.Add(1)
+	if s.err != nil {
+		return nil, s.err
+	}
+	return s.reports, nil
+}
+
+func (s *countingSleeperStub) ListTeamsByLeague(context.Context, int64) ([]sleeperdb.Team, error) {
+	return nil, nil
+}
+
+func TestArchiveCacheHitExpiryInvalidateAndCloneIsolation(t *testing.T) {
+	now := time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC)
+	espn := &countingESPNStub{leagues: []db.League{{ID: 1, LeagueId: 747376, Year: 2021, TeamCount: 10}}}
+	sleeper := &countingSleeperStub{reports: []sleeperdb.ListLeagueReportsRow{
+		{LeagueID: 2, SleeperLeagueID: "main-2024", CanonicalLeagueID: "main-2024", Season: 2024, Name: "Main", TeamCount: 10},
+		{LeagueID: 3, SleeperLeagueID: "side-2024", Season: 2024, Name: "Side", TeamCount: 8},
+	}}
+	svc := New(espn, nil, sleeper, nil, nil, "main-2024")
+	svc.now = func() time.Time { return now }
+	svc.SetCacheTTL(5 * time.Minute)
+
+	got1, err := svc.ListCanonicalLeagueSummaries(context.Background())
+	if err != nil || len(got1.Leagues) != 2 {
+		t.Fatalf("call 1 = (%+v, %v); want 2 canonical leagues", got1, err)
+	}
+	// Mutating caller slice must NOT corrupt cache.
+	got1.Leagues[0].Name = "MUTATED"
+
+	now = now.Add(4 * time.Minute)
+	got2, err := svc.ListCanonicalLeagueSummaries(context.Background())
+	if err != nil || got2.Leagues[0].Name == "MUTATED" || espn.calls.Load() != 1 {
+		t.Fatalf("call 2 = (%+v, %v, calls=%d); want clean cached hit", got2, err, espn.calls.Load())
+	}
+
+	// Separate slot for full (non-canonical) summaries.
+	full, err := svc.ListLeagueSummaries(context.Background())
+	if err != nil || len(full.Leagues) != 3 || espn.calls.Load() != 2 {
+		t.Fatalf("full = (len=%d, err=%v, calls=%d); want 3 leagues and separate cache slot", len(full.Leagues), err, espn.calls.Load())
+	}
+
+	now = now.Add(2 * time.Minute)
+	if _, err := svc.ListCanonicalLeagueSummaries(context.Background()); err != nil || espn.calls.Load() != 3 {
+		t.Fatalf("expected TTL expiry reload; err=%v calls=%d", err, espn.calls.Load())
+	}
+
+	svc.InvalidateCache()
+	if _, err := svc.ListCanonicalLeagueSummaries(context.Background()); err != nil || espn.calls.Load() != 4 {
+		t.Fatalf("expected invalidation reload; err=%v calls=%d", err, espn.calls.Load())
+	}
+}
+
+func TestArchiveCacheSkipsErrorsAndTransientSleeperOutage(t *testing.T) {
+	t.Run("transient sleeper error not cached", func(t *testing.T) {
+		espn := &countingESPNStub{leagues: []db.League{{ID: 1, LeagueId: 747376, Year: 2021, TeamCount: 10}}}
+		sleeper := &countingSleeperStub{err: errors.New("sleeper down")}
+		svc := New(espn, nil, sleeper, nil, nil, "")
+		svc.SetCacheTTL(5 * time.Minute)
+
+		got1, err := svc.ListCanonicalLeagueSummaries(context.Background())
+		if err != nil || got1.SleeperAvailable {
+			t.Fatalf("call 1 = (%+v, %v); want degraded non-cached result", got1, err)
+		}
+		sleeper.err = nil
+		sleeper.reports = []sleeperdb.ListLeagueReportsRow{{LeagueID: 2, CanonicalLeagueID: "main", Season: 2024, Name: "Main"}}
+
+		got2, err := svc.ListCanonicalLeagueSummaries(context.Background())
+		if err != nil || !got2.SleeperAvailable || sleeper.calls.Load() != 2 {
+			t.Fatalf("call 2 = (%+v, %v, calls=%d); want fresh retry after outage", got2, err, sleeper.calls.Load())
+		}
+	})
+
+	t.Run("intentional nil sleeper IS cached", func(t *testing.T) {
+		espn := &countingESPNStub{leagues: []db.League{{ID: 1, LeagueId: 747376, Year: 2021, TeamCount: 10}}}
+		svc := New(espn, nil, nil, nil, nil, "")
+		svc.SetCacheTTL(5 * time.Minute)
+
+		if _, err := svc.ListCanonicalLeagueSummaries(context.Background()); err != nil {
+			t.Fatalf("call 1 err: %v", err)
+		}
+		if _, err := svc.ListCanonicalLeagueSummaries(context.Background()); err != nil {
+			t.Fatalf("call 2 err: %v", err)
+		}
+		if espn.calls.Load() != 1 {
+			t.Fatalf("calls = %d; want 1 cached hit for ESPN-only setup", espn.calls.Load())
+		}
+	})
+
+	t.Run("single-flight isolates cancelled caller", func(t *testing.T) {
+		started := make(chan struct{})
+		release := make(chan struct{})
+		espn := &blockingESPNStub{started: started, release: release}
+		svc := New(espn, nil, nil, nil, nil, "")
+		svc.SetCacheTTL(5 * time.Minute)
+
+		ctxCancel, cancel := context.WithCancel(context.Background())
+		cancelErrCh := make(chan error, 1)
+		go func() {
+			_, err := svc.ListCanonicalLeagueSummaries(ctxCancel)
+			cancelErrCh <- err
+		}()
+		<-started
+
+		var wg sync.WaitGroup
+		peerErrs := make(chan error, 4)
+		for i := 0; i < 4; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				res, err := svc.ListCanonicalLeagueSummaries(context.Background())
+				if err != nil {
+					peerErrs <- err
+					return
+				}
+				if len(res.Leagues) != 1 {
+					peerErrs <- errors.New("expected 1 league")
+				}
+			}()
+		}
+		cancel()
+		if err := <-cancelErrCh; !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancelled caller err = %v; want context.Canceled", err)
+		}
+		close(release)
+		wg.Wait()
+		close(peerErrs)
+		for err := range peerErrs {
+			t.Fatalf("peer error: %v", err)
+		}
+		if espn.calls.Load() != 1 {
+			t.Fatalf("calls = %d; want 1 coalesced flight", espn.calls.Load())
+		}
+	})
+}
+
+type blockingESPNStub struct {
+	started chan struct{}
+	release chan struct{}
+	calls   atomic.Int32
+}
+
+func (s *blockingESPNStub) GetLeaguesAsc(ctx context.Context, _ db.GetLeaguesAscParams) ([]db.League, error) {
+	if s.calls.Add(1) == 1 {
+		close(s.started)
+	}
+	select {
+	case <-s.release:
+		return []db.League{{ID: 1, LeagueId: 747376, Year: 2021, TeamCount: 10}}, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
 }
