@@ -3,15 +3,24 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/gorilla/sessions"
 	"golang.org/x/oauth2"
@@ -339,4 +348,158 @@ func TestHandleLogoutClearsSessionAndUsesProviderConfig(t *testing.T) {
 			t.Fatalf("got status %d; want 404", rr.Code)
 		}
 	})
+}
+
+func TestOIDCProviderFullFlowWithLocalIssuer(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatalf("GenerateKey: %v", err)
+	}
+	const kid = "test-kid-1"
+	const clientID = "local-client-id"
+	const clientSecret = "local-client-secret"
+
+	var mu sync.Mutex
+	codes := make(map[string]bool)
+	var oidcSrv *httptest.Server
+	oidcSrv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		issuer := oidcSrv.URL
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/.well-known/openid-configuration":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"issuer":                                issuer,
+				"authorization_endpoint":                issuer + "/authorize",
+				"token_endpoint":                        issuer + "/oauth/token",
+				"jwks_uri":                              issuer + "/jwks",
+				"end_session_endpoint":                  issuer + "/oidc/logout",
+				"id_token_signing_alg_values_supported": []string{"RS256"},
+				"response_types_supported":              []string{"code"},
+				"subject_types_supported":               []string{"public"},
+			})
+		case "/jwks":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"keys": []map[string]any{{
+					"kty": "RSA",
+					"kid": kid,
+					"alg": "RS256",
+					"use": "sig",
+					"n":   base64.RawURLEncoding.EncodeToString(key.PublicKey.N.Bytes()),
+					"e":   base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.PublicKey.E)).Bytes()),
+				}},
+			})
+		case "/authorize":
+			redirectURI := r.URL.Query().Get("redirect_uri")
+			state := r.URL.Query().Get("state")
+			code := "code-123"
+			mu.Lock()
+			codes[code] = true
+			mu.Unlock()
+			u, _ := url.Parse(redirectURI)
+			q := u.Query()
+			q.Set("code", code)
+			q.Set("state", state)
+			u.RawQuery = q.Encode()
+			http.Redirect(w, r, u.String(), http.StatusFound)
+		case "/oauth/token":
+			_ = r.ParseForm()
+			code := r.Form.Get("code")
+			mu.Lock()
+			valid := codes[code]
+			delete(codes, code)
+			mu.Unlock()
+			if !valid {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"error":"invalid_grant"}`))
+				return
+			}
+			now := time.Now().Unix()
+			hdr, _ := json.Marshal(map[string]string{"alg": "RS256", "typ": "JWT", "kid": kid})
+			claims, _ := json.Marshal(map[string]any{
+				"iss":   issuer,
+				"aud":   clientID,
+				"sub":   "oidc-user-1",
+				"email": "tester@example.local",
+				"name":  "Local Tester",
+				"iat":   now,
+				"exp":   now + 3600,
+			})
+			signingInput := base64.RawURLEncoding.EncodeToString(hdr) + "." + base64.RawURLEncoding.EncodeToString(claims)
+			sum := sha256.Sum256([]byte(signingInput))
+			sig, err := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, sum[:])
+			if err != nil {
+				t.Fatalf("SignPKCS1v15: %v", err)
+			}
+			idToken := signingInput + "." + base64.RawURLEncoding.EncodeToString(sig)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"access_token": "tok-123",
+				"token_type":   "Bearer",
+				"expires_in":   3600,
+				"id_token":     idToken,
+			})
+		case "/oidc/logout":
+			http.Redirect(w, r, r.URL.Query().Get("post_logout_redirect_uri"), http.StatusFound)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer oidcSrv.Close()
+
+	app := newTestApplication()
+	app.sessionStore = sessions.NewCookieStore([]byte("oidc-flow-test-key"))
+	app.authManager = NewAuthManager()
+	app.config.auth.baseCallbackURL = "http://127.0.0.1:4000"
+	provCfg := ProviderConfig{
+		Name:            "auth0",
+		ClientID:        clientID,
+		ClientSecret:    clientSecret,
+		Scopes:          []string{"openid", "profile", "email"},
+		BaseCallbackURL: app.config.auth.baseCallbackURL,
+		ExtraConfig:     map[string]string{"issuer": oidcSrv.URL},
+	}
+	app.config.auth.providers = map[string]ProviderConfig{"auth0": provCfg}
+	if err := app.authManager.RegisterProvider(context.Background(), provCfg); err != nil {
+		t.Fatalf("RegisterProvider: %v", err)
+	}
+	handler := app.routes()
+
+	// Step 1: /auth/auth0 redirects to local mock /authorize with state and sets cookie.
+	authReq := httptest.NewRequest(http.MethodGet, "/auth/auth0", nil)
+	authRR := httptest.NewRecorder()
+	handler.ServeHTTP(authRR, authReq)
+	if authRR.Code != http.StatusTemporaryRedirect {
+		t.Fatalf("/auth/auth0 status = %d; want 307", authRR.Code)
+	}
+	authzResp, err := (&http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Get(authRR.Header().Get("Location"))
+	if err != nil {
+		t.Fatalf("GET mock /authorize: %v", err)
+	}
+	_ = authzResp.Body.Close()
+	if authzResp.StatusCode != http.StatusFound {
+		t.Fatalf("mock /authorize status = %d; want 302", authzResp.StatusCode)
+	}
+
+	// Step 2: /auth/auth0/callback exchanges code, verifies RS256 ID token, sets authenticated session.
+	cbURL, _ := url.Parse(authzResp.Header.Get("Location"))
+	cbReq := httptest.NewRequest(http.MethodGet, cbURL.RequestURI(), nil)
+	for _, c := range authRR.Result().Cookies() {
+		cbReq.AddCookie(c)
+	}
+	cbRR := httptest.NewRecorder()
+	handler.ServeHTTP(cbRR, cbReq)
+	if cbRR.Code != http.StatusSeeOther || cbRR.Header().Get("Location") != "/app/home" {
+		t.Fatalf("callback = (%d, %q); want (303, /app/home) body=%s", cbRR.Code, cbRR.Header().Get("Location"), cbRR.Body.String())
+	}
+
+	// Step 3: /auth/auth0/logout clears session and redirects to mock /oidc/logout.
+	logoutReq := httptest.NewRequest(http.MethodGet, "/auth/auth0/logout", nil)
+	for _, c := range cbRR.Result().Cookies() {
+		logoutReq.AddCookie(c)
+	}
+	logoutRR := httptest.NewRecorder()
+	handler.ServeHTTP(logoutRR, logoutReq)
+	wantLogout := oidcSrv.URL + "/oidc/logout?client_id=" + clientID + "&post_logout_redirect_uri=" + url.QueryEscape(app.config.auth.baseCallbackURL)
+	if logoutRR.Code != http.StatusSeeOther || logoutRR.Header().Get("Location") != wantLogout {
+		t.Fatalf("logout = (%d, %q); want (303, %q)", logoutRR.Code, logoutRR.Header().Get("Location"), wantLogout)
+	}
 }

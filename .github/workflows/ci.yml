@@ -154,3 +154,151 @@ jobs:
           LIVE_DB_REQUIRED: "true"
           LIVE_EXPECT_SEED_FIXTURES: "true"
         run: go test -tags=live -race -vet=off -count=1 -v -run TestLiveDB ./cmd/api
+
+  e2e-browser:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Cache e2e npm dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-e2e-npm-${{ hashFiles('e2e/package-lock.json') }}
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('e2e/package-lock.json') }}
+
+      - name: Install Playwright and Chromium
+        run: |
+          npm ci --prefix e2e
+          npx --prefix e2e playwright install --with-deps chromium
+
+      - name: Ensure psql client
+        run: command -v psql >/dev/null || (sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client)
+
+      - name: Create and seed ephemeral test databases
+        env:
+          PGPASSWORD: ci
+        run: |
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U ci -d postgres -c "CREATE DATABASE fantasy_espn_clone;"
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U ci -d postgres -c "CREATE DATABASE sleeper_archive;"
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U ci -d fantasy_espn_clone -c "CREATE EXTENSION IF NOT EXISTS citext;"
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U ci -d fantasy_espn_clone -f db/schema/schema.sql
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U ci -d fantasy_espn_clone -f testdata/seed_espn.sql
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U ci -d sleeper_archive -f db/sleeper_schema/schema.sql
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U ci -d sleeper_archive -f testdata/seed_sleeper.sql
+
+      - name: Build production Docker image
+        run: docker build -t fantasy-football-archive:e2e --build-arg VERSION=e2e -f Dockerfile .
+
+      - name: Start mock OIDC server and app container
+        run: |
+          nohup node e2e/mock-oidc.mjs > /tmp/mock-oidc.log 2>&1 &
+          echo $! > /tmp/mock-oidc.pid
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:9999/healthz >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:9999/healthz >/dev/null || { cat /tmp/mock-oidc.log; exit 1; }
+
+          CFG_DIR=$(mktemp -d)
+          chmod 777 "$CFG_DIR"
+          echo "$CFG_DIR" > /tmp/e2e-cfg-dir
+          docker run -d --name ffa-e2e --network host \
+            -v "$CFG_DIR:/config" \
+            -e ENV=test \
+            -e PORT=4000 \
+            -e BASE_CALLBACK_URL=http://127.0.0.1:4000 \
+            -e AUTH0_ISSUER_URL=http://127.0.0.1:9999 \
+            -e AUTH0_CLIENT_ID=e2e-client \
+            -e AUTH0_CLIENT_SECRET=e2e-secret \
+            -e ESPN_DATABASE_URL="postgres://ci:ci@127.0.0.1:5432/fantasy_espn_clone?sslmode=disable" \
+            -e SLEEPER_DATABASE_URL="postgres://ci:ci@127.0.0.1:5432/sleeper_archive?sslmode=disable" \
+            -e SLEEPER_MAIN_LEAGUE_ID=main-2025 \
+            -e OWNER_IDENTITIES_FILE=/config/owner-identities.json \
+            -e DB_MAX_OPEN_CONNS=10 \
+            -e DB_MAX_IDLE_CONNS=5 \
+            -e DB_MAX_IDLE_TIME=5m \
+            -e REDIS_ADDR=127.0.0.1:6379 \
+            -e REDIS_PASSWORD="" \
+            -e REDIS_DB=0 \
+            -e ESPN_POSITION_LOOKUP_ENABLED=false \
+            fantasy-football-archive:e2e
+
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4000/api/v1/readyz >/dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "app container failed readiness check:"
+          docker logs ffa-e2e || true
+          cat /tmp/mock-oidc.log || true
+          exit 1
+
+      - name: Run Playwright E2E suite
+        env:
+          E2E_BASE_URL: http://127.0.0.1:4000
+        run: npm --prefix e2e test
+
+      - name: Print container logs on failure
+        if: failure()
+        run: |
+          docker logs ffa-e2e || true
+          cat /tmp/mock-oidc.log || true
+
+      - name: Upload Playwright report and traces on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-e2e-report
+          path: |
+            e2e/test-results/
+            e2e/playwright-report/
+          retention-days: 7
+
+      - name: Stop app container and mock OIDC server
+        if: always()
+        run: |
+          docker rm -f ffa-e2e || true
+          if [ -f /tmp/mock-oidc.pid ]; then
+            kill "$(cat /tmp/mock-oidc.pid)" || true
+          fi
+          if [ -f /tmp/e2e-cfg-dir ]; then
+            rm -rf "$(cat /tmp/e2e-cfg-dir)" || true
+          fi

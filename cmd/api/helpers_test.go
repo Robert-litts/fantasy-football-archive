@@ -66,6 +66,9 @@ func TestLoadEnvironmentFromSucceedsWithoutMailerOrSessionKey(t *testing.T) {
 	if cfg.statsCacheTTL != 5*time.Minute {
 		t.Fatalf("statsCacheTTL = %s; want 5m0s", cfg.statsCacheTTL)
 	}
+	if cfg.auth0IssuerURL != "https:///" {
+		t.Fatalf("auth0IssuerURL = %q; want https:///", cfg.auth0IssuerURL)
+	}
 }
 
 func TestLoadEnvironmentFromUsesDBURLFallbackAndParsesOptionalValues(t *testing.T) {
@@ -79,6 +82,7 @@ func TestLoadEnvironmentFromUsesDBURLFallbackAndParsesOptionalValues(t *testing.
 	env["OWNER_ALIASES_JSON"] = `{"Old Name":"New Name"}`
 	env["ESPN_POSITION_LOOKUP_ENABLED"] = "false"
 	env["STATS_CACHE_TTL"] = "2m"
+	env["AUTH0_DOMAIN"] = "tenant.example.com"
 
 	cfg, err := loadEnvironmentFrom(mapGetenv(env))
 	if err != nil {
@@ -109,6 +113,18 @@ func TestLoadEnvironmentFromUsesDBURLFallbackAndParsesOptionalValues(t *testing.
 	if cfg.statsCacheTTL != 2*time.Minute {
 		t.Fatalf("statsCacheTTL = %s; want 2m0s", cfg.statsCacheTTL)
 	}
+	if cfg.auth0IssuerURL != "https://tenant.example.com/" {
+		t.Fatalf("auth0IssuerURL = %q; want https://tenant.example.com/", cfg.auth0IssuerURL)
+	}
+
+	env["AUTH0_ISSUER_URL"] = "http://127.0.0.1:9999"
+	overrideCfg, err := loadEnvironmentFrom(mapGetenv(env))
+	if err != nil {
+		t.Fatalf("AUTH0_ISSUER_URL override returned error: %v", err)
+	}
+	if overrideCfg.auth0IssuerURL != "http://127.0.0.1:9999" {
+		t.Fatalf("override auth0IssuerURL = %q; want http://127.0.0.1:9999", overrideCfg.auth0IssuerURL)
+	}
 
 	env["STATS_CACHE_TTL"] = "0"
 	disabledCfg, err := loadEnvironmentFrom(mapGetenv(env))
@@ -138,6 +154,8 @@ func TestLoadEnvironmentFromRejectsMissingOrInvalidVars(t *testing.T) {
 		{name: "invalid ESPN_POSITION_LOOKUP_ENABLED", key: "ESPN_POSITION_LOOKUP_ENABLED", value: "maybe"},
 		{name: "invalid STATS_CACHE_TTL", key: "STATS_CACHE_TTL", value: "soon"},
 		{name: "negative STATS_CACHE_TTL", key: "STATS_CACHE_TTL", value: "-1m"},
+		{name: "malformed AUTH0_ISSUER_URL", key: "AUTH0_ISSUER_URL", value: "not-a-url"},
+		{name: "ftp AUTH0_ISSUER_URL", key: "AUTH0_ISSUER_URL", value: "ftp://issuer.example.com"},
 	}
 
 	for _, tc := range tests {
@@ -150,4 +168,14 @@ func TestLoadEnvironmentFromRejectsMissingOrInvalidVars(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("non-https AUTH0_ISSUER_URL rejected in production", func(t *testing.T) {
+		env := baseTestEnv()
+		env["ENV"] = "production"
+		env["AUTH0_ISSUER_URL"] = "http://127.0.0.1:9999"
+
+		if _, err := loadEnvironmentFrom(mapGetenv(env)); err == nil {
+			t.Fatal("expected error for http AUTH0_ISSUER_URL in production, got nil")
+		}
+	})
 }

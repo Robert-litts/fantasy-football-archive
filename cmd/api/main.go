@@ -147,7 +147,7 @@ func main() {
 			Scopes:          []string{"openid", "profile", "email"},
 			BaseCallbackURL: cfg.auth.baseCallbackURL,
 			ExtraConfig: map[string]string{
-				"issuer": fmt.Sprintf("https://%s/", os.Getenv("AUTH0_DOMAIN")),
+				"issuer": envCfg.auth0IssuerURL,
 			},
 		},
 	}

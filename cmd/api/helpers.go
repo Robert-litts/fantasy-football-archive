@@ -121,9 +121,10 @@ func parseOwnerAliasesJSON(raw string) (map[string]string, error) {
 }
 
 type envConfig struct {
-	sleeperLeagueID     string
-	sleeperMainLeagueID string
-	baseCallbackURL     string
+	sleeperLeagueID           string
+	sleeperMainLeagueID       string
+	auth0IssuerURL            string
+	baseCallbackURL           string
 	port                int
 	env                 string
 	ownerAliases        map[string]string
@@ -236,6 +237,21 @@ func loadEnvironmentFrom(getenv func(string) string) (envConfig, error) {
 		statsCacheTTL = parsed
 	}
 	cfg.statsCacheTTL = statsCacheTTL
+
+	if rawIssuer := strings.TrimSpace(getenv("AUTH0_ISSUER_URL")); rawIssuer != "" {
+		parsed, err := url.Parse(rawIssuer)
+		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+			return envConfig{}, errors.New("invalid AUTH0_ISSUER_URL: must be a valid http or https URL")
+		}
+		if strings.EqualFold(cfg.env, "production") && parsed.Scheme != "https" {
+			return envConfig{}, errors.New("invalid AUTH0_ISSUER_URL: https scheme is required in production")
+		}
+		cfg.auth0IssuerURL = rawIssuer
+	} else if domain := strings.TrimSpace(getenv("AUTH0_DOMAIN")); domain != "" {
+		cfg.auth0IssuerURL = fmt.Sprintf("https://%s/", domain)
+	} else {
+		cfg.auth0IssuerURL = "https:///"
+	}
 
 	return cfg, nil
 }
