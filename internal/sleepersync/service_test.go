@@ -3,6 +3,7 @@ package sleepersync
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -148,6 +149,8 @@ type fakeStore struct {
 	nextLeagueID int64
 	nextTeamID   int64
 	nextPlayerID int64
+	nextRunID    int64
+	now          func() time.Time
 
 	players       map[string]sleeperdb.Player
 	leagues       map[string]sleeperdb.League
@@ -157,10 +160,15 @@ type fakeStore struct {
 	matchups      map[string]sleeperdb.Matchup
 	brackets      map[string]sleeperdb.PlayoffBracketMatchup
 	leagueByIDMap map[int64]string
+	syncRuns      []sleeperdb.SleeperSyncRun
 }
 
-func newFakeStore() *fakeStore {
+func newFakeStore(now func() time.Time) *fakeStore {
+	if now == nil {
+		now = time.Now
+	}
 	return &fakeStore{
+		now:           now,
 		players:       make(map[string]sleeperdb.Player),
 		leagues:       make(map[string]sleeperdb.League),
 		teams:         make(map[string]sleeperdb.Team),
@@ -172,8 +180,84 @@ func newFakeStore() *fakeStore {
 	}
 }
 
+func (f *fakeStore) ListLeagues(context.Context) ([]sleeperdb.League, error) {
+	out := make([]sleeperdb.League, 0, len(f.leagues))
+	for _, l := range f.leagues {
+		out = append(out, l)
+	}
+	return out, nil
+}
+
 func (f *fakeStore) ListLeagueReports(context.Context) ([]sleeperdb.ListLeagueReportsRow, error) {
-	return nil, nil
+	out := make([]sleeperdb.ListLeagueReportsRow, 0, len(f.leagues))
+	for _, l := range f.leagues {
+		r := sleeperdb.ListLeagueReportsRow{
+			LeagueID:          l.ID,
+			SleeperLeagueID:   l.SleeperLeagueID,
+			CanonicalLeagueID: l.CanonicalLeagueID.String,
+			Season:            l.Season,
+			Name:              l.Name,
+			Status:            l.Status,
+			TotalRosters:      l.TotalRosters,
+		}
+		standingCounts := make(map[int32]int)
+		for _, t := range f.teams {
+			if t.LeagueID != l.ID {
+				continue
+			}
+			r.TeamCount++
+			if t.FinalStanding == 1 && r.ChampionTeamName == "" {
+				r.ChampionTeamName = t.TeamName
+			}
+			if t.FinalStanding == 2 && r.RunnerUpTeamName == "" {
+				r.RunnerUpTeamName = t.TeamName
+			}
+			if t.FinalStanding == 0 {
+				r.MissingFinalStandingCount++
+			} else {
+				standingCounts[t.FinalStanding]++
+			}
+		}
+		for _, c := range standingCounts {
+			if c > 1 {
+				r.DuplicateFinalStandingCount++
+			}
+		}
+		for _, d := range f.drafts {
+			if d.LeagueID == l.ID {
+				r.DraftPickCount++
+			}
+		}
+		for _, m := range f.matchups {
+			if m.LeagueID != l.ID {
+				continue
+			}
+			r.MatchupEntryCount++
+			if r.MatchupMinWeek == 0 || m.Week < r.MatchupMinWeek {
+				r.MatchupMinWeek = m.Week
+			}
+			if m.Week > r.MatchupMaxWeek {
+				r.MatchupMaxWeek = m.Week
+			}
+		}
+		for _, re := range f.rosters {
+			if re.LeagueID != l.ID {
+				continue
+			}
+			if re.Week == 0 {
+				r.CurrentRosterEntryCount++
+			} else {
+				r.WeeklyRosterEntryCount++
+			}
+		}
+		for _, b := range f.brackets {
+			if b.LeagueID == l.ID {
+				r.PlayoffBracketMatchupCount++
+			}
+		}
+		out = append(out, r)
+	}
+	return out, nil
 }
 
 func (f *fakeStore) UpsertPlayer(_ context.Context, arg sleeperdb.UpsertPlayerParams) (sleeperdb.Player, error) {
@@ -211,15 +295,24 @@ func (f *fakeStore) GetPlayerBySleeperID(_ context.Context, sleeperID string) (s
 func (f *fakeStore) UpsertLeague(_ context.Context, arg sleeperdb.UpsertLeagueParams) (sleeperdb.League, error) {
 	existing, ok := f.leagues[arg.SleeperLeagueID]
 	id := existing.ID
+	prev := arg.PreviousLeagueID
+	canon := arg.CanonicalLeagueID
 	if !ok {
 		f.nextLeagueID++
 		id = f.nextLeagueID
+	} else {
+		if !prev.Valid {
+			prev = existing.PreviousLeagueID
+		}
+		if !canon.Valid {
+			canon = existing.CanonicalLeagueID
+		}
 	}
 	l := sleeperdb.League{
 		ID:                id,
 		SleeperLeagueID:   arg.SleeperLeagueID,
-		PreviousLeagueID:  arg.PreviousLeagueID,
-		CanonicalLeagueID: arg.CanonicalLeagueID,
+		PreviousLeagueID:  prev,
+		CanonicalLeagueID: canon,
 		Season:            arg.Season,
 		Name:              arg.Name,
 		Status:            arg.Status,
@@ -394,6 +487,76 @@ func (f *fakeStore) UpsertPlayoffBracketMatchup(_ context.Context, arg sleeperdb
 	return b, nil
 }
 
+func (f *fakeStore) CreateSyncRun(_ context.Context, arg sleeperdb.CreateSyncRunParams) (sleeperdb.SleeperSyncRun, error) {
+	f.nextRunID++
+	run := sleeperdb.SleeperSyncRun{
+		ID:        f.nextRunID,
+		Mode:      arg.Mode,
+		Status:    arg.Status,
+		StartedAt: f.now(),
+	}
+	f.syncRuns = append(f.syncRuns, run)
+	return run, nil
+}
+
+func (f *fakeStore) FinishSyncRun(_ context.Context, arg sleeperdb.FinishSyncRunParams) (sleeperdb.SleeperSyncRun, error) {
+	for i := range f.syncRuns {
+		if f.syncRuns[i].ID == arg.ID {
+			f.syncRuns[i].Status = arg.Status
+			f.syncRuns[i].FinishedAt = sql.NullTime{Time: f.now(), Valid: true}
+			f.syncRuns[i].PlayersSynced = arg.PlayersSynced
+			f.syncRuns[i].LeaguesSynced = arg.LeaguesSynced
+			f.syncRuns[i].TeamsSynced = arg.TeamsSynced
+			f.syncRuns[i].CurrentRosterEntriesSynced = arg.CurrentRosterEntriesSynced
+			f.syncRuns[i].DraftPicksSynced = arg.DraftPicksSynced
+			f.syncRuns[i].MatchupEntriesSynced = arg.MatchupEntriesSynced
+			f.syncRuns[i].WeeklyRosterEntriesSynced = arg.WeeklyRosterEntriesSynced
+			f.syncRuns[i].PlayoffBracketMatchupsSynced = arg.PlayoffBracketMatchupsSynced
+			f.syncRuns[i].SkippedCompleteLeagues = arg.SkippedCompleteLeagues
+			f.syncRuns[i].PlayersRefreshed = arg.PlayersRefreshed
+			f.syncRuns[i].ErrorMessage = arg.ErrorMessage
+			return f.syncRuns[i], nil
+		}
+	}
+	return sleeperdb.SleeperSyncRun{}, sql.ErrNoRows
+}
+
+func (f *fakeStore) GetLatestSuccessfulPlayersSync(context.Context) (sleeperdb.SleeperSyncRun, error) {
+	for i := len(f.syncRuns) - 1; i >= 0; i-- {
+		r := f.syncRuns[i]
+		if r.Status == "succeeded" && r.PlayersRefreshed && r.FinishedAt.Valid {
+			return r, nil
+		}
+	}
+	return sleeperdb.SleeperSyncRun{}, sql.ErrNoRows
+}
+
+func (f *fakeStore) ListRecentSyncRuns(_ context.Context, limit int32) ([]sleeperdb.SleeperSyncRun, error) {
+	out := make([]sleeperdb.SleeperSyncRun, 0, len(f.syncRuns))
+	for i := len(f.syncRuns) - 1; i >= 0 && int32(len(out)) < limit; i-- {
+		out = append(out, f.syncRuns[i])
+	}
+	return out, nil
+}
+
+type fakeLocker struct {
+	locked   bool
+	lockErr  error
+	unlocks  int
+	tryCalls int
+}
+
+func (l *fakeLocker) TryLock(context.Context) (func(), bool, error) {
+	l.tryCalls++
+	if l.lockErr != nil {
+		return nil, false, l.lockErr
+	}
+	if !l.locked {
+		return nil, false, nil
+	}
+	return func() { l.unlocks++ }, true, nil
+}
+
 func TestArchiveBasicEndToEndAndIdempotent(t *testing.T) {
 	var userLeagueCalls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -451,7 +614,7 @@ func TestArchiveBasicEndToEndAndIdempotent(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	store := newFakeStore()
+	store := newFakeStore(nil)
 	svc := NewService(Config{
 		SleeperUserID:       "u1",
 		SleeperMainLeagueID: "l2025",
@@ -473,16 +636,15 @@ func TestArchiveBasicEndToEndAndIdempotent(t *testing.T) {
 		MatchupEntries:         8,
 		WeeklyRosterEntries:    8,
 		PlayoffBracketMatchups: 2,
+		PlayersRefreshed:       true,
 	}
 	if first != want {
 		t.Fatalf("first summary = %+v, want %+v", first, want)
 	}
-	// Backfill plan is fetched once per ArchiveBasic call (2 seasons).
 	if got := userLeagueCalls.Load(); got != 2 {
 		t.Fatalf("user league calls = %d, want 2", got)
 	}
 
-	// Verify lineage stamped both seasons with canonical id l2025.
 	for _, lid := range []string{"l2024", "l2025"} {
 		l := store.leagues[lid]
 		if !l.CanonicalLeagueID.Valid || l.CanonicalLeagueID.String != "l2025" {
@@ -490,7 +652,6 @@ func TestArchiveBasicEndToEndAndIdempotent(t *testing.T) {
 		}
 	}
 
-	// Verify bracket placement flipped final standings (roster 2 won championship!).
 	l2025ID := store.leagues["l2025"].ID
 	t1 := store.teams[fmt.Sprintf("%d:1", l2025ID)]
 	t2 := store.teams[fmt.Sprintf("%d:2", l2025ID)]
@@ -498,7 +659,6 @@ func TestArchiveBasicEndToEndAndIdempotent(t *testing.T) {
 		t.Fatalf("final standings: roster1=%d roster2=%d; want 2, 1", t1.FinalStanding, t2.FinalStanding)
 	}
 
-	// Run a second time to verify idempotency.
 	second, err := svc.ArchiveBasic(ctx)
 	if err != nil {
 		t.Fatalf("second ArchiveBasic: %v", err)
@@ -511,5 +671,260 @@ func TestArchiveBasicEndToEndAndIdempotent(t *testing.T) {
 		len(store.rosters) != 12 {
 		t.Fatalf("unexpected store sizes after rerun: players=%d leagues=%d teams=%d drafts=%d matchups=%d brackets=%d rosters=%d",
 			len(store.players), len(store.leagues), len(store.teams), len(store.drafts), len(store.matchups), len(store.brackets), len(store.rosters))
+	}
+}
+
+func TestBidirectionalLineageStampsAncestorsAndDescendantsOnly(t *testing.T) {
+	store := newFakeStore(nil)
+	ctx := context.Background()
+	leagues := []sleeper.League{
+		{LeagueID: "l2024", Season: "2024", Name: "2024"},
+		{LeagueID: "l2025", Season: "2025", PreviousLeagueID: "l2024", Name: "2025"},
+		{LeagueID: "l2026", Season: "2026", PreviousLeagueID: "l2025", Name: "2026"},
+		{LeagueID: "l2027", Season: "2027", PreviousLeagueID: "l2026", Name: "2027"},
+		{LeagueID: "side-2026", Season: "2026", Name: "Side League"},
+	}
+	for _, l := range leagues {
+		if _, err := store.UpsertLeague(ctx, upsertLeagueParams(l, 2024)); err != nil {
+			t.Fatalf("upsert %s: %v", l.LeagueID, err)
+		}
+	}
+
+	svc := NewService(Config{SleeperMainLeagueID: "l2025"}, nil, store)
+	if err := svc.syncLeagueLineage(ctx); err != nil {
+		t.Fatalf("syncLeagueLineage: %v", err)
+	}
+
+	for _, id := range []string{"l2024", "l2025", "l2026", "l2027"} {
+		l := store.leagues[id]
+		if !l.CanonicalLeagueID.Valid || l.CanonicalLeagueID.String != "l2025" {
+			t.Fatalf("%s CanonicalLeagueID = %#v, want l2025", id, l.CanonicalLeagueID)
+		}
+	}
+	if store.leagues["side-2026"].CanonicalLeagueID.Valid {
+		t.Fatalf("side-2026 should stay unstamped, got %#v", store.leagues["side-2026"].CanonicalLeagueID)
+	}
+}
+
+func TestIncrementalSyncAutoDiscoveryTTLFreezingAndPreDraft(t *testing.T) {
+	now := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
+	var (
+		league2025Status atomic.Value
+		league2024Calls  atomic.Int32
+		league2025Calls  atomic.Int32
+		playersCalls     atomic.Int32
+	)
+	league2025Status.Store("in_season")
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/state/nfl":
+			_, _ = w.Write([]byte(`{"season":"2026","season_type":"pre","week":0}`))
+		case "/players/nfl":
+			playersCalls.Add(1)
+			_, _ = w.Write([]byte(`{
+				"p1":{"player_id":"p1","first_name":"Pat","last_name":"One","position":"QB"},
+				"p2":{"player_id":"p2","first_name":"Sam","last_name":"Two","position":"RB"}
+			}`))
+		case "/user/u1/leagues/nfl/2024":
+			_, _ = w.Write([]byte(`[{"league_id":"l2024","season":"2024","name":"Main 2024","status":"complete","total_rosters":2,"settings":{"playoff_week_start":2}}]`))
+		case "/user/u1/leagues/nfl/2025":
+			status := league2025Status.Load().(string)
+			_, _ = fmt.Fprintf(w, `[{"league_id":"l2025","previous_league_id":"l2024","season":"2025","name":"Main 2025","status":%q,"total_rosters":2,"settings":{"playoff_week_start":2}}]`, status)
+		case "/user/u1/leagues/nfl/2026":
+			_, _ = w.Write([]byte(`[{"league_id":"l2026","previous_league_id":"l2025","season":"2026","name":"Main 2026","status":"pre_draft","total_rosters":2}]`))
+		case "/league/l2024/users":
+			league2024Calls.Add(1)
+			_, _ = w.Write([]byte(`[{"user_id":"u1","display_name":"Alice"},{"user_id":"u2","display_name":"Bob"}]`))
+		case "/league/l2024/rosters":
+			league2024Calls.Add(1)
+			_, _ = w.Write([]byte(`[{"roster_id":1,"owner_id":"u1","players":["p1"],"starters":["p1"],"settings":{"wins":10,"losses":4}},{"roster_id":2,"owner_id":"u2","players":["p2"],"starters":["p2"],"settings":{"wins":4,"losses":10}}]`))
+		case "/league/l2024/drafts":
+			league2024Calls.Add(1)
+			_, _ = w.Write([]byte(`[{"draft_id":"d2024"}]`))
+		case "/draft/d2024/picks":
+			league2024Calls.Add(1)
+			_, _ = w.Write([]byte(`[{"player_id":"p1","roster_id":1,"round":1,"pick_no":1},{"player_id":"p2","roster_id":2,"round":1,"pick_no":2}]`))
+		case "/league/l2024/matchups/1":
+			league2024Calls.Add(1)
+			_, _ = w.Write([]byte(`[{"roster_id":1,"matchup_id":1,"points":100,"players":["p1"],"starters":["p1"]},{"roster_id":2,"matchup_id":1,"points":90,"players":["p2"],"starters":["p2"]}]`))
+		case "/league/l2024/matchups/2":
+			league2024Calls.Add(1)
+			_, _ = w.Write([]byte(`[]`))
+		case "/league/l2024/winners_bracket":
+			league2024Calls.Add(1)
+			_, _ = w.Write([]byte(`[{"r":1,"m":1,"t1":1,"t2":2,"w":1,"l":2,"p":1}]`))
+		case "/league/l2024/losers_bracket":
+			league2024Calls.Add(1)
+			_, _ = w.Write([]byte(`[]`))
+		case "/league/l2025/users":
+			league2025Calls.Add(1)
+			_, _ = w.Write([]byte(`[{"user_id":"u1","display_name":"Alice"},{"user_id":"u2","display_name":"Bob"}]`))
+		case "/league/l2025/rosters":
+			league2025Calls.Add(1)
+			_, _ = w.Write([]byte(`[{"roster_id":1,"owner_id":"u1","players":["p1"],"starters":["p1"],"settings":{"wins":8,"losses":6}},{"roster_id":2,"owner_id":"u2","players":["p2"],"starters":["p2"],"settings":{"wins":6,"losses":8}}]`))
+		case "/league/l2025/drafts":
+			league2025Calls.Add(1)
+			_, _ = w.Write([]byte(`[{"draft_id":"d2025"}]`))
+		case "/draft/d2025/picks":
+			league2025Calls.Add(1)
+			_, _ = w.Write([]byte(`[{"player_id":"p1","roster_id":1,"round":1,"pick_no":1},{"player_id":"p2","roster_id":2,"round":1,"pick_no":2}]`))
+		case "/league/l2025/matchups/1":
+			league2025Calls.Add(1)
+			_, _ = w.Write([]byte(`[{"roster_id":1,"matchup_id":1,"points":110,"players":["p1"],"starters":["p1"]},{"roster_id":2,"matchup_id":1,"points":95,"players":["p2"],"starters":["p2"]}]`))
+		case "/league/l2025/matchups/2":
+			league2025Calls.Add(1)
+			_, _ = w.Write([]byte(`[]`))
+		case "/league/l2025/winners_bracket":
+			league2025Calls.Add(1)
+			if league2025Status.Load().(string) == "complete" {
+				_, _ = w.Write([]byte(`[{"r":1,"m":1,"t1":1,"t2":2,"w":2,"l":1,"p":1}]`))
+			} else {
+				_, _ = w.Write([]byte(`[]`))
+			}
+		case "/league/l2025/losers_bracket":
+			league2025Calls.Add(1)
+			_, _ = w.Write([]byte(`[]`))
+		case "/league/l2026/users", "/league/l2026/rosters", "/league/l2026/drafts",
+			"/league/l2026/matchups/1", "/league/l2026/winners_bracket", "/league/l2026/losers_bracket":
+			_, _ = w.Write([]byte(`[]`))
+		default:
+			http.Error(w, "unexpected path "+r.URL.Path, http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	store := newFakeStore(func() time.Time { return now })
+	svc := NewService(Config{
+		SleeperUserID:       "u1",
+		SleeperMainLeagueID: "l2025",
+		StartSeason:         2024,
+		EndSeason:           0, // auto-discover 2026 via /state/nfl
+		PlayersRefreshTTL:   24 * time.Hour,
+	}, sleeper.NewClient(srv.URL, 5*time.Second), store)
+	svc.SetNowFunc(func() time.Time { return now })
+
+	ctx := context.Background()
+
+	// Run 1: refreshes players, syncs l2024 (complete), l2025 (in_season), l2026 (pre_draft).
+	r1, err := svc.RunTracked(ctx, "incremental")
+	if err != nil {
+		t.Fatalf("run 1: %v", err)
+	}
+	if !r1.PlayersRefreshed || r1.Players != 2 || r1.Leagues != 3 || r1.SkippedCompleteLeagues != 0 {
+		t.Fatalf("unexpected run 1 summary: %+v", r1)
+	}
+	if store.leagues["l2026"].CanonicalLeagueID.String != "l2025" {
+		t.Fatalf("expected l2026 to auto-inherit canonical id l2025, got %#v", store.leagues["l2026"].CanonicalLeagueID)
+	}
+
+	// Run 2 (+1h): skips players & l2024, completes l2025, re-checks pre_draft l2026.
+	now = now.Add(1 * time.Hour)
+	league2025Status.Store("complete")
+	league2024Calls.Store(0)
+	league2025Calls.Store(0)
+
+	r2, err := svc.RunTracked(ctx, "incremental")
+	if err != nil {
+		t.Fatalf("run 2: %v", err)
+	}
+	if r2.PlayersRefreshed || playersCalls.Load() != 1 {
+		t.Fatalf("expected players refresh skipped on run 2; refreshed=%t calls=%d", r2.PlayersRefreshed, playersCalls.Load())
+	}
+	if r2.SkippedCompleteLeagues != 1 || r2.Leagues != 2 || league2024Calls.Load() != 0 || league2025Calls.Load() == 0 {
+		t.Fatalf("unexpected run 2 summary=%+v l2024Calls=%d l2025Calls=%d", r2, league2024Calls.Load(), league2025Calls.Load())
+	}
+
+	// Run 3 (+25h): refreshes players again, skips both completed l2024 & l2025.
+	now = now.Add(25 * time.Hour)
+	league2024Calls.Store(0)
+	league2025Calls.Store(0)
+
+	r3, err := svc.RunTracked(ctx, "incremental")
+	if err != nil {
+		t.Fatalf("run 3: %v", err)
+	}
+	if !r3.PlayersRefreshed || playersCalls.Load() != 2 {
+		t.Fatalf("expected players refresh on run 3; refreshed=%t calls=%d", r3.PlayersRefreshed, playersCalls.Load())
+	}
+	if r3.SkippedCompleteLeagues != 2 || r3.Leagues != 1 || league2024Calls.Load() != 0 || league2025Calls.Load() != 0 {
+		t.Fatalf("unexpected run 3 summary=%+v l2024Calls=%d l2025Calls=%d", r3, league2024Calls.Load(), league2025Calls.Load())
+	}
+}
+
+func TestRunTrackedLockContentionAndOutagePreservesArchive(t *testing.T) {
+	now := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
+	var apiCalls atomic.Int32
+	var outage atomic.Bool
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		apiCalls.Add(1)
+		if outage.Load() {
+			http.Error(w, "service unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/players/nfl":
+			_, _ = w.Write([]byte(`{"p1":{"player_id":"p1","first_name":"Pat","last_name":"One"}}`))
+		case "/user/u1/leagues/nfl/2025":
+			_, _ = w.Write([]byte(`[{"league_id":"l2025","season":"2025","name":"Main 2025","status":"in_season","total_rosters":1}]`))
+		case "/league/l2025/users":
+			_, _ = w.Write([]byte(`[{"user_id":"u1","display_name":"Alice"}]`))
+		case "/league/l2025/rosters":
+			_, _ = w.Write([]byte(`[{"roster_id":1,"owner_id":"u1","players":["p1"],"starters":["p1"],"settings":{"wins":1,"losses":0}}]`))
+		default:
+			_, _ = w.Write([]byte(`[]`))
+		}
+	}))
+	defer srv.Close()
+
+	store := newFakeStore(func() time.Time { return now })
+	svc := NewService(Config{
+		SleeperUserID:       "u1",
+		SleeperMainLeagueID: "l2025",
+		StartSeason:         2025,
+		EndSeason:           2025,
+	}, sleeper.NewClient(srv.URL, 5*time.Second), store)
+	svc.SetNowFunc(func() time.Time { return now })
+
+	// Lock held elsewhere: returns ErrSyncLocked with zero API calls and zero run rows.
+	contended := &fakeLocker{locked: false}
+	svc.SetLocker(contended)
+	if _, err := svc.RunTracked(context.Background(), "incremental"); !errors.Is(err, ErrSyncLocked) {
+		t.Fatalf("expected ErrSyncLocked, got %v", err)
+	}
+	if apiCalls.Load() != 0 || len(store.syncRuns) != 0 {
+		t.Fatalf("contended run touched API (%d) or recorded run (%d)", apiCalls.Load(), len(store.syncRuns))
+	}
+
+	// Acquire lock and archive initial data.
+	free := &fakeLocker{locked: true}
+	svc.SetLocker(free)
+	if _, err := svc.RunTracked(context.Background(), "incremental"); err != nil {
+		t.Fatalf("initial run: %v", err)
+	}
+	if free.unlocks != 1 || len(store.leagues) != 1 || len(store.teams) != 1 {
+		t.Fatalf("unexpected state after initial run: unlocks=%d leagues=%d teams=%d", free.unlocks, len(store.leagues), len(store.teams))
+	}
+
+	// Simulate Sleeper outage: run fails, records error, existing archive preserved intact.
+	outage.Store(true)
+	if _, err := svc.RunTracked(context.Background(), "incremental"); err == nil {
+		t.Fatal("expected outage run to return error")
+	}
+	if free.unlocks != 2 {
+		t.Fatalf("expected unlock on failure, got %d", free.unlocks)
+	}
+	runs, err := svc.RecentSyncRuns(context.Background(), 5)
+	if err != nil || len(runs) != 2 {
+		t.Fatalf("RecentSyncRuns = (len=%d, err=%v), want 2", len(runs), err)
+	}
+	if runs[0].Status != "failed" || !strings.Contains(runs[0].ErrorMessage, "503") {
+		t.Fatalf("expected latest run failed with 503, got %+v", runs[0])
+	}
+	if len(store.leagues) != 1 || len(store.teams) != 1 || len(store.players) != 1 {
+		t.Fatalf("outage altered preserved archive: leagues=%d teams=%d players=%d", len(store.leagues), len(store.teams), len(store.players))
 	}
 }

@@ -91,6 +91,7 @@ func TestSleeperSyncWriterToReaderIntegration(t *testing.T) {
 		"00001_init.sql",
 		"00002_playoff_brackets.sql",
 		"00003_league_lineage.sql",
+		"00004_sync_runs.sql",
 	}
 	for _, name := range migrations {
 		path := filepath.Join("..", "..", "db", "sleeper_migrations", name)
@@ -100,9 +101,36 @@ func TestSleeperSyncWriterToReaderIntegration(t *testing.T) {
 		}
 	}
 
+	// EnsureSyncRunsSchema must be idempotent on an already migrated DB.
+	for i := 0; i < 2; i++ {
+		if err := EnsureSyncRunsSchema(ctx, conn); err != nil {
+			t.Fatalf("EnsureSyncRunsSchema attempt %d: %v", i+1, err)
+		}
+	}
+
+	// Verify session-pinned Postgres advisory locker contention and release.
+	locker := NewPostgresLocker(conn)
+	unlock1, locked1, err := locker.TryLock(ctx)
+	if err != nil || !locked1 {
+		t.Fatalf("first TryLock = (locked=%t, err=%v), want true, nil", locked1, err)
+	}
+	_, locked2, err := locker.TryLock(ctx)
+	if err != nil || locked2 {
+		t.Fatalf("concurrent TryLock = (locked=%t, err=%v), want false, nil", locked2, err)
+	}
+	unlock1()
+	unlock1() // idempotent
+	unlock3, locked3, err := locker.TryLock(ctx)
+	if err != nil || !locked3 {
+		t.Fatalf("post-unlock TryLock = (locked=%t, err=%v), want true, nil", locked3, err)
+	}
+	unlock3()
+
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
+		case "/state/nfl":
+			_, _ = w.Write([]byte(`{"season":"2026","season_type":"regular","week":1}`))
 		case "/players/nfl":
 			_, _ = w.Write([]byte(`{
 				"p1":{"player_id":"p1","espn_id":"4040715","first_name":"Pat","last_name":"One","position":"QB","team":"KC","fantasy_positions":["QB"],"age":29},
@@ -114,14 +142,16 @@ func TestSleeperSyncWriterToReaderIntegration(t *testing.T) {
 			_, _ = w.Write([]byte(`[{"league_id":"l2024","season":"2024","name":"Sync Main 2024","status":"complete","sport":"nfl","total_rosters":4,"settings":{"playoff_week_start":2}}]`))
 		case "/user/u1/leagues/nfl/2025":
 			_, _ = w.Write([]byte(`[{"league_id":"l2025","previous_league_id":"l2024","season":"2025","name":"Sync Main 2025","status":"complete","sport":"nfl","total_rosters":4,"settings":{"playoff_week_start":2}}]`))
-		case "/league/l2024/users", "/league/l2025/users":
+		case "/user/u1/leagues/nfl/2026":
+			_, _ = w.Write([]byte(`[{"league_id":"l2026","previous_league_id":"l2025","season":"2026","name":"Sync Main 2026","status":"in_season","sport":"nfl","total_rosters":4,"settings":{"playoff_week_start":2}}]`))
+		case "/league/l2024/users", "/league/l2025/users", "/league/l2026/users":
 			_, _ = w.Write([]byte(`[
 				{"user_id":"u1","username":"alice","display_name":"Alice","metadata":{"team_name":"Alpha"}},
 				{"user_id":"u2","username":"bob","display_name":"Bob","metadata":{"team_name":"Beta"}},
 				{"user_id":"u3","username":"carol","display_name":"Carol","metadata":{"team_name":"Gamma"}},
 				{"user_id":"u4","username":"dave","display_name":"Dave","metadata":{"team_name":"Delta"}}
 			]`))
-		case "/league/l2024/rosters", "/league/l2025/rosters":
+		case "/league/l2024/rosters", "/league/l2025/rosters", "/league/l2026/rosters":
 			_, _ = w.Write([]byte(`[
 				{"roster_id":1,"owner_id":"u1","players":["p1"],"starters":["p1"],"settings":{"wins":11,"losses":3,"fpts":1400,"fpts_decimal":10}},
 				{"roster_id":2,"owner_id":"u2","players":["p2"],"starters":["p2"],"settings":{"wins":9,"losses":5,"fpts":1300,"fpts_decimal":20}},
@@ -132,14 +162,16 @@ func TestSleeperSyncWriterToReaderIntegration(t *testing.T) {
 			_, _ = w.Write([]byte(`[{"draft_id":"d2024","league_id":"l2024"}]`))
 		case "/league/l2025/drafts":
 			_, _ = w.Write([]byte(`[{"draft_id":"d2025","league_id":"l2025"}]`))
-		case "/draft/d2024/picks", "/draft/d2025/picks":
+		case "/league/l2026/drafts":
+			_, _ = w.Write([]byte(`[{"draft_id":"d2026","league_id":"l2026"}]`))
+		case "/draft/d2024/picks", "/draft/d2025/picks", "/draft/d2026/picks":
 			_, _ = w.Write([]byte(`[
 				{"player_id":"p1","roster_id":1,"picked_by":"u1","round":1,"draft_slot":1,"pick_no":1},
 				{"player_id":"p2","roster_id":2,"picked_by":"u2","round":1,"draft_slot":2,"pick_no":2},
 				{"player_id":"p3","roster_id":3,"picked_by":"u3","round":1,"draft_slot":3,"pick_no":3},
 				{"player_id":"p4","roster_id":4,"picked_by":"u4","round":1,"draft_slot":4,"pick_no":4}
 			]`))
-		case "/league/l2024/matchups/1", "/league/l2025/matchups/1":
+		case "/league/l2024/matchups/1", "/league/l2025/matchups/1", "/league/l2026/matchups/1":
 			_, _ = w.Write([]byte(`[
 				{"roster_id":1,"matchup_id":1,"points":120.5,"players":["p1"],"starters":["p1"]},
 				{"roster_id":2,"matchup_id":1,"points":101.25,"players":["p2"],"starters":["p2"]},
@@ -153,7 +185,7 @@ func TestSleeperSyncWriterToReaderIntegration(t *testing.T) {
 				{"roster_id":3,"matchup_id":2,"points":112.0,"players":["p3"],"starters":["p3"]},
 				{"roster_id":4,"matchup_id":2,"points":99.0,"players":["p4"],"starters":["p4"]}
 			]`))
-		case "/league/l2024/matchups/3", "/league/l2025/matchups/3":
+		case "/league/l2026/matchups/2", "/league/l2024/matchups/3", "/league/l2025/matchups/3":
 			_, _ = w.Write([]byte(`[]`))
 		case "/league/l2024/winners_bracket", "/league/l2025/winners_bracket":
 			_, _ = w.Write([]byte(`[
@@ -164,6 +196,8 @@ func TestSleeperSyncWriterToReaderIntegration(t *testing.T) {
 			_, _ = w.Write([]byte(`[
 				{"r":1,"m":1,"t1":3,"t2":4,"w":3,"l":4}
 			]`))
+		case "/league/l2026/winners_bracket", "/league/l2026/losers_bracket":
+			_, _ = w.Write([]byte(`[]`))
 		default:
 			http.Error(w, fmt.Sprintf("unexpected request %s", r.URL.Path), http.StatusNotFound)
 		}
@@ -175,48 +209,87 @@ func TestSleeperSyncWriterToReaderIntegration(t *testing.T) {
 		SleeperUserID:       "u1",
 		SleeperMainLeagueID: "l2025",
 		StartSeason:         2024,
-		EndSeason:           2025,
+		EndSeason:           0, // auto-discover 2026 via /state/nfl
+		PlayersRefreshTTL:   24 * time.Hour,
 	}, sleeper.NewClient(srv.URL, 5*time.Second), queries)
+	svc.SetLocker(locker)
 
-	want := Summary{
+	// Run 1: refreshes players and archives all 3 seasons (l2024 complete, l2025 anchor complete, l2026 in_season).
+	run1, err := svc.RunTracked(ctx, "incremental")
+	if err != nil {
+		t.Fatalf("RunTracked run 1: %v", err)
+	}
+	wantRun1 := Summary{
 		Players:                4,
-		Leagues:                2,
-		Teams:                  8,
-		CurrentRosterEntries:   8,
-		DraftPicks:             8,
-		MatchupEntries:         16,
-		WeeklyRosterEntries:    16,
+		Leagues:                3,
+		Teams:                  12,
+		CurrentRosterEntries:   12,
+		DraftPicks:             12,
+		MatchupEntries:         20,
+		WeeklyRosterEntries:    20,
 		PlayoffBracketMatchups: 6,
+		SkippedCompleteLeagues: 0,
+		PlayersRefreshed:       true,
+	}
+	if run1 != wantRun1 {
+		t.Fatalf("run 1 summary = %+v, want %+v", run1, wantRun1)
 	}
 
-	// Run twice to confirm writer idempotency against real Postgres constraints.
-	for attempt := 1; attempt <= 2; attempt++ {
-		got, err := svc.ArchiveBasic(ctx)
-		if err != nil {
-			t.Fatalf("ArchiveBasic attempt %d: %v", attempt, err)
-		}
-		if got != want {
-			t.Fatalf("ArchiveBasic attempt %d summary = %+v, want %+v", attempt, got, want)
-		}
+	// Run 2: skips players (TTL not elapsed) and freezes completed l2024 & l2025; only refreshes l2026.
+	run2, err := svc.RunTracked(ctx, "incremental")
+	if err != nil {
+		t.Fatalf("RunTracked run 2: %v", err)
+	}
+	wantRun2 := Summary{
+		Players:                0,
+		Leagues:                1,
+		Teams:                  4,
+		CurrentRosterEntries:   4,
+		DraftPicks:             4,
+		MatchupEntries:         4,
+		WeeklyRosterEntries:    4,
+		PlayoffBracketMatchups: 0,
+		SkippedCompleteLeagues: 2,
+		PlayersRefreshed:       false,
+	}
+	if run2 != wantRun2 {
+		t.Fatalf("run 2 summary = %+v, want %+v", run2, wantRun2)
 	}
 
-	// Verify reader queries and archive.Service consume the synced schema cleanly.
+	// Verify sync run history rows recorded accurately.
+	runs, err := svc.RecentSyncRuns(ctx, 10)
+	if err != nil {
+		t.Fatalf("RecentSyncRuns: %v", err)
+	}
+	if len(runs) != 2 {
+		t.Fatalf("len(runs) = %d, want 2", len(runs))
+	}
+	if runs[0].Status != "succeeded" || runs[0].SkippedCompleteLeagues != 2 || runs[0].PlayersRefreshed {
+		t.Fatalf("unexpected latest run row: %+v", runs[0])
+	}
+	if runs[1].Status != "succeeded" || !runs[1].PlayersRefreshed || runs[1].LeaguesSynced != 3 {
+		t.Fatalf("unexpected first run row: %+v", runs[1])
+	}
+
+	// Verify reader queries and bidirectional lineage (l2024, l2025, l2026 all canonical l2025).
 	reports, err := queries.ListLeagueReports(ctx)
 	if err != nil {
 		t.Fatalf("ListLeagueReports: %v", err)
 	}
-	if len(reports) != 2 {
-		t.Fatalf("len(reports) = %d, want 2", len(reports))
+	if len(reports) != 3 {
+		t.Fatalf("len(reports) = %d, want 3", len(reports))
 	}
 	for _, r := range reports {
-		if warnings := ReportWarnings(r); len(warnings) != 0 {
-			t.Fatalf("league %s had unexpected warnings: %v", r.SleeperLeagueID, warnings)
-		}
 		if r.CanonicalLeagueID != "l2025" {
 			t.Fatalf("league %s CanonicalLeagueID = %q, want l2025", r.SleeperLeagueID, r.CanonicalLeagueID)
 		}
-		if r.ChampionTeamName != "Beta" || r.RunnerUpTeamName != "Alpha" {
-			t.Fatalf("league %s champ/runner-up = %q/%q, want Beta/Alpha", r.SleeperLeagueID, r.ChampionTeamName, r.RunnerUpTeamName)
+		if r.SleeperLeagueID != "l2026" {
+			if warnings := ReportWarnings(r); len(warnings) != 0 {
+				t.Fatalf("completed league %s had unexpected warnings: %v", r.SleeperLeagueID, warnings)
+			}
+			if r.ChampionTeamName != "Beta" || r.RunnerUpTeamName != "Alpha" {
+				t.Fatalf("league %s champ/runner-up = %q/%q, want Beta/Alpha", r.SleeperLeagueID, r.ChampionTeamName, r.RunnerUpTeamName)
+			}
 		}
 	}
 
@@ -253,7 +326,7 @@ func TestSleeperSyncWriterToReaderIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListCanonicalLeagueSummaries: %v", err)
 	}
-	if len(list.Leagues) != 2 || !list.SleeperAvailable {
-		t.Fatalf("ListCanonicalLeagueSummaries = %+v, want 2 Sleeper leagues", list)
+	if len(list.Leagues) != 3 || !list.SleeperAvailable {
+		t.Fatalf("ListCanonicalLeagueSummaries = %+v, want 3 Sleeper leagues", list)
 	}
 }

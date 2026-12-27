@@ -131,3 +131,29 @@ CREATE TABLE rosters (
     is_starter boolean NOT NULL DEFAULT false,
     unique(league_id, week, roster_id, player_id)
 );
+
+CREATE TABLE IF NOT EXISTS sleeper_sync_runs (
+    id bigserial PRIMARY KEY,
+    mode text NOT NULL,
+    status text NOT NULL,
+    started_at timestamptz NOT NULL DEFAULT now(),
+    finished_at timestamptz,
+    players_synced integer NOT NULL DEFAULT 0,
+    leagues_synced integer NOT NULL DEFAULT 0,
+    teams_synced integer NOT NULL DEFAULT 0,
+    current_roster_entries_synced integer NOT NULL DEFAULT 0,
+    draft_picks_synced integer NOT NULL DEFAULT 0,
+    matchup_entries_synced integer NOT NULL DEFAULT 0,
+    weekly_roster_entries_synced integer NOT NULL DEFAULT 0,
+    playoff_bracket_matchups_synced integer NOT NULL DEFAULT 0,
+    skipped_complete_leagues integer NOT NULL DEFAULT 0,
+    players_refreshed boolean NOT NULL DEFAULT false,
+    error_message text NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_sleeper_sync_runs_started_at
+ON sleeper_sync_runs(started_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_sleeper_sync_runs_players_refreshed
+ON sleeper_sync_runs(finished_at DESC)
+WHERE status = 'succeeded' AND players_refreshed = true;

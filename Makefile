@@ -131,7 +131,7 @@ build/sleeper-sync:
 	@echo 'Building cmd/sleeper-sync...'
 	GOTOOLCHAIN=go1.27.5 go build -trimpath -ldflags="-s -w" -o=./bin/sleeper-sync ./cmd/sleeper-sync
 
-## run/sleeper-sync: run the cmd/sleeper-sync CLI (override MODE=inspect|report|backfill-basic|...)
+## run/sleeper-sync: run the cmd/sleeper-sync CLI (override MODE=inspect|report|sync|sync-history|backfill-basic|...)
 .PHONY: run/sleeper-sync
 run/sleeper-sync:
 	GOTOOLCHAIN=go1.27.5 go run ./cmd/sleeper-sync -mode $${MODE:-inspect}

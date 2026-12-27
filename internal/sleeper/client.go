@@ -127,6 +127,14 @@ func (c *Client) GetState(ctx context.Context, sport string) (map[string]any, er
 	return state, nil
 }
 
+func (c *Client) GetSportState(ctx context.Context, sport string) (SportState, error) {
+	var state SportState
+	if err := c.getJSON(ctx, "/state/"+url.PathEscape(sport), &state); err != nil {
+		return SportState{}, err
+	}
+	return state, nil
+}
+
 func (c *Client) getJSON(ctx context.Context, path string, dst any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+path, nil)
 	if err != nil {

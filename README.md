@@ -178,16 +178,24 @@ with the web app.
 # Apply Goose migrations to the Sleeper archive database
 make migrate/sleeper/up
 
-# Inspect leagues or run a full backfill (uses SLEEPER_SYNC_DATABASE_URL, falling back to SLEEPER_DATABASE_URL)
+# Inspect leagues, run incremental sync, inspect run history, or run a full backfill
+# (uses SLEEPER_SYNC_DATABASE_URL, falling back to SLEEPER_DATABASE_URL)
 MODE=inspect make run/sleeper-sync
+MODE=sync make run/sleeper-sync
+MODE=sync-history make run/sleeper-sync
 MODE=backfill-basic make run/sleeper-sync
 MODE=report make run/sleeper-sync
 ```
 
 Optional environment variables for `cmd/sleeper-sync`: `SLEEPER_USER_ID`
-(required for league/backfill modes), `SLEEPER_SYNC_DATABASE_URL` (write DSN
-override), `SLEEPER_SPORT` (default `nfl`), `START_SEASON` (default `2022`),
-`END_SEASON` (default current year), `SLEEPER_API_BASE_URL`, and `HTTP_TIMEOUT`.
+(required for league/sync/backfill modes), `SLEEPER_SYNC_DATABASE_URL` (write
+DSN override), `SLEEPER_SPORT` (default `nfl`), `START_SEASON` (default
+`2022`), `END_SEASON` (default `0`, auto-discovered from `/state/<sport>`),
+`PLAYERS_REFRESH_TTL` (default `24h`), `SLEEPER_API_BASE_URL`, and
+`HTTP_TIMEOUT`.
+
+`db/sleeper_migrations/00004_sync_runs.sql` adds the idempotent
+`sleeper_sync_runs` tracking table used by incremental sync and run history.
 
 ### PostgreSQL integration tests (CI + local live smoke check)
 

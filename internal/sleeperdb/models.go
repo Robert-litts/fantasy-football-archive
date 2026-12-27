@@ -101,6 +101,25 @@ type Roster struct {
 	IsStarter  bool   `json:"is_starter"`
 }
 
+type SleeperSyncRun struct {
+	ID                           int64        `json:"id"`
+	Mode                         string       `json:"mode"`
+	Status                       string       `json:"status"`
+	StartedAt                    time.Time    `json:"started_at"`
+	FinishedAt                   sql.NullTime `json:"finished_at"`
+	PlayersSynced                int32        `json:"players_synced"`
+	LeaguesSynced                int32        `json:"leagues_synced"`
+	TeamsSynced                  int32        `json:"teams_synced"`
+	CurrentRosterEntriesSynced   int32        `json:"current_roster_entries_synced"`
+	DraftPicksSynced             int32        `json:"draft_picks_synced"`
+	MatchupEntriesSynced         int32        `json:"matchup_entries_synced"`
+	WeeklyRosterEntriesSynced    int32        `json:"weekly_roster_entries_synced"`
+	PlayoffBracketMatchupsSynced int32        `json:"playoff_bracket_matchups_synced"`
+	SkippedCompleteLeagues       int32        `json:"skipped_complete_leagues"`
+	PlayersRefreshed             bool         `json:"players_refreshed"`
+	ErrorMessage                 string       `json:"error_message"`
+}
+
 type Team struct {
 	ID               int64          `json:"id"`
 	LeagueID         int64          `json:"league_id"`
