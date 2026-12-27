@@ -29,7 +29,7 @@ Checkout the rest of the background and motivations for this projcect [here](htt
 
 ## Prerequisites
 
-- Go 1.23 or higher (the build pins 1.23.3)
+- Go 1.27 or higher (the build pins 1.27.5)
 - Node.js 20+ for the Tailwind CSS build
 - Docker and Docker Compose for the local stack
 - PostgreSQL 17 with the ESPN export and the Sleeper archive databases
