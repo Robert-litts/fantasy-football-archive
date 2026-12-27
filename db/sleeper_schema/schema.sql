@@ -64,6 +64,9 @@ CREATE TABLE players (
     age integer
 );
 
+CREATE INDEX idx_players_espn_id ON players(espn_id)
+WHERE espn_id IS NOT NULL;
+
 CREATE TABLE drafts (
     id bigserial PRIMARY KEY,
     league_id bigint NOT NULL REFERENCES leagues(id) ON DELETE CASCADE,
@@ -114,6 +117,9 @@ CREATE TABLE playoff_bracket_matchups (
     raw_payload jsonb NOT NULL DEFAULT '{}'::jsonb,
     unique(league_id, bracket_type, matchup_id)
 );
+
+CREATE INDEX idx_playoff_bracket_matchups_league_type
+ON playoff_bracket_matchups(league_id, bracket_type);
 
 CREATE TABLE rosters (
     id bigserial PRIMARY KEY,

@@ -16,8 +16,10 @@ Checkout the rest of the background and motivations for this projcect [here](htt
 
 - **Browser pages**: provider-neutral (ESPN + Sleeper).
 - **JSON APIs**: ESPN-only (`/api/v1/...`).
-- **Sleeper ingestion**: external. This web app reads an externally populated
-  Sleeper archive database only. It never writes Sleeper data.
+- **Sleeper ingestion**: integrated via `internal/sleeper`,
+  `internal/sleepersync`, and `cmd/sleeper-sync` sharing `db/sleeper_schema/`,
+  `db/sleeper_migrations/`, and `internal/sleeperdb/` with the web app. The web
+  server (`cmd/api`) remains read-only.
 - **Live Sleeper call**: an optional draft-time lookup against
   `https://api.sleeper.app` for the home page draft schedule. It is bounded,
   read-only, and never blocks rendering.
@@ -164,6 +166,28 @@ make ci       # templ generate, go vet, staticcheck, race tests, native build
 docker compose config --quiet
 docker compose build --no-cache api
 ```
+
+### Sleeper sync CLI and migrations
+
+The Sleeper archive schema, Goose migrations (`db/sleeper_migrations/`), API
+client (`internal/sleeper`), sync engine (`internal/sleepersync`), and CLI
+(`cmd/sleeper-sync`) live in this repository and share `internal/sleeperdb/`
+with the web app.
+
+```bash
+# Apply Goose migrations to the Sleeper archive database
+make migrate/sleeper/up
+
+# Inspect leagues or run a full backfill (uses SLEEPER_SYNC_DATABASE_URL, falling back to SLEEPER_DATABASE_URL)
+MODE=inspect make run/sleeper-sync
+MODE=backfill-basic make run/sleeper-sync
+MODE=report make run/sleeper-sync
+```
+
+Optional environment variables for `cmd/sleeper-sync`: `SLEEPER_USER_ID`
+(required for league/backfill modes), `SLEEPER_SYNC_DATABASE_URL` (write DSN
+override), `SLEEPER_SPORT` (default `nfl`), `START_SEASON` (default `2022`),
+`END_SEASON` (default current year), `SLEEPER_API_BASE_URL`, and `HTTP_TIMEOUT`.
 
 ### PostgreSQL integration tests (CI + local live smoke check)
 
