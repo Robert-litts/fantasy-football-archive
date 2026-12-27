@@ -197,6 +197,101 @@ func TestTemplatesHaveNoInlineScriptsAndLoginHasNoInlineStyle(t *testing.T) {
 	if strings.Contains(strings.ToLower(loginOut.String()), "<style") {
 		t.Fatalf("Login should not contain inline <style> tag")
 	}
+
+	var draftsOut bytes.Buffer
+	if err := Drafts(draftsview.PageData{
+		SelectedLeague: archive.LeagueSummary{Provider: archive.ProviderESPN, ID: 1, Season: 2021, Name: "ESPN 2021", TeamCount: 2},
+		TeamCount:      2,
+		MaxRounds:      1,
+		MaxPicks:       1,
+		Picks: []draftsview.PickRow{
+			{OverallPick: 1, RoundNum: 1, RoundPick: 1, TeamName: "Alpha", PlayerName: "Drake Maye", PlayerESPNID: "123", Position: "QB"},
+		},
+	}).Render(context.Background(), &draftsOut); err != nil {
+		t.Fatalf("render Drafts: %v", err)
+	}
+	assertOnlyExternalScripts("Drafts", draftsOut.String())
+	for _, tc := range []struct {
+		name string
+		html string
+	}{
+		{name: "AppShell", html: shellOut.String()},
+		{name: "Matchups", html: matchupsOut.String()},
+		{name: "Stats", html: statsOut.String()},
+		{name: "Login", html: loginOut.String()},
+		{name: "Drafts", html: draftsOut.String()},
+	} {
+		lower := strings.ToLower(tc.html)
+		for _, attr := range []string{"onerror=", "onclick=", "onchange=", "oninput=", "onload=", "onsubmit="} {
+			if strings.Contains(lower, attr) {
+				t.Fatalf("%s contains inline event handler %s", tc.name, attr)
+			}
+		}
+	}
+}
+
+func TestDraftBoardRendersFilterControlsAndCardAttributes(t *testing.T) {
+	t.Run("without keepers", func(t *testing.T) {
+		var out bytes.Buffer
+		err := DraftBoard(draftsview.PageData{
+			TeamCount: 2,
+			MaxRounds: 1,
+			MaxPicks:  2,
+			Picks: []draftsview.PickRow{
+				{OverallPick: 1, RoundNum: 1, RoundPick: 1, TeamName: "Alpha Squad", PlayerName: "Drake Maye", PlayerESPNID: "4040715", Position: "QB"},
+				{OverallPick: 2, RoundNum: 1, RoundPick: 2, TeamName: "Beta Force", PlayerName: "Saints D/ST", Position: "DEF"},
+			},
+		}).Render(context.Background(), &out)
+		if err != nil {
+			t.Fatalf("render DraftBoard: %v", err)
+		}
+		html := out.String()
+		for _, want := range []string{
+			`data-draft-filter-root="true"`,
+			`data-draft-search="true"`,
+			`data-draft-hide-toggle="true"`,
+			`data-draft-match-count="true"`,
+			`All 2 picks`,
+			`data-draft-reset="true"`,
+			`data-draft-pos-pill="ALL"`,
+			`data-draft-pos-pill="QB"`,
+			`data-draft-pos-pill="RB"`,
+			`data-draft-pos-pill="WR"`,
+			`data-draft-pos-pill="TE"`,
+			`data-draft-pos-pill="K"`,
+			`data-draft-pos-pill="D/ST"`,
+			`data-position="QB"`,
+			`data-position="D/ST"`,
+			`data-search="drake maye alpha squad"`,
+			`data-fallback-hide="true"`,
+		} {
+			assertContains(t, html, want)
+		}
+		if strings.Contains(html, `data-draft-keeper-pill="true"`) {
+			t.Fatalf("keeper pill should be hidden when no picks are keepers")
+		}
+		if strings.Contains(strings.ToLower(html), "onerror=") {
+			t.Fatalf("draftboard must not use inline onerror handler")
+		}
+	})
+
+	t.Run("with keepers", func(t *testing.T) {
+		var out bytes.Buffer
+		err := DraftBoard(draftsview.PageData{
+			TeamCount: 2,
+			MaxRounds: 1,
+			MaxPicks:  1,
+			Picks: []draftsview.PickRow{
+				{OverallPick: 1, RoundNum: 1, RoundPick: 1, TeamName: "Alpha Squad", PlayerName: "Chase Brown", Position: "RB", KeeperStatus: true},
+			},
+		}).Render(context.Background(), &out)
+		if err != nil {
+			t.Fatalf("render DraftBoard with keepers: %v", err)
+		}
+		assertContains(t, out.String(), `data-draft-keeper-pill="true"`)
+		assertContains(t, out.String(), `data-keeper="true"`)
+		assertContains(t, out.String(), `data-draft-empty-slot="true"`)
+	})
 }
 
 func TestArchiveCrossLinksAcrossTemplates(t *testing.T) {

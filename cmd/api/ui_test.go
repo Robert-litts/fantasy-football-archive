@@ -222,7 +222,7 @@ func TestStaticAppJSIsEmbeddedAndServed(t *testing.T) {
 		t.Fatalf("got status %d; want 200", rr.Code)
 	}
 	body := rr.Body.String()
-	for _, want := range []string{"data-stats-tab-button", "data-matchups-week-tab", "data-close-lineup-panel", "htmx:afterSwap"} {
+	for _, want := range []string{"data-stats-tab-button", "data-matchups-week-tab", "data-close-lineup-panel", "data-draft-pos-pill", "data-draft-search", "data-draft-hide-toggle", "data-fallback-hide", "htmx:afterSwap"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("app.js missing %q", want)
 		}
