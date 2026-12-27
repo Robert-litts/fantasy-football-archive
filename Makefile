@@ -104,9 +104,10 @@ ci: templ/generate
 	GOTOOLCHAIN=go1.27.5 staticcheck ./...
 	@echo 'Running tests...'
 	GOTOOLCHAIN=go1.27.5 go test -race -vet=off -count=1 ./...
-	@echo 'Building native binary...'
+	@echo 'Building native binaries...'
 	@VERSION=$${VERSION:-$(shell git describe --tags --always --dirty 2>/dev/null || echo development)}; \
-		GOTOOLCHAIN=go1.27.5 go build -trimpath -ldflags="-s -w -X main.version=$$VERSION" -o=./bin/api ./cmd/api
+		GOTOOLCHAIN=go1.27.5 go build -trimpath -ldflags="-s -w -X main.version=$$VERSION" -o=./bin/api ./cmd/api && \
+		GOTOOLCHAIN=go1.27.5 go build -trimpath -ldflags="-s -w" -o=./bin/sleeper-sync ./cmd/sleeper-sync
 
 ## test/live: run read-only Postgres integration smoke tests (uses LIVE_*_DATABASE_URL or .env)
 .PHONY: test/live
@@ -123,6 +124,27 @@ build/api: templ/generate assets/build
 	@echo 'Building cmd/api...'
 	@VERSION=$${VERSION:-$(shell git describe --tags --always --dirty 2>/dev/null || echo development)}; \
 		GOTOOLCHAIN=go1.27.5 go build -trimpath -ldflags="-s -w -X main.version=$$VERSION" -o=./bin/api ./cmd/api
+
+## build/sleeper-sync: build the cmd/sleeper-sync CLI binary
+.PHONY: build/sleeper-sync
+build/sleeper-sync:
+	@echo 'Building cmd/sleeper-sync...'
+	GOTOOLCHAIN=go1.27.5 go build -trimpath -ldflags="-s -w" -o=./bin/sleeper-sync ./cmd/sleeper-sync
+
+## run/sleeper-sync: run the cmd/sleeper-sync CLI (override MODE=inspect|report|backfill-basic|...)
+.PHONY: run/sleeper-sync
+run/sleeper-sync:
+	GOTOOLCHAIN=go1.27.5 go run ./cmd/sleeper-sync -mode $${MODE:-inspect}
+
+## migrate/sleeper/up: run goose migrations up for the Sleeper archive database
+.PHONY: migrate/sleeper/up
+migrate/sleeper/up:
+	goose -dir ./db/sleeper_migrations postgres "$${SLEEPER_SYNC_DATABASE_URL:-$$SLEEPER_DATABASE_URL}" up
+
+## migrate/sleeper/down: roll back one goose migration for the Sleeper archive database
+.PHONY: migrate/sleeper/down
+migrate/sleeper/down:
+	goose -dir ./db/sleeper_migrations postgres "$${SLEEPER_SYNC_DATABASE_URL:-$$SLEEPER_DATABASE_URL}" down
 
 .PHONY: templ/generate
 templ/generate:

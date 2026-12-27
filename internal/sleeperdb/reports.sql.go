@@ -74,28 +74,47 @@ SELECT
           AND t.final_standing = 2
         ORDER BY t.roster_id ASC
         LIMIT 1
-    ), '')::text AS runner_up_team_name
+    ), '')::text AS runner_up_team_name,
+    (
+        SELECT count(*)
+        FROM teams t
+        WHERE t.league_id = l.id
+          AND t.final_standing = 0
+    ) AS missing_final_standing_count,
+    (
+        SELECT count(*)
+        FROM (
+            SELECT t.final_standing
+            FROM teams t
+            WHERE t.league_id = l.id
+              AND t.final_standing > 0
+            GROUP BY t.final_standing
+            HAVING count(*) > 1
+        ) duplicate_standings
+    ) AS duplicate_final_standing_count
 FROM leagues l
 ORDER BY l.season ASC, l.name ASC
 `
 
 type ListLeagueReportsRow struct {
-	LeagueID                   int64  `json:"league_id"`
-	SleeperLeagueID            string `json:"sleeper_league_id"`
-	CanonicalLeagueID          string `json:"canonical_league_id"`
-	Season                     int32  `json:"season"`
-	Name                       string `json:"name"`
-	TotalRosters               int32  `json:"total_rosters"`
-	TeamCount                  int64  `json:"team_count"`
-	DraftPickCount             int64  `json:"draft_pick_count"`
-	MatchupMinWeek             int32  `json:"matchup_min_week"`
-	MatchupMaxWeek             int32  `json:"matchup_max_week"`
-	MatchupEntryCount          int64  `json:"matchup_entry_count"`
-	CurrentRosterEntryCount    int64  `json:"current_roster_entry_count"`
-	WeeklyRosterEntryCount     int64  `json:"weekly_roster_entry_count"`
-	PlayoffBracketMatchupCount int64  `json:"playoff_bracket_matchup_count"`
-	ChampionTeamName           string `json:"champion_team_name"`
-	RunnerUpTeamName           string `json:"runner_up_team_name"`
+	LeagueID                    int64  `json:"league_id"`
+	SleeperLeagueID             string `json:"sleeper_league_id"`
+	CanonicalLeagueID           string `json:"canonical_league_id"`
+	Season                      int32  `json:"season"`
+	Name                        string `json:"name"`
+	TotalRosters                int32  `json:"total_rosters"`
+	TeamCount                   int64  `json:"team_count"`
+	DraftPickCount              int64  `json:"draft_pick_count"`
+	MatchupMinWeek              int32  `json:"matchup_min_week"`
+	MatchupMaxWeek              int32  `json:"matchup_max_week"`
+	MatchupEntryCount           int64  `json:"matchup_entry_count"`
+	CurrentRosterEntryCount     int64  `json:"current_roster_entry_count"`
+	WeeklyRosterEntryCount      int64  `json:"weekly_roster_entry_count"`
+	PlayoffBracketMatchupCount  int64  `json:"playoff_bracket_matchup_count"`
+	ChampionTeamName            string `json:"champion_team_name"`
+	RunnerUpTeamName            string `json:"runner_up_team_name"`
+	MissingFinalStandingCount   int64  `json:"missing_final_standing_count"`
+	DuplicateFinalStandingCount int64  `json:"duplicate_final_standing_count"`
 }
 
 func (q *Queries) ListLeagueReports(ctx context.Context) ([]ListLeagueReportsRow, error) {
@@ -124,6 +143,8 @@ func (q *Queries) ListLeagueReports(ctx context.Context) ([]ListLeagueReportsRow
 			&i.PlayoffBracketMatchupCount,
 			&i.ChampionTeamName,
 			&i.RunnerUpTeamName,
+			&i.MissingFinalStandingCount,
+			&i.DuplicateFinalStandingCount,
 		); err != nil {
 			return nil, err
 		}

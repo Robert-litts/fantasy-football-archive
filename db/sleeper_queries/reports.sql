@@ -63,6 +63,23 @@ SELECT
           AND t.final_standing = 2
         ORDER BY t.roster_id ASC
         LIMIT 1
-    ), '')::text AS runner_up_team_name
+    ), '')::text AS runner_up_team_name,
+    (
+        SELECT count(*)
+        FROM teams t
+        WHERE t.league_id = l.id
+          AND t.final_standing = 0
+    ) AS missing_final_standing_count,
+    (
+        SELECT count(*)
+        FROM (
+            SELECT t.final_standing
+            FROM teams t
+            WHERE t.league_id = l.id
+              AND t.final_standing > 0
+            GROUP BY t.final_standing
+            HAVING count(*) > 1
+        ) duplicate_standings
+    ) AS duplicate_final_standing_count
 FROM leagues l
 ORDER BY l.season ASC, l.name ASC;
