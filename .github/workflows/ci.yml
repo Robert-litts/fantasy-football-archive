@@ -218,7 +218,7 @@ jobs:
             -e BACKUP_LOCAL_DEST="/out" \
             fantasy-football-archive-backup:ci --once
 
-          ARCHIVE_NAME="$(cd "$WORK_DIR/out" && ls ff-archive-*.tar.zst.age)"
+          ARCHIVE_NAME="ff-archive-latest.tar.zst.age"
 
           docker run --rm --entrypoint sh \
             -v "$WORK_DIR/out:/out:ro" \
@@ -230,6 +230,7 @@ jobs:
              (cd /out && sha256sum -c '${ARCHIVE_NAME}.sha256')
              age --decrypt --identity /keys/test.agekey '/out/${ARCHIVE_NAME}' | zstd -dc | tar -C /restore -xf -
              cd /restore && sha256sum -c SHA256SUMS
+             grep -q '^created_at_utc=' /restore/metadata.txt
              cmp -s /cfg/owner-identities.json /restore/owner-identities.json"
 
           psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U ci -d postgres -c "CREATE DATABASE espn_restore_test;"

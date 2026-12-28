@@ -33,12 +33,6 @@ validate_config() {
     exit 1
   fi
 
-  retention_days="${BACKUP_RETENTION_DAYS:-0}"
-  if [[ ! "$retention_days" =~ ^[0-9]+$ ]]; then
-    echo "error: BACKUP_RETENTION_DAYS must be a non-negative integer" >&2
-    exit 1
-  fi
-
   if [ -z "${BACKUP_LOCAL_DEST:-}" ]; then
     if [ -z "${BACKUP_B2_ACCOUNT_ID:-}" ] || [ -z "${BACKUP_B2_APPLICATION_KEY:-}" ] || [ -z "${BACKUP_B2_BUCKET:-}" ]; then
       echo "error: BACKUP_B2_ACCOUNT_ID, BACKUP_B2_APPLICATION_KEY, and BACKUP_B2_BUCKET must be set (or set BACKUP_LOCAL_DEST)" >&2
@@ -70,10 +64,10 @@ cleanup() {
 trap cleanup EXIT
 
 backup_ts="$(date -u +%Y%m%dT%H%M%SZ)"
-backup_name="ff-archive-${backup_ts}"
+backup_name="ff-archive-latest"
 start_epoch="$(date -u +%s)"
 
-echo "starting backup ${backup_name}" >&2
+echo "starting backup ${backup_name} (${backup_ts})" >&2
 
 pg_dump --format=custom --no-owner --no-privileges --file="${work_dir}/espn.dump" "$espn_dsn"
 pg_restore --list "${work_dir}/espn.dump" >/dev/null
@@ -121,22 +115,15 @@ else
   RCLONE_CONFIG_B2_TYPE=b2 \
   RCLONE_CONFIG_B2_ACCOUNT="$BACKUP_B2_ACCOUNT_ID" \
   RCLONE_CONFIG_B2_KEY="$BACKUP_B2_APPLICATION_KEY" \
-  rclone --config /dev/null copy --no-traverse "$archive_enc" "$remote_path"
+  rclone --config /dev/null copy --no-traverse --ignore-times "$archive_enc" "$remote_path"
 
   RCLONE_CONFIG_B2_TYPE=b2 \
   RCLONE_CONFIG_B2_ACCOUNT="$BACKUP_B2_ACCOUNT_ID" \
   RCLONE_CONFIG_B2_KEY="$BACKUP_B2_APPLICATION_KEY" \
-  rclone --config /dev/null copy --no-traverse "$archive_sha" "$remote_path"
-
-  if [ "$retention_days" -gt 0 ]; then
-    RCLONE_CONFIG_B2_TYPE=b2 \
-    RCLONE_CONFIG_B2_ACCOUNT="$BACKUP_B2_ACCOUNT_ID" \
-    RCLONE_CONFIG_B2_KEY="$BACKUP_B2_APPLICATION_KEY" \
-    rclone --config /dev/null delete "$remote_path" --min-age "${retention_days}d"
-  fi
+  rclone --config /dev/null copy --no-traverse --ignore-times "$archive_sha" "$remote_path"
 fi
 
 bytes="$(wc -c < "$archive_enc" | tr -d '[:space:]')"
 end_epoch="$(date -u +%s)"
 elapsed="$(( end_epoch - start_epoch ))"
-echo "backup succeeded: file=${backup_name}.tar.zst.age bytes=${bytes} elapsed=${elapsed}s" >&2
+echo "backup succeeded: file=${backup_name}.tar.zst.age timestamp=${backup_ts} bytes=${bytes} elapsed=${elapsed}s" >&2

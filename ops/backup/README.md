@@ -43,10 +43,12 @@ docker run --rm --entrypoint age-keygen \
    - `writeFiles`
    - *(Omit `deleteFiles` so even a compromised VPS cannot wipe existing
      backups.)*
-3. Add a **Bucket Lifecycle Rule** in Backblaze B2 to keep backups for your
-   desired window (for example, hide/delete files older than `30` days), and
-   leave `BACKUP_RETENTION_DAYS=0`. *(Only set `BACKUP_RETENTION_DAYS=30` if
-   you intentionally grant `deleteFiles` to the B2 key.)*
+3. In **Lifecycle Settings**, select the built-in preset **Keep prior
+   versions for this number of days: `30`**. Each daily run uploads to the
+   fixed name `ff-archive-latest.tar.zst.age` (+ `.sha256`), so Backblaze
+   creates a new version every day: the latest version is **never** hidden or
+   deleted even if backups stop, while 30 days of prior versions remain
+   recoverable under an append-only key.
 
 ## 3. Add backup variables to your 1Password Environment
 
@@ -62,8 +64,6 @@ Add these keys to the same 1Password Environment used by `build.yml`:
     `fantasy-football-archive`)
   - `BACKUP_SCHEDULE_UTC` — daily run time in 24-hour `HH:MM` UTC (default:
     `03:30`)
-  - `BACKUP_RETENTION_DAYS` — remote `rclone delete --min-age <N>d` days
-    (default: `0`, disabled so B2 lifecycle rules manage retention)
   - `BACKUP_RUN_ON_STARTUP` — run one backup immediately when the container
     starts (default: `false`; set `true` temporarily if you want an immediate
     initial snapshot on boot)
@@ -123,22 +123,25 @@ docker compose -f ~/docker/docker-compose.yml logs --tail=50 db-backup
 
 ## 7. Decrypt and restore runbook
 
-1. Download the desired `.tar.zst.age` archive and its `.sha256` file from
-   Backblaze B2.
+1. Download `ff-archive-latest.tar.zst.age` and
+   `ff-archive-latest.tar.zst.age.sha256` from Backblaze B2. *(To restore an
+   older daily snapshot, open the file's version history in Backblaze B2 and
+   download the matching timestamped versions of both files.)*
 2. Verify the outer checksum:
 
    ```bash
-   sha256sum -c ff-archive-YYYYMMDDTHHMMSSZ.tar.zst.age.sha256
+   sha256sum -c ff-archive-latest.tar.zst.age.sha256
    ```
 
 3. Retrieve your `AGE-SECRET-KEY-1...` private key from 1Password into a
    temporary file (`chmod 600 recovery.agekey`), decrypt, extract, and verify
-   inner checksums:
+   inner checksums (check `restore/metadata.txt` for the exact UTC backup
+   timestamp):
 
    ```bash
    age --decrypt --identity recovery.agekey \
      --output ff-archive.tar.zst \
-     ff-archive-YYYYMMDDTHHMMSSZ.tar.zst.age
+     ff-archive-latest.tar.zst.age
 
    mkdir -p restore && zstd -dc ff-archive.tar.zst | tar -C restore -xf -
    (cd restore && sha256sum -c SHA256SUMS)
