@@ -1,0 +1,11 @@
+FROM postgres:17-alpine
+
+RUN apk add --no-cache age bash ca-certificates rclone tzdata zstd
+
+COPY ops/backup/backup.sh /usr/local/bin/ff-archive-backup
+COPY ops/backup/entrypoint.sh /usr/local/bin/ff-archive-backup-entrypoint
+RUN chmod 0755 /usr/local/bin/ff-archive-backup /usr/local/bin/ff-archive-backup-entrypoint
+
+USER 1000:1000
+
+ENTRYPOINT ["/usr/local/bin/ff-archive-backup-entrypoint"]

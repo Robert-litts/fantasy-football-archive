@@ -163,6 +163,97 @@ jobs:
           LIVE_DB_REQUIRED: "true"
         run: go test -tags=live -race -vet=off -count=1 -v ./internal/sleepersync
 
+      - name: Test encrypted Postgres backup and restore
+        env:
+          PGPASSWORD: ci
+        run: |
+          set -euo pipefail
+          WORK_DIR="$(mktemp -d)"
+          trap 'rm -rf "$WORK_DIR"' EXIT
+          mkdir -p "$WORK_DIR/out" "$WORK_DIR/cfg" "$WORK_DIR/keys" "$WORK_DIR/restore"
+          chmod 777 "$WORK_DIR/out" "$WORK_DIR/restore"
+          chmod 755 "$WORK_DIR/cfg" "$WORK_DIR/keys"
+
+          printf '{"schema_version":1,"owners":[]}\n' > "$WORK_DIR/cfg/owner-identities.json"
+          chmod 644 "$WORK_DIR/cfg/owner-identities.json"
+
+          docker build -t fantasy-football-archive-backup:ci -f Dockerfile.backup .
+
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U ci -d postgres -c \
+            "CREATE ROLE ci_ro LOGIN PASSWORD 'ci_ro_pass';"
+          for db in fantasy_espn_clone sleeper_archive; do
+            psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U ci -d "$db" -c \
+              "GRANT CONNECT ON DATABASE ${db} TO ci_ro;
+               GRANT USAGE ON SCHEMA public TO ci_ro;
+               GRANT SELECT ON ALL TABLES IN SCHEMA public TO ci_ro;
+               GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO ci_ro;"
+          done
+
+          docker run --rm --entrypoint age-keygen fantasy-football-archive-backup:ci > "$WORK_DIR/keys/test.agekey"
+          chmod 644 "$WORK_DIR/keys/test.agekey"
+          AGE_RECIPIENT="$(grep '^# public key: ' "$WORK_DIR/keys/test.agekey" | awk '{print $4}')"
+          test -n "$AGE_RECIPIENT"
+
+          # Verify fail-closed when BACKUP_AGE_RECIPIENT is empty
+          if docker run --rm --network host \
+            -v "$WORK_DIR/out:/out" \
+            -e ESPN_DATABASE_URL="postgresql://ci_ro:ci_ro_pass@127.0.0.1:5432/fantasy_espn_clone?sslmode=disable" \
+            -e SLEEPER_DATABASE_URL="postgresql://ci_ro:ci_ro_pass@127.0.0.1:5432/sleeper_archive?sslmode=disable" \
+            -e BACKUP_AGE_RECIPIENT="" \
+            -e BACKUP_LOCAL_DEST="/out" \
+            fantasy-football-archive-backup:ci --once; then
+            echo "expected backup without BACKUP_AGE_RECIPIENT to fail" >&2
+            exit 1
+          fi
+          test -z "$(ls -A "$WORK_DIR/out")"
+
+          # Run full encrypted backup using read-only Postgres role
+          docker run --rm --network host \
+            -v "$WORK_DIR/out:/out" \
+            -v "$WORK_DIR/cfg:/config:ro" \
+            -e ESPN_DATABASE_URL="postgresql://ci_ro:ci_ro_pass@127.0.0.1:5432/fantasy_espn_clone?sslmode=disable" \
+            -e SLEEPER_DATABASE_URL="postgresql://ci_ro:ci_ro_pass@127.0.0.1:5432/sleeper_archive?sslmode=disable" \
+            -e OWNER_IDENTITIES_FILE="/config/owner-identities.json" \
+            -e BACKUP_AGE_RECIPIENT="$AGE_RECIPIENT" \
+            -e BACKUP_LOCAL_DEST="/out" \
+            fantasy-football-archive-backup:ci --once
+
+          ARCHIVE_NAME="ff-archive-latest.tar.zst.age"
+
+          docker run --rm --entrypoint sh \
+            -v "$WORK_DIR/out:/out:ro" \
+            -v "$WORK_DIR/cfg:/cfg:ro" \
+            -v "$WORK_DIR/keys:/keys:ro" \
+            -v "$WORK_DIR/restore:/restore" \
+            fantasy-football-archive-backup:ci -c \
+            "set -euo pipefail
+             (cd /out && sha256sum -c '${ARCHIVE_NAME}.sha256')
+             age --decrypt --identity /keys/test.agekey '/out/${ARCHIVE_NAME}' | zstd -dc | tar -C /restore -xf -
+             cd /restore && sha256sum -c SHA256SUMS
+             grep -q '^created_at_utc=' /restore/metadata.txt
+             cmp -s /cfg/owner-identities.json /restore/owner-identities.json"
+
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U ci -d postgres -c "CREATE DATABASE espn_restore_test;"
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U ci -d espn_restore_test -c "CREATE EXTENSION IF NOT EXISTS citext;"
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U ci -d postgres -c "CREATE DATABASE sleeper_restore_test;"
+
+          docker run --rm --network host --entrypoint sh \
+            -v "$WORK_DIR/restore:/restore:ro" \
+            -e PGPASSWORD=ci \
+            fantasy-football-archive-backup:ci -c \
+            "set -euo pipefail
+             pg_restore --no-owner --no-privileges -h 127.0.0.1 -p 5432 -U ci -d espn_restore_test /restore/espn.dump
+             pg_restore --no-owner --no-privileges -h 127.0.0.1 -p 5432 -U ci -d sleeper_restore_test /restore/sleeper.dump"
+
+          ESPN_SRC="$(psql -Atqc 'SELECT count(*) FROM leagues;' -h 127.0.0.1 -p 5432 -U ci -d fantasy_espn_clone)"
+          ESPN_DST="$(psql -Atqc 'SELECT count(*) FROM leagues;' -h 127.0.0.1 -p 5432 -U ci -d espn_restore_test)"
+          SLEEPER_SRC="$(psql -Atqc 'SELECT count(*) FROM leagues;' -h 127.0.0.1 -p 5432 -U ci -d sleeper_archive)"
+          SLEEPER_DST="$(psql -Atqc 'SELECT count(*) FROM leagues;' -h 127.0.0.1 -p 5432 -U ci -d sleeper_restore_test)"
+
+          test "$ESPN_SRC" -gt 0 && test "$ESPN_SRC" -eq "$ESPN_DST"
+          test "$SLEEPER_SRC" -gt 0 && test "$SLEEPER_SRC" -eq "$SLEEPER_DST"
+          echo "backup/restore verified: espn leagues=${ESPN_DST}, sleeper leagues=${SLEEPER_DST}"
+
   e2e-browser:
     runs-on: ubuntu-latest
     services:
