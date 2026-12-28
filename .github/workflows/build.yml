@@ -356,17 +356,10 @@ jobs:
             BACKUP_ENV_SWAPPED=true
 
             CONFIG_IMAGES=$(API_IMAGE="$API_IMAGE" BACKUP_IMAGE="$BACKUP_IMAGE" docker compose config --images)
-            case "
-            $CONFIG_IMAGES
-            " in
-              *"
-            $API_IMAGE
-            "*) ;;
-              *)
-                echo "production Compose does not resolve api to $API_IMAGE" >&2
-                exit 1
-                ;;
-            esac
+            if ! printf '%s\n' "$CONFIG_IMAGES" | grep -Fxq -- "$API_IMAGE"; then
+              echo "production Compose does not resolve api to $API_IMAGE" >&2
+              exit 1
+            fi
 
             OLD_CONTAINER=$(API_IMAGE="$API_IMAGE" BACKUP_IMAGE="$BACKUP_IMAGE" docker compose ps -q api)
             if [ -z "$OLD_CONTAINER" ]; then
@@ -411,17 +404,10 @@ jobs:
                 exit 1
               fi
 
-              case "
-              $CONFIG_IMAGES
-              " in
-                *"
-              $BACKUP_IMAGE
-              "*) ;;
-                *)
-                  echo "production Compose does not resolve db-backup to $BACKUP_IMAGE" >&2
-                  exit 1
-                  ;;
-              esac
+              if ! printf '%s\n' "$CONFIG_IMAGES" | grep -Fxq -- "$BACKUP_IMAGE"; then
+                echo "production Compose does not resolve db-backup to $BACKUP_IMAGE" >&2
+                exit 1
+              fi
 
               OLD_BACKUP_CONTAINER=$(API_IMAGE="$API_IMAGE" BACKUP_IMAGE="$BACKUP_IMAGE" docker compose ps -q db-backup || true)
               if [ -n "$OLD_BACKUP_CONTAINER" ]; then
