@@ -310,3 +310,17 @@ credentials are ever placed on the VPS.
   service's `env_file` at `./api.env` (leaving Caddy/Headscale on `.env`) and
   remove any `environment:` overrides on `api` that duplicate keys from
   `api.env`.
+
+### Off-host PostgreSQL backups (Backblaze B2)
+
+`Dockerfile.backup` builds a scheduled `postgres:17-alpine` sidecar container
+(`ops/backup/`) that dumps both databases with read-only DSNs, bundles
+`owner-identities.json` when present, compresses with `zstd`, encrypts with an
+`age` public key (keeping the private recovery key solely in a 1Password vault
+item), and uploads to Backblaze B2 via env-configured `rclone`.
+
+During deploy, `.github/workflows/build.yml` splits the 1Password Environment
+into `~/docker/api.env` (excluding `BACKUP_*`) and `~/docker/backup.env`
+(`BACKUP_*` + read-only DSNs + `OWNER_IDENTITIES_FILE`). See
+[ops/backup/README.md](ops/backup/README.md) for setup, the `db-backup`
+Compose snippet, and the decrypt/`pg_restore` runbook.

@@ -27,6 +27,8 @@ jobs:
     outputs:
       image_tag: ${{ steps.meta.outputs.tags }}
       image_digest: ${{ steps.build.outputs.digest }}
+      backup_image_tag: ${{ steps.backup_meta.outputs.tags }}
+      backup_image_digest: ${{ steps.backup_build.outputs.digest }}
 
     permissions:
       contents: read
@@ -82,6 +84,28 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
           platforms: linux/amd64
+
+      - name: Extract backup metadata
+        id: backup_meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/backup
+          flavor: latest=false
+          tags: |
+            type=ref,event=tag
+
+      - name: Build and push backup Docker image
+        id: backup_build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Dockerfile.backup
+          push: true
+          tags: ${{ steps.backup_meta.outputs.tags }}
+          labels: ${{ steps.backup_meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          platforms: linux/amd64
   deploy:
     runs-on: ubuntu-latest
     needs: build-and-push
@@ -90,6 +114,7 @@ jobs:
       contents: read
     env:
       API_IMAGE: ${{ needs.build-and-push.outputs.image_tag }}@${{ needs.build-and-push.outputs.image_digest }}
+      BACKUP_IMAGE: ${{ needs.build-and-push.outputs.backup_image_tag }}@${{ needs.build-and-push.outputs.backup_image_digest }}
       EXPECTED_VERSION: ${{ github.ref_name }}
     steps:
       - name: Install 1Password CLI
@@ -134,7 +159,7 @@ jobs:
             fi
             KEYS+=("$key")
             case "$key" in
-              PORT|ENV|REDIS_DB|DB_MAX_OPEN_CONNS|DB_MAX_IDLE_CONNS|DB_MAX_IDLE_TIME|ESPN_POSITION_LOOKUP_ENABLED|STATS_CACHE_TTL|SLEEPER_SYNC_ENABLED|SLEEPER_SYNC_INTERVAL|SLEEPER_SYNC_RUN_ON_STARTUP|SLEEPER_SYNC_PLAYERS_TTL|SLEEPER_SYNC_START_SEASON|SLEEPER_SYNC_END_SEASON|SLEEPER_SYNC_SPORT)
+              PORT|ENV|REDIS_DB|DB_MAX_OPEN_CONNS|DB_MAX_IDLE_CONNS|DB_MAX_IDLE_TIME|ESPN_POSITION_LOOKUP_ENABLED|STATS_CACHE_TTL|SLEEPER_SYNC_ENABLED|SLEEPER_SYNC_INTERVAL|SLEEPER_SYNC_RUN_ON_STARTUP|SLEEPER_SYNC_PLAYERS_TTL|SLEEPER_SYNC_START_SEASON|SLEEPER_SYNC_END_SEASON|SLEEPER_SYNC_SPORT|BACKUP_SCHEDULE_UTC|BACKUP_RETENTION_DAYS|BACKUP_RUN_ON_STARTUP|BACKUP_B2_PREFIX|BACKUP_AGE_RECIPIENT)
                 continue
                 ;;
             esac
@@ -174,7 +199,7 @@ jobs:
           key: ${{ secrets.KEY }}
           port: ${{ secrets.PORT }}
           fingerprint: ${{ secrets.FINGERPRINT }}
-          envs: API_IMAGE,EXPECTED_VERSION,API_ENV_B64
+          envs: API_IMAGE,BACKUP_IMAGE,EXPECTED_VERSION,API_ENV_B64
           script: |
             set -euo pipefail
             umask 077
@@ -190,12 +215,19 @@ jobs:
               exit 1
             fi
 
+            FULL_ENV="api.env.full.$$"
             NEW_ENV="api.env.new.$$"
+            NEW_BACKUP_ENV="backup.env.new.$$"
             HAD_PREV_ENV=false
             ENV_SWAPPED=false
+            HAD_PREV_BACKUP_ENV=false
+            BACKUP_ENV_SWAPPED=false
             DEPLOY_STARTED=false
+            BACKUP_DEPLOY_STARTED=false
             OLD_IMAGE_ID=""
+            OLD_BACKUP_IMAGE_ID=""
             ROLLBACK_IMAGE="fantasy-football-archive:rollback"
+            ROLLBACK_BACKUP_IMAGE="fantasy-football-archive-backup:rollback"
 
             wait_for_health() {
               expected_version=${1:-}
@@ -220,9 +252,18 @@ jobs:
             rollback_on_failure() {
               status=$?
               trap - EXIT
-              rm -f "$NEW_ENV"
+              rm -f "$FULL_ENV" "$NEW_ENV" "$NEW_BACKUP_ENV"
               if [ "$status" -eq 0 ]; then
                 exit 0
+              fi
+
+              if [ "$BACKUP_ENV_SWAPPED" = true ]; then
+                if [ "$HAD_PREV_BACKUP_ENV" = true ] && [ -f backup.env.rollback ]; then
+                  mv -f backup.env.rollback backup.env
+                  chmod 600 backup.env
+                else
+                  rm -f backup.env
+                fi
               fi
 
               if [ "$ENV_SWAPPED" = true ]; then
@@ -234,6 +275,20 @@ jobs:
                 fi
               fi
 
+              if [ "$BACKUP_DEPLOY_STARTED" = true ]; then
+                echo "rolling back db-backup" >&2
+                docker compose logs --no-color --tail=50 db-backup || true
+                if [ -n "$OLD_BACKUP_IMAGE_ID" ]; then
+                  API_IMAGE="$ROLLBACK_IMAGE" BACKUP_IMAGE="$ROLLBACK_BACKUP_IMAGE" \
+                    docker compose up -d --no-deps db-backup || echo "FATAL: db-backup rollback failed" >&2
+                else
+                  API_IMAGE="$API_IMAGE" BACKUP_IMAGE="$BACKUP_IMAGE" \
+                    docker compose stop db-backup || true
+                  API_IMAGE="$API_IMAGE" BACKUP_IMAGE="$BACKUP_IMAGE" \
+                    docker compose rm -f db-backup || true
+                fi
+              fi
+
               if [ "$DEPLOY_STARTED" != true ]; then
                 exit "$status"
               fi
@@ -241,12 +296,12 @@ jobs:
               echo "rolling back to $OLD_IMAGE_ID" >&2
               docker compose logs --no-color --tail=100 api || true
 
-              if ! API_IMAGE="$ROLLBACK_IMAGE" docker compose up -d --no-deps api; then
+              if ! API_IMAGE="$ROLLBACK_IMAGE" BACKUP_IMAGE="$BACKUP_IMAGE" docker compose up -d --no-deps api; then
                 echo "FATAL: rollback container failed to start" >&2
                 exit "$status"
               fi
 
-              rollback_container=$(docker compose ps -q api || true)
+              rollback_container=$(API_IMAGE="$ROLLBACK_IMAGE" BACKUP_IMAGE="$BACKUP_IMAGE" docker compose ps -q api || true)
               if [ -z "$rollback_container" ]; then
                 echo "FATAL: rollback container was not found" >&2
                 exit "$status"
@@ -269,21 +324,38 @@ jobs:
             }
             trap rollback_on_failure EXIT
 
-            printf '%s' "$API_ENV_B64" | base64 -d > "$NEW_ENV"
+            printf '%s' "$API_ENV_B64" | base64 -d > "$FULL_ENV"
+            chmod 600 "$FULL_ENV"
+            test -s "$FULL_ENV"
+
+            grep -Ev '^[[:space:]]*BACKUP_' "$FULL_ENV" > "$NEW_ENV" || true
             chmod 600 "$NEW_ENV"
             test -s "$NEW_ENV"
+
+            printf '# Managed by GitHub Actions from 1Password Environment - do not edit manually\n' > "$NEW_BACKUP_ENV"
+            grep -E '^[[:space:]]*(BACKUP_|ESPN_DATABASE_URL=|DB_URL=|SLEEPER_DATABASE_URL=|OWNER_IDENTITIES_FILE=)' "$FULL_ENV" >> "$NEW_BACKUP_ENV" || true
+            chmod 600 "$NEW_BACKUP_ENV"
+            rm -f "$FULL_ENV"
 
             if [ -f api.env ]; then
               cp -p api.env api.env.rollback
               chmod 600 api.env.rollback
               HAD_PREV_ENV=true
             fi
-
             mv -f "$NEW_ENV" api.env
             chmod 600 api.env
             ENV_SWAPPED=true
 
-            CONFIG_IMAGES=$(API_IMAGE="$API_IMAGE" docker compose config --images)
+            if [ -f backup.env ]; then
+              cp -p backup.env backup.env.rollback
+              chmod 600 backup.env.rollback
+              HAD_PREV_BACKUP_ENV=true
+            fi
+            mv -f "$NEW_BACKUP_ENV" backup.env
+            chmod 600 backup.env
+            BACKUP_ENV_SWAPPED=true
+
+            CONFIG_IMAGES=$(API_IMAGE="$API_IMAGE" BACKUP_IMAGE="$BACKUP_IMAGE" docker compose config --images)
             case "
             $CONFIG_IMAGES
             " in
@@ -296,7 +368,7 @@ jobs:
                 ;;
             esac
 
-            OLD_CONTAINER=$(docker compose ps -q api)
+            OLD_CONTAINER=$(API_IMAGE="$API_IMAGE" BACKUP_IMAGE="$BACKUP_IMAGE" docker compose ps -q api)
             if [ -z "$OLD_CONTAINER" ]; then
               echo "cannot deploy safely: existing API container was not found" >&2
               exit 1
@@ -305,16 +377,16 @@ jobs:
             OLD_IMAGE_ID=$(docker inspect --format '{{.Image}}' "$OLD_CONTAINER")
             docker image tag "$OLD_IMAGE_ID" "$ROLLBACK_IMAGE"
 
-            if ! API_IMAGE="$API_IMAGE" docker compose pull api; then
+            if ! API_IMAGE="$API_IMAGE" BACKUP_IMAGE="$BACKUP_IMAGE" docker compose pull api; then
               echo "failed to pull $API_IMAGE" >&2
               exit 1
             fi
 
             EXPECTED_IMAGE_ID=$(docker image inspect --format '{{.Id}}' "$API_IMAGE")
             DEPLOY_STARTED=true
-            API_IMAGE="$API_IMAGE" docker compose up -d --no-deps api
+            API_IMAGE="$API_IMAGE" BACKUP_IMAGE="$BACKUP_IMAGE" docker compose up -d --no-deps api
 
-            NEW_CONTAINER=$(docker compose ps -q api || true)
+            NEW_CONTAINER=$(API_IMAGE="$API_IMAGE" BACKUP_IMAGE="$BACKUP_IMAGE" docker compose ps -q api || true)
             if [ -z "$NEW_CONTAINER" ]; then
               echo "new API container was not found" >&2
               exit 1
@@ -331,10 +403,72 @@ jobs:
               exit 1
             fi
 
-            rm -f api.env.rollback "$NEW_ENV"
+            DEPLOYED_BACKUP_INFO=""
+            SERVICES=$(API_IMAGE="$API_IMAGE" BACKUP_IMAGE="$BACKUP_IMAGE" docker compose config --services)
+            if printf '%s\n' "$SERVICES" | grep -qx 'db-backup'; then
+              if ! grep -Eq '(^|[[:space:]-])["'\'']?(\./)?backup\.env["'\'']?([[:space:]]|$)' docker-compose.yml; then
+                echo "docker-compose.yml must reference backup.env under the db-backup service" >&2
+                exit 1
+              fi
+
+              case "
+              $CONFIG_IMAGES
+              " in
+                *"
+              $BACKUP_IMAGE
+              "*) ;;
+                *)
+                  echo "production Compose does not resolve db-backup to $BACKUP_IMAGE" >&2
+                  exit 1
+                  ;;
+              esac
+
+              OLD_BACKUP_CONTAINER=$(API_IMAGE="$API_IMAGE" BACKUP_IMAGE="$BACKUP_IMAGE" docker compose ps -q db-backup || true)
+              if [ -n "$OLD_BACKUP_CONTAINER" ]; then
+                OLD_BACKUP_IMAGE_ID=$(docker inspect --format '{{.Image}}' "$OLD_BACKUP_CONTAINER")
+                docker image tag "$OLD_BACKUP_IMAGE_ID" "$ROLLBACK_BACKUP_IMAGE"
+              fi
+
+              if ! API_IMAGE="$API_IMAGE" BACKUP_IMAGE="$BACKUP_IMAGE" docker compose pull db-backup; then
+                echo "failed to pull $BACKUP_IMAGE" >&2
+                exit 1
+              fi
+
+              EXPECTED_BACKUP_IMAGE_ID=$(docker image inspect --format '{{.Id}}' "$BACKUP_IMAGE")
+              BACKUP_DEPLOY_STARTED=true
+              API_IMAGE="$API_IMAGE" BACKUP_IMAGE="$BACKUP_IMAGE" docker compose up -d --no-deps db-backup
+
+              sleep 2
+              NEW_BACKUP_CONTAINER=$(API_IMAGE="$API_IMAGE" BACKUP_IMAGE="$BACKUP_IMAGE" docker compose ps -q db-backup || true)
+              if [ -z "$NEW_BACKUP_CONTAINER" ]; then
+                echo "new db-backup container was not found" >&2
+                exit 1
+              fi
+
+              RUNNING_BACKUP_IMAGE_ID=$(docker inspect --format '{{.Image}}' "$NEW_BACKUP_CONTAINER")
+              if [ "$RUNNING_BACKUP_IMAGE_ID" != "$EXPECTED_BACKUP_IMAGE_ID" ]; then
+                echo "expected db-backup image $EXPECTED_BACKUP_IMAGE_ID, but started $RUNNING_BACKUP_IMAGE_ID" >&2
+                exit 1
+              fi
+
+              RUNNING_BACKUP_STATUS=$(docker inspect --format '{{.State.Status}}' "$NEW_BACKUP_CONTAINER")
+              if [ "$RUNNING_BACKUP_STATUS" != "running" ]; then
+                echo "db-backup container status is $RUNNING_BACKUP_STATUS (expected running)" >&2
+                exit 1
+              fi
+
+              DEPLOYED_BACKUP_INFO=$(docker inspect --format 'db-backup image={{.Config.Image}} id={{.Image}} status={{.State.Status}}' "$NEW_BACKUP_CONTAINER")
+            fi
+
+            rm -f api.env.rollback backup.env.rollback "$FULL_ENV" "$NEW_ENV" "$NEW_BACKUP_ENV"
             DEPLOY_STARTED=false
+            BACKUP_DEPLOY_STARTED=false
             ENV_SWAPPED=false
+            BACKUP_ENV_SWAPPED=false
             trap - EXIT
             echo "deployed $API_IMAGE"
             docker inspect --format 'image={{.Config.Image}} id={{.Image}} status={{.State.Status}}' \
               "$NEW_CONTAINER"
+            if [ -n "$DEPLOYED_BACKUP_INFO" ]; then
+              echo "$DEPLOYED_BACKUP_INFO"
+            fi
