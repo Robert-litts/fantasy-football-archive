@@ -86,4 +86,135 @@
 			align-self: auto;
 		}
 	}
+
+	.mta-sign {
+		background: #0a0e17;
+	}
+
+	.mta-rule {
+		height: 2px;
+		background: rgba(255, 255, 255, 0.86);
+		margin: 10px 20px 0;
+	}
+
+	.mta-bullet {
+		display: inline-flex;
+		height: 1.75rem;
+		width: 1.75rem;
+		align-items: center;
+		justify-content: center;
+		border-radius: 9999px;
+		font-size: 0.78rem;
+		font-weight: 900;
+		letter-spacing: -0.03em;
+	}
+
+	.mta-bullet-db {
+		background: #fccc0a;
+		color: #090c14;
+	}
+
+	.mta-bullet-espn {
+		background: #ee352e;
+		color: #ffffff;
+	}
+
+	.mta-bullet-sleeper {
+		background: #0077c8;
+		color: #ffffff;
+	}
+
+	.subway-map-panel {
+		background: linear-gradient(180deg, #0b101b 0%, #080c15 100%);
+	}
+
+	.subway-map-svg {
+		display: block;
+		width: 100%;
+		min-width: 680px;
+		max-height: 255px;
+		height: auto;
+	}
+
+	.subway-stop {
+		cursor: pointer;
+		outline: none;
+	}
+
+	.subway-stop:focus-visible .subway-stop-halo {
+		opacity: 0.9;
+	}
+
+	.subway-stop-halo {
+		fill: rgba(252, 204, 10, 0.28);
+		opacity: 0;
+		pointer-events: none;
+		transition: opacity 150ms ease;
+	}
+
+	.subway-stop-dot {
+		fill: #ffffff;
+		stroke: #0a0e17;
+		stroke-width: 2.2;
+		transition: fill 150ms ease, r 150ms ease;
+	}
+
+	.subway-stop-center {
+		fill: #0a0e17;
+		opacity: 0;
+		transition: opacity 150ms ease;
+	}
+
+	.subway-stop-label {
+		fill: #f8fafc;
+		font-size: 11px;
+		font-weight: 800;
+		transition: fill 150ms ease;
+	}
+
+	.subway-stop-year {
+		fill: #cbd5e1;
+		font-size: 9.5px;
+		font-weight: 700;
+		transition: fill 150ms ease;
+	}
+
+	.subway-stop:hover .subway-stop-label,
+	.subway-stop[data-selected="true"] .subway-stop-label {
+		fill: #fccc0a;
+	}
+
+	.subway-stop[data-selected="true"] .subway-stop-halo {
+		opacity: 1;
+	}
+
+	.subway-stop[data-selected="true"] .subway-stop-dot {
+		fill: #fccc0a;
+	}
+
+	.subway-stop[data-selected="true"] .subway-stop-center {
+		opacity: 1;
+	}
+
+	.subway-stop[data-selected="true"] .subway-stop-year {
+		fill: #fccc0a;
+		font-weight: 900;
+	}
+
+	.subway-readout-bar {
+		background: linear-gradient(90deg, rgba(252, 204, 10, 0.09), #0c1220 55%);
+	}
+
+	.subway-ledger-row {
+		cursor: pointer;
+		transition: background-color 120ms ease;
+	}
+
+	.subway-ledger-row:hover {
+		background-color: rgba(30, 41, 59, 0.6);
+	}
+
+	.subway-ledger-row[data-selected="true"] {
+		background-color: rgba(252, 204, 10, 0.12);
+	}
 }

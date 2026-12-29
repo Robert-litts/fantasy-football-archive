@@ -88,6 +88,17 @@ templ OwnerProfileLink(owner, className string) {
 	>{ owner }</a>
 }
 
+templ OwnerProfileLinkParen(owner, className string) {
+	(<a
+		href={ templ.SafeURL(ownerProfileURL(owner)) }
+		hx-get={ ownerProfileURL(owner) }
+		hx-target="#app-main"
+		hx-swap="innerHTML"
+		hx-push-url="true"
+		class={ className }
+	>{ owner }</a>)
+}
+
 templ SeasonQuickLinks(provider archive.Provider, leagueID int64, activeSection string) {
 	if leagueID > 0 && provider != "" {
 		<div class="mt-1.5 flex flex-wrap gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">
@@ -129,6 +140,47 @@ templ SeasonQuickLinks(provider archive.Provider, leagueID int64, activeSection 
 					hx-swap="innerHTML"
 					hx-push-url="true"
 					class="rounded-full border border-slate-700/80 bg-slate-900/80 px-2.5 py-0.5 transition hover:border-amber-300/50 hover:text-amber-200"
+				>Bracket</a>
+			}
+		</div>
+	}
+}
+
+templ SeasonQuickLinksCompact(provider archive.Provider, leagueID int64) {
+	if leagueID > 0 && provider != "" {
+		<div class="flex flex-wrap items-center gap-1.5">
+			<a
+				href={ templ.SafeURL(leagueTeamsURL(archiveLeagueKey(provider, leagueID))) }
+				hx-get={ leagueTeamsURL(archiveLeagueKey(provider, leagueID)) }
+				hx-target="#app-main"
+				hx-swap="innerHTML"
+				hx-push-url="true"
+				class="rounded-md border border-slate-700/80 bg-slate-900/90 px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.06em] text-slate-300 transition hover:border-amber-300/60 hover:text-amber-200"
+			>Teams</a>
+			<a
+				href={ templ.SafeURL(leagueMatchupsURL(archiveLeagueKey(provider, leagueID))) }
+				hx-get={ leagueMatchupsURL(archiveLeagueKey(provider, leagueID)) }
+				hx-target="#app-main"
+				hx-swap="innerHTML"
+				hx-push-url="true"
+				class="rounded-md border border-slate-700/80 bg-slate-900/90 px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.06em] text-slate-300 transition hover:border-amber-300/60 hover:text-amber-200"
+			>Matchups</a>
+			<a
+				href={ templ.SafeURL(leagueDraftsURL(archiveLeagueKey(provider, leagueID))) }
+				hx-get={ leagueDraftsURL(archiveLeagueKey(provider, leagueID)) }
+				hx-target="#app-main"
+				hx-swap="innerHTML"
+				hx-push-url="true"
+				class="rounded-md border border-slate-700/80 bg-slate-900/90 px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.06em] text-slate-300 transition hover:border-amber-300/60 hover:text-amber-200"
+			>Draft</a>
+			if provider == archive.ProviderSleeper {
+				<a
+					href={ templ.SafeURL(leagueBracketURL(archiveLeagueKey(provider, leagueID))) }
+					hx-get={ leagueBracketURL(archiveLeagueKey(provider, leagueID)) }
+					hx-target="#app-main"
+					hx-swap="innerHTML"
+					hx-push-url="true"
+					class="rounded-md border border-slate-700/80 bg-slate-900/90 px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.06em] text-slate-300 transition hover:border-amber-300/60 hover:text-amber-200"
 				>Bracket</a>
 			}
 		</div>

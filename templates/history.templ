@@ -6,77 +6,101 @@ import (
 )
 
 templ SeasonResults(page archive.SeasonResultList) {
-	<section class="mt-8">
-		<div class="mx-auto max-w-6xl">
-			<div class="overflow-hidden rounded-3xl border border-amber-300/20 bg-slate-950 shadow-2xl shadow-black/30">
-				<div class="relative border-b border-slate-800 bg-[radial-gradient(circle_at_top_left,_rgba(251,191,36,0.24),_transparent_32%),linear-gradient(135deg,_rgba(15,23,42,1),_rgba(17,24,39,0.96))] px-6 py-8">
-					<p class="text-xs font-black uppercase tracking-[0.35em] text-amber-300">Championship history</p>
-					<h1 class="mt-3 text-4xl font-black tracking-tight text-white">Season Results</h1>
-					<p class="mt-3 max-w-3xl text-sm leading-6 text-slate-300">
-						A canonical timeline of the league across ESPN and Sleeper, excluding side Sleeper leagues from the long-term archive story.
-					</p>
-					<div class="mt-5 inline-flex rounded-full border border-amber-300/30 bg-amber-300/10 px-4 py-2 text-xs font-bold uppercase tracking-[0.22em] text-amber-100">
-						{ strconv.Itoa(len(page.Seasons)) } seasons loaded
+	{{ leaders := buildTrophyLeaders(page.Seasons) }}
+	{{ descSeasons := sortSeasonsDesc(page.Seasons) }}
+	<section class="mt-5">
+		<div class="overflow-hidden rounded-2xl border border-white/15 bg-[#0c1220] shadow-xl shadow-black/30">
+			if len(leaders) > 0 {
+				<div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#090e18] px-4 py-2.5 sm:px-5">
+					<span class="text-[10px] font-extrabold uppercase tracking-[0.16em] text-slate-400">Trophy Leaders</span>
+					<div class="flex flex-wrap items-center gap-1.5">
+						for _, leader := range leaders {
+							<span class="inline-flex items-center gap-1.5 rounded-md border border-white/15 bg-[#131b2e] px-2 py-0.5 text-xs font-bold text-slate-200">
+								if leader.Linkable {
+									@OwnerProfileLink(leader.Owner, "transition-colors hover:text-amber-200")
+								} else {
+									<span>{ leader.Label }</span>
+								}
+								<span class="font-black text-amber-300 tabular-nums">{ strconv.Itoa(leader.Wins) }</span>
+							</span>
+						}
 					</div>
 				</div>
-				if page.SleeperMessage != "" {
-					<div class="mx-6 mt-6 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
-						{ page.SleeperMessage }
-					</div>
-				}
-				<div class="divide-y divide-slate-800">
-					for _, season := range page.Seasons {
-						<article class="grid gap-4 px-6 py-5 transition-colors hover:bg-slate-900/70 md:grid-cols-[7rem_1fr_1fr] md:items-center">
-							<div>
-								<p class="text-3xl font-black text-white">{ strconv.Itoa(int(season.Season)) }</p>
-								<p class="mt-1 text-xs font-bold uppercase tracking-[0.22em] text-slate-500">{ string(season.Provider) }</p>
-							</div>
-							<div>
-								<p class="text-xs font-semibold uppercase tracking-[0.22em] text-slate-500">
-									{ season.LeagueName } · { strconv.Itoa(int(season.TeamCount)) } teams
-								</p>
-								<h2 class="mt-1 text-xl font-extrabold text-amber-200">
-									if season.Champion != "" {
-										{ season.Champion }
-										if season.ChampionOwner != "" {
-											<span class="text-sm font-medium text-amber-200/70">
-												(
-												@OwnerProfileLink(season.ChampionOwner, "hover:text-white underline decoration-amber-300/40 underline-offset-2 transition-colors")
-												)
-											</span>
-										}
-									} else {
-										<span class="text-slate-500">Champion not recorded</span>
-									}
-								</h2>
-								@SeasonQuickLinks(season.Provider, season.LeagueID, "")
-							</div>
-							<div class="rounded-2xl border border-slate-800 bg-slate-900/60 px-4 py-3">
-								<p class="text-xs font-bold uppercase tracking-[0.22em] text-slate-500">Runner-up</p>
-								<p class="mt-1 text-sm font-semibold text-slate-200">
-									if season.RunnerUp != "" {
-										{ season.RunnerUp }
-										if season.RunnerUpOwner != "" {
-											<span class="text-xs font-normal text-slate-500">
-												(
-												@OwnerProfileLink(season.RunnerUpOwner, "hover:text-amber-200 underline decoration-slate-600 underline-offset-2 transition-colors")
-												)
-											</span>
-										}
-									} else {
-										<span class="text-slate-500">Not recorded</span>
-									}
-								</p>
-							</div>
-						</article>
-					}
-					if len(page.Seasons) == 0 {
-						<div class="px-6 py-12 text-center text-sm text-slate-500">
-							No season results found.
-						</div>
-					}
+			}
+			if page.SleeperMessage != "" {
+				<div class="mx-4 mt-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-sm text-amber-100 sm:mx-5">
+					{ page.SleeperMessage }
 				</div>
-			</div>
+			}
+			if len(page.Seasons) > 0 {
+				<div class="overflow-x-auto">
+					<table class="w-full border-collapse text-left text-xs">
+						<thead>
+							<tr class="border-b border-white/10 bg-[#0a0f1a] text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-500">
+								<th class="px-4 py-2.5 sm:px-5">Season</th>
+								<th class="px-3 py-2.5">Line</th>
+								<th class="px-3 py-2.5">Champion</th>
+								<th class="px-3 py-2.5">Runner-Up</th>
+								<th class="px-4 py-2.5 sm:px-5">Explore</th>
+							</tr>
+						</thead>
+						<tbody class="divide-y divide-slate-800/80">
+							for i, season := range descSeasons {
+								<tr
+									class="subway-ledger-row"
+									data-home-row={ strconv.Itoa(int(season.Season)) }
+									data-selected={ boolAttr(i == 0) }
+								>
+									<td class="whitespace-nowrap px-4 py-2 font-black text-white tabular-nums sm:px-5">
+										{ strconv.Itoa(int(season.Season)) }
+									</td>
+									<td class="whitespace-nowrap px-3 py-2" title={ season.LeagueName }>
+										<span class="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.06em] text-slate-300">
+											<span class={ "inline-block h-2 w-2 rounded-full", templ.KV("bg-sky-400", season.Provider == archive.ProviderSleeper), templ.KV("bg-red-500", season.Provider != archive.ProviderSleeper) } aria-hidden="true"></span>
+											{ providerUpperLabel(season.Provider) } · { strconv.Itoa(int(season.TeamCount)) }T
+										</span>
+									</td>
+									<td class="whitespace-nowrap px-3 py-2">
+										if season.Champion != "" {
+											<span class="font-bold text-amber-200">{ season.Champion }</span>
+											if season.ChampionOwner != "" {
+												<span class="ml-1 text-slate-400">
+													@OwnerProfileLinkParen(season.ChampionOwner, "underline decoration-amber-300/40 underline-offset-2 transition-colors hover:text-white")
+												</span>
+											}
+										} else if season.ChampionOwner != "" {
+											@OwnerProfileLink(season.ChampionOwner, "font-bold text-amber-200 underline decoration-amber-300/40 underline-offset-2 transition-colors hover:text-white")
+										} else {
+											<span class="text-slate-500">Champion not recorded</span>
+										}
+									</td>
+									<td class="whitespace-nowrap px-3 py-2 text-slate-300">
+										if season.RunnerUp != "" {
+											<span>{ season.RunnerUp }</span>
+											if season.RunnerUpOwner != "" {
+												<span class="ml-1 text-slate-500">
+													@OwnerProfileLinkParen(season.RunnerUpOwner, "underline decoration-slate-600 underline-offset-2 transition-colors hover:text-amber-200")
+												</span>
+											}
+										} else if season.RunnerUpOwner != "" {
+											@OwnerProfileLink(season.RunnerUpOwner, "underline decoration-slate-600 underline-offset-2 transition-colors hover:text-amber-200")
+										} else {
+											<span class="text-slate-500">Not recorded</span>
+										}
+									</td>
+									<td class="whitespace-nowrap px-4 py-2 sm:px-5">
+										@SeasonQuickLinksCompact(season.Provider, season.LeagueID)
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			} else {
+				<div class="px-6 py-10 text-center text-sm text-slate-500">
+					No season results found.
+				</div>
+			}
 		</div>
 	</section>
 }

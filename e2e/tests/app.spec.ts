@@ -120,9 +120,10 @@ test("static assets, CSP headers, healthcheck, and readyz", async ({ page, reque
 	const appJs = await (await request.get("/static/js/app.js")).text();
 	expect(appJs).toContain("setActiveStatsTab");
 	expect(appJs).toContain("data-draft-pos-pill");
+	expect(appJs).toContain("initHomeTimeline");
 
 	const css = await (await request.get("/static/css/styles.css")).text();
-	for (const cls of [".bg-gray-800", ".border-blue-500", ".grayscale", ".hidden", ".opacity-20"]) {
+	for (const cls of [".bg-gray-800", ".border-blue-500", ".grayscale", ".hidden", ".opacity-20", ".subway-stop"]) {
 		expect(css, `styles.css must contain ${cls}`).toContain(cls);
 	}
 
@@ -352,6 +353,52 @@ test("players live search, owner diagnostics, and styled HTML 404", async ({ pag
 	expect(missingRes?.status()).toBe(404);
 	await expect(page.locator("#app-main")).toContainText("HTTP 404");
 	await expect(page.getByRole("link", { name: "Back to Home" })).toBeVisible();
+
+	assertClean();
+});
+
+test("home subway timeline switches season readout on stop click, row click, keyboard, and HTMX nav", async ({ page }) => {
+	const assertClean = await attachStrictGuards(page);
+	await loginWithPasscode(page);
+
+	await page.goto("/app/home");
+	await expect(page.locator("[data-home-subway-map]")).toBeVisible();
+	await expect(page.locator("#app-main")).toContainText("JAMAICA TRANSFER");
+	await expect(page.locator("#app-main")).toContainText("ESPN DELETED");
+	await expect(page.locator('[data-home-readout="2025"]')).toBeVisible();
+	await expect(page.locator('[data-home-readout="2025"]')).toContainText("(AlexC)");
+	await expect(page.locator('[data-home-readout="2020"]')).toBeHidden();
+
+	await page.locator('[data-home-stop="2020"] .subway-stop-dot').click();
+	await expect(page.locator('[data-home-stop="2020"]')).toHaveAttribute("data-selected", "true");
+	await expect(page.locator('[data-home-readout="2020"]')).toBeVisible();
+	await expect(page.locator('[data-home-readout="2025"]')).toBeHidden();
+	await expect(page.locator('[data-home-row="2020"]')).toHaveAttribute("data-selected", "true");
+
+	await page.locator('[data-home-stop="2021"] .subway-stop-label').click();
+	await expect(page.locator('[data-home-stop="2021"]')).toHaveAttribute("data-selected", "true");
+	await expect(page.locator('[data-home-readout="2021"]')).toBeVisible();
+
+	await page.locator('[data-home-row="2024"] td').first().click();
+	await expect(page.locator('[data-home-readout="2024"]')).toBeVisible();
+	await expect(page.locator('[data-home-stop="2024"]')).toHaveAttribute("data-selected", "true");
+
+	const stop2021 = page.locator('[data-home-stop="2021"]');
+	await stop2021.focus();
+	await page.keyboard.press("Enter");
+	await expect(page.locator('[data-home-readout="2021"]')).toBeVisible();
+	await expect(stop2021).toHaveAttribute("data-selected", "true");
+
+	await page.locator('[data-home-row="2024"] td').first().click();
+	await expect(page.locator('[data-home-readout="2024"]')).toBeVisible();
+	await page.locator('[data-home-readout="2024"] a[href^="/app/stats/owners/"]').first().click();
+	await expect(page).toHaveURL(/\/app\/stats\/owners\//);
+	await expect(page.locator("#app-main")).toContainText("Owner career profile");
+
+	await clickNavAndWaitSettled(page, "Home", /\/app\/home$/);
+	await expect(page.locator("[data-home-subway-map]")).toBeVisible();
+	await expect(page.locator('[data-home-readout="2025"]')).toBeVisible();
+	await expect(page.locator('[data-home-stop="2025"]')).toHaveAttribute("data-selected", "true");
 
 	assertClean();
 });

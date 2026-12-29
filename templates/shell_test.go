@@ -247,6 +247,38 @@ func TestTemplatesHaveNoInlineScriptsAndLoginHasNoInlineStyle(t *testing.T) {
 	}
 	assertOnlyExternalScripts("Players", playersOut.String())
 
+	sampleSeasons := archive.SeasonResultList{
+		Seasons: []archive.SeasonResult{
+			{Provider: archive.ProviderSleeper, LeagueID: 3, Season: 2025, LeagueName: "Dem Boys", TeamCount: 10, Champion: "Montauk Monsters", ChampionOwner: "Mike", RunnerUp: "Sunrise Hwy", RunnerUpOwner: "Rob"},
+			{Provider: archive.ProviderESPN, LeagueID: 7, Season: 2021, LeagueName: "ESPN 2021", TeamCount: 10, Champion: "Southern State", ChampionOwner: "Chris", RunnerUp: "LIRR Delayed", RunnerUpOwner: "Mike"},
+		},
+	}
+	var homeOut bytes.Buffer
+	if err := Home(13, time.Time{}, sampleSeasons).Render(context.Background(), &homeOut); err != nil {
+		t.Fatalf("render Home: %v", err)
+	}
+	homeHTML := homeOut.String()
+	assertOnlyExternalScripts("Home", homeHTML)
+	for _, want := range []string{
+		`data-home-subway-map="true"`,
+		`JAMAICA TRANSFER`,
+		`ESPN DELETED`,
+		`data-home-stop="2021"`,
+		`data-home-readout="2021"`,
+		`Trophy Leaders`,
+		`>Mike</a>)`,
+	} {
+		assertContains(t, homeHTML, want)
+	}
+
+	var resultsOut bytes.Buffer
+	if err := SeasonResults(sampleSeasons).Render(context.Background(), &resultsOut); err != nil {
+		t.Fatalf("render SeasonResults: %v", err)
+	}
+	resultsHTML := resultsOut.String()
+	assertOnlyExternalScripts("SeasonResults", resultsHTML)
+	assertContains(t, resultsHTML, `>Mike</a>)`)
+
 	for _, tc := range []struct {
 		name string
 		html string
@@ -257,11 +289,21 @@ func TestTemplatesHaveNoInlineScriptsAndLoginHasNoInlineStyle(t *testing.T) {
 		{name: "Login", html: loginOut.String()},
 		{name: "Drafts", html: draftsOut.String()},
 		{name: "Players", html: playersOut.String()},
+		{name: "Home", html: homeHTML},
+		{name: "SeasonResults", html: resultsHTML},
 	} {
 		lower := strings.ToLower(tc.html)
 		for _, attr := range []string{"onerror=", "onclick=", "onchange=", "oninput=", "onload=", "onsubmit="} {
 			if strings.Contains(lower, attr) {
 				t.Fatalf("%s contains inline event handler %s", tc.name, attr)
+			}
+		}
+		if tc.name == "Home" || tc.name == "SeasonResults" {
+			if strings.Contains(lower, "<style") {
+				t.Fatalf("%s should not contain inline <style> tag", tc.name)
+			}
+			if strings.Contains(lower, `style="`) {
+				t.Fatalf("%s should not contain inline style attribute", tc.name)
 			}
 		}
 	}

@@ -6,44 +6,182 @@ import (
 )
 
 templ Home(year int, startTime time.Time, seasonResults archive.SeasonResultList) {
-	<div class="mx-auto max-w-6xl px-4 py-8">
-		<section class="overflow-hidden rounded-3xl border border-amber-300/20 bg-slate-950 shadow-2xl shadow-black/30">
-			<div class="relative border-b border-slate-800 bg-[radial-gradient(circle_at_top_left,_rgba(251,191,36,0.26),_transparent_34%),linear-gradient(135deg,_rgba(15,23,42,1),_rgba(17,24,39,0.96))] px-6 py-8">
-				<p class="text-xs font-black uppercase tracking-[0.35em] text-amber-300">League archive</p>
-				<h1 class="mt-3 text-4xl font-black tracking-tight text-white md:text-5xl">Dem Boys Fantasy Football League</h1>
-				<p class="mt-3 max-w-3xl text-sm leading-6 text-slate-300">
-					Lifelong friends, questionable roster decisions, and a record book that survived the jump from ESPN to Sleeper.
-				</p>
-				<div class="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-					<div class="rounded-2xl border border-amber-300/30 bg-amber-300/10 px-4 py-3">
-						<p class="text-xs font-bold uppercase tracking-[0.22em] text-amber-100/70">Running</p>
-						<p class="mt-1 text-2xl font-black text-amber-100">{ strconv.Itoa(int(year)) } years</p>
+	{{ view := buildHomeTimelineView(seasonResults) }}
+	{{ descSeasons := sortSeasonsDesc(seasonResults.Seasons) }}
+	<div class="mx-auto max-w-6xl px-4 py-6" data-home-timeline-root="true" data-default-season={ view.DefaultSeasonAttr }>
+		<section class="mta-sign overflow-hidden rounded-2xl border border-white/15 shadow-2xl shadow-black/40">
+			<div class="mta-rule" aria-hidden="true"></div>
+			<div class="flex flex-col gap-3 border-b border-white/10 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+				<div class="flex items-start gap-3">
+					<div class="flex shrink-0 items-center gap-1 pt-0.5" aria-hidden="true">
+						<span class="mta-bullet mta-bullet-db">DB</span>
+						<span class="mta-bullet mta-bullet-espn">E</span>
+						<span class="mta-bullet mta-bullet-sleeper">S</span>
 					</div>
-					<div class="rounded-2xl border border-slate-700 bg-slate-900/70 px-4 py-3">
-						<p class="text-xs font-bold uppercase tracking-[0.22em] text-slate-500">Platforms</p>
-						<p class="mt-1 text-sm font-bold text-slate-100">ESPN 2013-2021 · Sleeper 2022-present</p>
-					</div>
-					<div class="rounded-2xl border border-red-300/30 bg-red-400/10 px-4 py-3">
-						<p class="text-xs font-bold uppercase tracking-[0.22em] text-red-100/70">Draft time</p>
-						<p class="mt-1 text-sm font-bold text-red-100">
-							if startTime.IsZero() {
-								Draft time unavailable
-							} else {
-								{ startTime.Format("Mon, Jan 2 at 3:04PM MST") }
-							}
+					<div>
+						<h1 class="text-xl font-black tracking-tight text-white sm:text-2xl">Dem Boys Fantasy Football League</h1>
+						<p class="mt-0.5 max-w-2xl text-xs leading-5 text-slate-300">
+							Lifelong friends from Long Island since 2013 — ESPN deleted our 2013–2021 records, so every season across ESPN and Sleeper lives on here.
 						</p>
 					</div>
 				</div>
-			</div>
-			<div class="px-6 py-6">
-				<div class="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
-					<p class="text-xs font-bold uppercase tracking-[0.22em] text-slate-500">League information</p>
-					<p class="mt-3 max-w-4xl text-sm leading-7 text-slate-300">
-						Just some lifelong friends bickering over fantasy football since 2013. This league was played on ESPN from 2013-2021 and Sleeper from 2022-present.
-						ESPN has since deleted all of the league's records from their site, so this is where the archive lives on.
-					</p>
+				<div class="flex flex-wrap items-center gap-2 sm:justify-end">
+					<span class="rounded-md border border-amber-300/40 bg-amber-300/10 px-2.5 py-1 text-[11px] font-bold text-amber-200 whitespace-nowrap">
+						{ strconv.Itoa(year) } years
+					</span>
+					<span class="rounded-md border border-white/15 bg-slate-900/90 px-2.5 py-1 text-[11px] font-bold text-slate-200 whitespace-nowrap">
+						{ strconv.Itoa(len(seasonResults.Seasons)) } stops
+					</span>
+					<span class="rounded-md border border-red-400/40 bg-red-500/10 px-2.5 py-1 text-[11px] font-bold text-red-200 whitespace-nowrap">
+						if startTime.IsZero() {
+							Draft time unavailable
+						} else {
+							Draft: { startTime.Format("Mon, Jan 2 at 3:04PM MST") }
+						}
+					</span>
 				</div>
 			</div>
+			if len(view.Stops) > 0 {
+				<div class="subway-map-panel border-b border-white/10 px-3 pt-3 pb-2 sm:px-5">
+					<div class="mb-1 flex flex-wrap items-center justify-between gap-2 px-1 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">
+						<div class="flex flex-wrap items-center gap-4">
+							if view.HasESPN {
+								<span class="inline-flex items-center gap-1.5 text-slate-200">
+									<span class="inline-block h-1 w-3.5 rounded-sm bg-[#EE352E]" aria-hidden="true"></span>
+									ESPN Branch
+								</span>
+							}
+							if view.HasSleeper {
+								<span class="inline-flex items-center gap-1.5 text-slate-200">
+									<span class="inline-block h-1 w-3.5 rounded-sm bg-[#0095FF]" aria-hidden="true"></span>
+									Sleeper Express
+								</span>
+							}
+						</div>
+						<span class="text-slate-500">Click any station</span>
+					</div>
+					<div class="overflow-x-auto pb-1">
+						<svg
+							class="subway-map-svg"
+							viewBox={ view.ViewBox }
+							fill="none"
+							data-home-subway-map="true"
+							role="img"
+							aria-label="Dem Boys League championship subway map"
+						>
+							<g stroke="rgba(255,255,255,0.04)" stroke-width="1">
+								<line x1="0" y1={ view.GridY1 } x2={ view.GridMaxX } y2={ view.GridY1 }/>
+								<line x1="0" y1={ view.GridY2 } x2={ view.GridMaxX } y2={ view.GridY2 }/>
+								<line x1="0" y1={ view.GridY3 } x2={ view.GridMaxX } y2={ view.GridY3 }/>
+							</g>
+							if view.ESPNTrackPath != "" {
+								<path d={ view.ESPNTrackPath } stroke="#EE352E" stroke-width="7.5" stroke-linecap="round"/>
+							}
+							if view.HasTransition {
+								<path d={ view.ESPNSpurPath } stroke="rgba(238,53,46,0.38)" stroke-width="4" stroke-dasharray="5 5"/>
+								<line x1={ view.ESPNSpurBumperX } y1={ view.ESPNSpurY1 } x2={ view.ESPNSpurBumperX } y2={ view.ESPNSpurY2 } stroke="#EE352E" stroke-width="2.5" stroke-opacity="0.8"/>
+								<text x={ view.ESPNSpurLabelX } y={ view.ESPNSpurLabelY } fill="rgba(248,113,113,0.85)" font-size="8.5" font-weight="800" letter-spacing="0.8">ESPN DELETED ✕</text>
+								<path d={ view.SleeperTrackPath } stroke="#0095FF" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round"/>
+								<path d={ view.TransferAccentPath } stroke="#FCCC0A" stroke-width="2.2" stroke-dasharray="4 4"/>
+								<rect x={ view.TransferBadgeX } y={ view.TransferBadgeY } width="104" height="15" rx="3" fill="#131926" stroke="rgba(252,204,10,0.65)" stroke-width="1"/>
+								<text x={ view.TransferBadgeTextX } y={ view.TransferBadgeTextY } text-anchor="middle" fill="#FCCC0A" font-size="7.8" font-weight="800" letter-spacing="0.8">JAMAICA TRANSFER</text>
+							} else if view.SleeperTrackPath != "" {
+								<path d={ view.SleeperTrackPath } stroke="#0095FF" stroke-width="7.5" stroke-linecap="round"/>
+							}
+							if view.LeftBulletIsSleeper {
+								<circle cx={ view.LeftBulletX } cy={ view.LeftBulletY } r="9.5" fill="#0077C8"/>
+							} else {
+								<circle cx={ view.LeftBulletX } cy={ view.LeftBulletY } r="9.5" fill="#EE352E"/>
+							}
+							<text x={ view.LeftBulletX } y={ view.LeftBulletTextY } text-anchor="middle" fill="#FFFFFF" font-size="10" font-weight="900">{ view.LeftBulletLabel }</text>
+							if view.RightBulletIsSleeper {
+								<circle cx={ view.RightBulletX } cy={ view.RightBulletY } r="9.5" fill="#0077C8"/>
+							} else {
+								<circle cx={ view.RightBulletX } cy={ view.RightBulletY } r="9.5" fill="#EE352E"/>
+							}
+							<text x={ view.RightBulletX } y={ view.RightBulletTextY } text-anchor="middle" fill="#FFFFFF" font-size="10" font-weight="900">{ view.RightBulletLabel }</text>
+							for _, stop := range view.Stops {
+								<g
+									class="subway-stop"
+									data-home-stop={ stop.SeasonStr }
+									data-selected={ stop.DefaultSelectedStr }
+									tabindex="0"
+									role="button"
+									aria-pressed={ stop.DefaultSelectedStr }
+									aria-label={ stop.AriaLabel }
+								>
+									<circle class="subway-stop-hit" cx={ stop.XStr } cy={ stop.YStr } r="16" fill="transparent"/>
+									<circle class="subway-stop-halo" cx={ stop.XStr } cy={ stop.YStr } r="13"/>
+									if stop.IsTransferHub {
+										<circle cx={ stop.XStr } cy={ stop.YStr } r="9.5" fill="none" stroke="#FFFFFF" stroke-width="2"/>
+									}
+									<circle class="subway-stop-dot" cx={ stop.XStr } cy={ stop.YStr } r="6"/>
+									<circle class="subway-stop-center" cx={ stop.XStr } cy={ stop.YStr } r="2.5"/>
+									<g transform={ stop.LabelTransform }>
+										<text class="subway-stop-label" x="0" y="0">{ stop.OwnerLabel }</text>
+									</g>
+									<text class="subway-stop-year" x={ stop.XStr } y={ stop.YearYStr } text-anchor="middle">{ stop.SeasonStr }</text>
+								</g>
+							}
+						</svg>
+					</div>
+				</div>
+			}
+			if len(descSeasons) > 0 {
+				<div id="home-station-readouts" class="border-t border-white/10">
+					for i, season := range descSeasons {
+						<div data-home-readout={ strconv.Itoa(int(season.Season)) } class={ homeReadoutClass(i == 0) }>
+							<div class="flex min-w-0 items-center gap-3">
+								<div class="shrink-0 rounded-lg border border-amber-300/70 bg-slate-900 px-3 py-1 text-center">
+									<div class="text-base font-black leading-tight text-amber-300 tabular-nums">{ strconv.Itoa(int(season.Season)) }</div>
+									<div class={ "text-[9px] font-extrabold uppercase tracking-[0.08em]", templ.KV("text-sky-400", season.Provider == archive.ProviderSleeper), templ.KV("text-red-400", season.Provider != archive.ProviderSleeper) }>
+										{ providerUpperLabel(season.Provider) } · { strconv.Itoa(int(season.TeamCount)) }T
+									</div>
+								</div>
+								<div class="min-w-0">
+									<div class="text-sm font-extrabold text-white">
+										if season.Champion != "" {
+											<span>{ season.Champion }</span>
+											if season.ChampionOwner != "" {
+												<span class="ml-1 font-semibold text-amber-300">
+													@OwnerProfileLinkParen(season.ChampionOwner, "underline decoration-amber-300/50 underline-offset-2 transition-colors hover:text-white")
+												</span>
+											}
+										} else if season.ChampionOwner != "" {
+											@OwnerProfileLink(season.ChampionOwner, "text-amber-300 underline decoration-amber-300/50 underline-offset-2 transition-colors hover:text-white")
+										} else {
+											<span class="text-slate-400">Champion not recorded</span>
+										}
+									</div>
+									<div class="mt-0.5 text-xs text-slate-400">
+										if i == 0 {
+											<span>Reigning Champion · </span>
+										} else {
+											<span>Station Stop · </span>
+										}
+										if season.RunnerUp != "" {
+											<span>Defeated { season.RunnerUp }</span>
+											if season.RunnerUpOwner != "" {
+												<span class="ml-1">
+													@OwnerProfileLinkParen(season.RunnerUpOwner, "underline decoration-slate-600 underline-offset-2 transition-colors hover:text-amber-200")
+												</span>
+											}
+										} else if season.RunnerUpOwner != "" {
+											<span>Defeated </span>
+											@OwnerProfileLink(season.RunnerUpOwner, "underline decoration-slate-600 underline-offset-2 transition-colors hover:text-amber-200")
+										} else {
+											<span>Runner-up not recorded</span>
+										}
+									</div>
+								</div>
+							</div>
+							<div class="shrink-0">
+								@SeasonQuickLinksCompact(season.Provider, season.LeagueID)
+							</div>
+						</div>
+					}
+				</div>
+			}
 		</section>
 		@SeasonResults(seasonResults)
 	</div>

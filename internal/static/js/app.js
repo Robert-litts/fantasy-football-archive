@@ -103,6 +103,38 @@
 		}
 	}
 
+	function setActiveHomeSeason(root, season) {
+		if (!root || !season) {
+			return;
+		}
+		root.querySelectorAll("[data-home-stop]").forEach(function (stop) {
+			var isActive = stop.dataset.homeStop === season;
+			stop.setAttribute("data-selected", isActive ? "true" : "false");
+			stop.setAttribute("aria-pressed", isActive ? "true" : "false");
+		});
+		root.querySelectorAll("[data-home-row]").forEach(function (row) {
+			var isActive = row.dataset.homeRow === season;
+			row.setAttribute("data-selected", isActive ? "true" : "false");
+		});
+		root.querySelectorAll("[data-home-readout]").forEach(function (panel) {
+			panel.classList.toggle("hidden", panel.dataset.homeReadout !== season);
+		});
+	}
+
+	function initHomeTimeline(scope) {
+		var container = scope && scope.querySelector ? scope : document;
+		if (container.hasAttribute && container.hasAttribute("data-home-timeline-root")) {
+			if (container.dataset.defaultSeason) {
+				setActiveHomeSeason(container, container.dataset.defaultSeason);
+			}
+		}
+		container.querySelectorAll("[data-home-timeline-root]").forEach(function (root) {
+			if (root.dataset.defaultSeason) {
+				setActiveHomeSeason(root, root.dataset.defaultSeason);
+			}
+		});
+	}
+
 	function initDraftFilters(scope) {
 		var container = scope && scope.querySelector ? scope : document;
 		if (container.hasAttribute && container.hasAttribute("data-draft-filter-root")) {
@@ -115,16 +147,19 @@
 		document.addEventListener("DOMContentLoaded", function () {
 			initStatsTabs(document);
 			initDraftFilters(document);
+			initHomeTimeline(document);
 		});
 	} else {
 		initStatsTabs(document);
 		initDraftFilters(document);
+		initHomeTimeline(document);
 	}
 
 	document.addEventListener("htmx:afterSwap", function (event) {
 		var target = event.target || document;
 		initStatsTabs(target);
 		initDraftFilters(target);
+		initHomeTimeline(target);
 	});
 
 	document.addEventListener("error", function (event) {
@@ -142,7 +177,34 @@
 		applyDraftFilters(searchInput.closest("[data-draft-filter-root]"));
 	});
 
+	document.addEventListener("keydown", function (event) {
+		if (event.key !== "Enter" && event.key !== " ") {
+			return;
+		}
+		var stop = event.target.closest("[data-home-stop]");
+		if (!stop) {
+			return;
+		}
+		event.preventDefault();
+		setActiveHomeSeason(stop.closest("[data-home-timeline-root]"), stop.dataset.homeStop);
+	});
+
 	document.addEventListener("click", function (event) {
+		var homeStop = event.target.closest("[data-home-stop]");
+		if (homeStop) {
+			setActiveHomeSeason(homeStop.closest("[data-home-timeline-root]"), homeStop.dataset.homeStop);
+			return;
+		}
+
+		var homeRow = event.target.closest("[data-home-row]");
+		if (homeRow) {
+			if (event.target.closest("a, button")) {
+				return;
+			}
+			setActiveHomeSeason(homeRow.closest("[data-home-timeline-root]"), homeRow.dataset.homeRow);
+			return;
+		}
+
 		var posPill = event.target.closest("[data-draft-pos-pill]");
 		if (posPill) {
 			var draftRoot = posPill.closest("[data-draft-filter-root]");
