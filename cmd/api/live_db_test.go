@@ -316,9 +316,14 @@ func TestLiveDBIntegration(t *testing.T) {
 			fmt.Sprintf("/v1/leagues/%d/teams/%d", firstTeamLeagueID, firstTeamID),
 			fmt.Sprintf("/v1/leagues/%d/drafts", lastESPNLeagueID),
 		}
+		unauthedRR := httptest.NewRecorder()
+		routes.ServeHTTP(unauthedRR, httptest.NewRequest(http.MethodGet, "/api/v1/leagues", nil))
+		if unauthedRR.Code != http.StatusUnauthorized {
+			t.Fatalf("unauthenticated GET /api/v1/leagues -> %d; want 401", unauthedRR.Code)
+		}
 		for _, path := range jsonAPIs {
 			rr := httptest.NewRecorder()
-			routes.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, path, nil))
+			routes.ServeHTTP(rr, makeAuthedReq(http.MethodGet, path, false))
 			if rr.Code != http.StatusOK {
 				t.Fatalf("GET %s -> %d: %s", path, rr.Code, rr.Body.String()[:min(300, rr.Body.Len())])
 			}
