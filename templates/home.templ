@@ -21,16 +21,16 @@ templ Home(year int, startTime time.Time, seasonResults archive.SeasonResultList
 					<div>
 						<h1 class="text-xl font-black tracking-tight text-white sm:text-2xl">Dem Boys Fantasy Football League</h1>
 						<p class="mt-0.5 max-w-2xl text-xs leading-5 text-slate-300">
-							Lifelong friends from Long Island since 2013 — ESPN deleted our 2013–2021 records, so every season across ESPN and Sleeper lives on here.
+							Lifelong friends from Long Island since 2013. ESPN deleted our 2013–2021 records, so every ESPN and Sleeper season lives on here.
 						</p>
 					</div>
 				</div>
 				<div class="flex flex-wrap items-center gap-2 sm:justify-end">
 					<span class="rounded-md border border-amber-300/40 bg-amber-300/10 px-2.5 py-1 text-[11px] font-bold text-amber-200 whitespace-nowrap">
-						{ strconv.Itoa(year) } years
+						{ pluralize(year, "year", "years") }
 					</span>
 					<span class="rounded-md border border-white/15 bg-slate-900/90 px-2.5 py-1 text-[11px] font-bold text-slate-200 whitespace-nowrap">
-						{ strconv.Itoa(len(seasonResults.Seasons)) } stops
+						{ pluralize(len(seasonResults.Seasons), "season", "seasons") }
 					</span>
 					<span class="rounded-md border border-red-400/40 bg-red-500/10 px-2.5 py-1 text-[11px] font-bold text-red-200 whitespace-nowrap">
 						if startTime.IsZero() {
@@ -48,17 +48,17 @@ templ Home(year int, startTime time.Time, seasonResults archive.SeasonResultList
 							if view.HasESPN {
 								<span class="inline-flex items-center gap-1.5 text-slate-200">
 									<span class="inline-block h-1 w-3.5 rounded-sm bg-[#EE352E]" aria-hidden="true"></span>
-									ESPN Branch
+									ESPN
 								</span>
 							}
 							if view.HasSleeper {
 								<span class="inline-flex items-center gap-1.5 text-slate-200">
 									<span class="inline-block h-1 w-3.5 rounded-sm bg-[#0095FF]" aria-hidden="true"></span>
-									Sleeper Express
+									Sleeper
 								</span>
 							}
 						</div>
-						<span class="text-slate-500">Click any station</span>
+						<span class="text-slate-500">Select a season</span>
 					</div>
 					<div class="overflow-x-auto pb-1">
 						<svg
@@ -67,7 +67,7 @@ templ Home(year int, startTime time.Time, seasonResults archive.SeasonResultList
 							fill="none"
 							data-home-subway-map="true"
 							role="img"
-							aria-label="Dem Boys League championship subway map"
+							aria-label="Dem Boys League championship timeline"
 						>
 							<g stroke="rgba(255,255,255,0.04)" stroke-width="1">
 								<line x1="0" y1={ view.GridY1 } x2={ view.GridMaxX } y2={ view.GridY1 }/>
@@ -83,23 +83,23 @@ templ Home(year int, startTime time.Time, seasonResults archive.SeasonResultList
 								<text x={ view.ESPNSpurLabelX } y={ view.ESPNSpurLabelY } fill="rgba(248,113,113,0.85)" font-size="8.5" font-weight="800" letter-spacing="0.8">ESPN DELETED ✕</text>
 								<path d={ view.SleeperTrackPath } stroke="#0095FF" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round"/>
 								<path d={ view.TransferAccentPath } stroke="#FCCC0A" stroke-width="2.2" stroke-dasharray="4 4"/>
-								<rect x={ view.TransferBadgeX } y={ view.TransferBadgeY } width="104" height="15" rx="3" fill="#131926" stroke="rgba(252,204,10,0.65)" stroke-width="1"/>
-								<text x={ view.TransferBadgeTextX } y={ view.TransferBadgeTextY } text-anchor="middle" fill="#FCCC0A" font-size="7.8" font-weight="800" letter-spacing="0.8">JAMAICA TRANSFER</text>
 							} else if view.SleeperTrackPath != "" {
 								<path d={ view.SleeperTrackPath } stroke="#0095FF" stroke-width="7.5" stroke-linecap="round"/>
 							}
-							if view.LeftBulletIsSleeper {
-								<circle cx={ view.LeftBulletX } cy={ view.LeftBulletY } r="9.5" fill="#0077C8"/>
-							} else {
-								<circle cx={ view.LeftBulletX } cy={ view.LeftBulletY } r="9.5" fill="#EE352E"/>
-							}
-							<text x={ view.LeftBulletX } y={ view.LeftBulletTextY } text-anchor="middle" fill="#FFFFFF" font-size="10" font-weight="900">{ view.LeftBulletLabel }</text>
-							if view.RightBulletIsSleeper {
-								<circle cx={ view.RightBulletX } cy={ view.RightBulletY } r="9.5" fill="#0077C8"/>
-							} else {
-								<circle cx={ view.RightBulletX } cy={ view.RightBulletY } r="9.5" fill="#EE352E"/>
-							}
-							<text x={ view.RightBulletX } y={ view.RightBulletTextY } text-anchor="middle" fill="#FFFFFF" font-size="10" font-weight="900">{ view.RightBulletLabel }</text>
+							<g aria-hidden="true">
+								if view.LeftBulletIsSleeper {
+									<circle cx={ view.LeftBulletX } cy={ view.LeftBulletY } r="9.5" fill="#0077C8"/>
+								} else {
+									<circle cx={ view.LeftBulletX } cy={ view.LeftBulletY } r="9.5" fill="#EE352E"/>
+								}
+								<text x={ view.LeftBulletX } y={ view.LeftBulletTextY } text-anchor="middle" fill="#FFFFFF" font-size="10" font-weight="900">{ view.LeftBulletLabel }</text>
+								if view.RightBulletIsSleeper {
+									<circle cx={ view.RightBulletX } cy={ view.RightBulletY } r="9.5" fill="#0077C8"/>
+								} else {
+									<circle cx={ view.RightBulletX } cy={ view.RightBulletY } r="9.5" fill="#EE352E"/>
+								}
+								<text x={ view.RightBulletX } y={ view.RightBulletTextY } text-anchor="middle" fill="#FFFFFF" font-size="10" font-weight="900">{ view.RightBulletLabel }</text>
+							</g>
 							for _, stop := range view.Stops {
 								<g
 									class="subway-stop"
@@ -156,8 +156,6 @@ templ Home(year int, startTime time.Time, seasonResults archive.SeasonResultList
 									<div class="mt-0.5 text-xs text-slate-400">
 										if i == 0 {
 											<span>Reigning Champion · </span>
-										} else {
-											<span>Station Stop · </span>
 										}
 										if season.RunnerUp != "" {
 											<span>Defeated { season.RunnerUp }</span>

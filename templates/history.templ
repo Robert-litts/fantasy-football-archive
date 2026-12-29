@@ -12,7 +12,7 @@ templ SeasonResults(page archive.SeasonResultList) {
 		<div class="overflow-hidden rounded-2xl border border-white/15 bg-[#0c1220] shadow-xl shadow-black/30">
 			if len(leaders) > 0 {
 				<div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#090e18] px-4 py-2.5 sm:px-5">
-					<span class="text-[10px] font-extrabold uppercase tracking-[0.16em] text-slate-400">Trophy Leaders</span>
+					<span class="text-[10px] font-extrabold uppercase tracking-[0.16em] text-slate-400">Championships</span>
 					<div class="flex flex-wrap items-center gap-1.5">
 						for _, leader := range leaders {
 							<span class="inline-flex items-center gap-1.5 rounded-md border border-white/15 bg-[#131b2e] px-2 py-0.5 text-xs font-bold text-slate-200">
@@ -38,10 +38,10 @@ templ SeasonResults(page archive.SeasonResultList) {
 						<thead>
 							<tr class="border-b border-white/10 bg-[#0a0f1a] text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-500">
 								<th class="px-4 py-2.5 sm:px-5">Season</th>
-								<th class="px-3 py-2.5">Line</th>
+								<th class="px-3 py-2.5">Platform</th>
 								<th class="px-3 py-2.5">Champion</th>
 								<th class="px-3 py-2.5">Runner-Up</th>
-								<th class="px-4 py-2.5 sm:px-5">Explore</th>
+								<th class="px-4 py-2.5 sm:px-5">Links</th>
 							</tr>
 						</thead>
 						<tbody class="divide-y divide-slate-800/80">

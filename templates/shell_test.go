@@ -261,14 +261,26 @@ func TestTemplatesHaveNoInlineScriptsAndLoginHasNoInlineStyle(t *testing.T) {
 	assertOnlyExternalScripts("Home", homeHTML)
 	for _, want := range []string{
 		`data-home-subway-map="true"`,
-		`JAMAICA TRANSFER`,
 		`ESPN DELETED`,
+		`Select a season`,
+		`Championships`,
+		`Platform`,
 		`data-home-stop="2021"`,
 		`data-home-readout="2021"`,
-		`Trophy Leaders`,
 		`>Mike</a>)`,
 	} {
 		assertContains(t, homeHTML, want)
+	}
+	for _, banned := range []string{
+		`JAMAICA TRANSFER`,
+		`Station Stop`,
+		`ESPN Branch`,
+		`Sleeper Express`,
+		` stops`,
+	} {
+		if strings.Contains(homeHTML, banned) {
+			t.Fatalf("Home should not contain removed transit copy %q", banned)
+		}
 	}
 
 	var resultsOut bytes.Buffer
@@ -278,6 +290,17 @@ func TestTemplatesHaveNoInlineScriptsAndLoginHasNoInlineStyle(t *testing.T) {
 	resultsHTML := resultsOut.String()
 	assertOnlyExternalScripts("SeasonResults", resultsHTML)
 	assertContains(t, resultsHTML, `>Mike</a>)`)
+	for _, banned := range []string{
+		`JAMAICA TRANSFER`,
+		`Station Stop`,
+		`ESPN Branch`,
+		`Sleeper Express`,
+		` stops`,
+	} {
+		if strings.Contains(resultsHTML, banned) {
+			t.Fatalf("SeasonResults should not contain removed transit copy %q", banned)
+		}
+	}
 
 	for _, tc := range []struct {
 		name string

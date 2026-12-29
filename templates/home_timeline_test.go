@@ -46,6 +46,9 @@ func TestBuildHomeTimelineView(t *testing.T) {
 		if got.ViewBoxWidth < 640 {
 			t.Fatalf("ViewBoxWidth = %d; want >= 640", got.ViewBoxWidth)
 		}
+		if got.ViewBoxHeight != 184 {
+			t.Fatalf("ViewBoxHeight = %d; want 184", got.ViewBoxHeight)
+		}
 	})
 
 	t.Run("sleeper only", func(t *testing.T) {
@@ -103,6 +106,9 @@ func TestBuildHomeTimelineView(t *testing.T) {
 		}
 		if got.ViewBoxWidth < 640 {
 			t.Fatalf("ViewBoxWidth = %d; want >= 640", got.ViewBoxWidth)
+		}
+		if got.ViewBoxHeight != 184 {
+			t.Fatalf("ViewBoxHeight = %d; want 184", got.ViewBoxHeight)
 		}
 	})
 
@@ -217,5 +223,26 @@ func TestBuildHomeTimelineViewAscendingInputSelectsNewest(t *testing.T) {
 	desc := sortSeasonsDesc(asc)
 	if desc[0].Season != 2025 || desc[1].Season != 2024 || desc[2].Season != 2021 || desc[3].Season != 2020 {
 		t.Fatalf("sortSeasonsDesc returned wrong order: %+v", desc)
+	}
+}
+
+func TestPluralize(t *testing.T) {
+	cases := []struct {
+		n        int
+		singular string
+		plural   string
+		want     string
+	}{
+		{0, "year", "years", "0 years"},
+		{1, "year", "years", "1 year"},
+		{13, "year", "years", "13 years"},
+		{0, "season", "seasons", "0 seasons"},
+		{1, "season", "seasons", "1 season"},
+		{13, "season", "seasons", "13 seasons"},
+	}
+	for _, tc := range cases {
+		if got := pluralize(tc.n, tc.singular, tc.plural); got != tc.want {
+			t.Fatalf("pluralize(%d, %q, %q) = %q; want %q", tc.n, tc.singular, tc.plural, got, tc.want)
+		}
 	}
 }

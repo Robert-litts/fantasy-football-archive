@@ -53,10 +53,6 @@ type homeTimelineView struct {
 	ESPNSpurY2           string
 	ESPNSpurLabelX       string
 	ESPNSpurLabelY       string
-	TransferBadgeX       string
-	TransferBadgeY       string
-	TransferBadgeTextX   string
-	TransferBadgeTextY   string
 	LeftBulletX          string
 	LeftBulletY          string
 	LeftBulletTextY      string
@@ -141,7 +137,7 @@ func buildHomeTimelineView(page archive.SeasonResultList) homeTimelineView {
 		yLower        = 148
 		yUpper        = 112
 		ySingle       = 134
-		viewBoxHeight = 200
+		viewBoxHeight = 184
 	)
 
 	view := homeTimelineView{
@@ -215,11 +211,6 @@ func buildHomeTimelineView(page archive.SeasonResultList) homeTimelineView {
 		)
 		view.TransferAccentPath = bendPath
 		view.SleeperTrackPath = fmt.Sprintf("%s L%d,%d", bendPath, lastSleeperX, yUpper)
-
-		view.TransferBadgeX = strconv.Itoa(lastESPNX - 52)
-		view.TransferBadgeY = strconv.Itoa(yLower + 28)
-		view.TransferBadgeTextX = strconv.Itoa(lastESPNX)
-		view.TransferBadgeTextY = fmt.Sprintf("%.1f", float64(yLower)+38.5)
 
 		view.LeftBulletX = strconv.Itoa(firstESPNX - 24)
 		view.LeftBulletY = strconv.Itoa(yLower)
@@ -305,7 +296,7 @@ func newSubwayStopView(s archive.SeasonResult, x, y int, defaultSeason int32, is
 		YearYStr:           strconv.Itoa(y + 21),
 		OwnerLabel:         ownerLabel,
 		LabelTransform:     fmt.Sprintf("translate(%d, %d) rotate(-45)", x+2, y-14),
-		AriaLabel:          fmt.Sprintf("%d season champion: %s", s.Season, ownerLabel),
+		AriaLabel:          fmt.Sprintf("%d champion: %s", s.Season, ownerLabel),
 		IsTransferHub:      isTransferHub,
 		DefaultSelected:    isDefault,
 		DefaultSelectedStr: boolAttr(isDefault),
@@ -381,6 +372,13 @@ func providerUpperLabel(p archive.Provider) string {
 		return "SLEEPER"
 	}
 	return "ESPN"
+}
+
+func pluralize(n int, singular, plural string) string {
+	if n == 1 {
+		return fmt.Sprintf("%d %s", n, singular)
+	}
+	return fmt.Sprintf("%d %s", n, plural)
 }
 
 func boolAttr(v bool) string {

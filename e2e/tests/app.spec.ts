@@ -363,8 +363,11 @@ test("home subway timeline switches season readout on stop click, row click, key
 
 	await page.goto("/app/home");
 	await expect(page.locator("[data-home-subway-map]")).toBeVisible();
-	await expect(page.locator("#app-main")).toContainText("JAMAICA TRANSFER");
 	await expect(page.locator("#app-main")).toContainText("ESPN DELETED");
+	await expect(page.locator("#app-main")).toContainText("Select a season");
+	await expect(page.locator("#app-main")).toContainText("Championships");
+	await expect(page.locator("#app-main")).not.toContainText("JAMAICA TRANSFER");
+	await expect(page.locator("#app-main")).not.toContainText("Station Stop");
 	await expect(page.locator('[data-home-readout="2025"]')).toBeVisible();
 	await expect(page.locator('[data-home-readout="2025"]')).toContainText("(AlexC)");
 	await expect(page.locator('[data-home-readout="2020"]')).toBeHidden();
