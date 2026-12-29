@@ -1,106 +1,309 @@
 package templates
 
 import (
-	"github.com/Robert-litts/fantasy-football-archive/internal/archive"
 	"strconv"
+
+	"github.com/Robert-litts/fantasy-football-archive/internal/archive"
 )
 
 templ SeasonResults(page archive.SeasonResultList) {
 	{{ leaders := buildTrophyLeaders(page.Seasons) }}
 	{{ descSeasons := sortSeasonsDesc(page.Seasons) }}
-	<section class="mt-5">
-		<div class="overflow-hidden rounded-2xl border border-white/15 bg-[#0c1220] shadow-xl shadow-black/30">
-			if len(leaders) > 0 {
-				<div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#090e18] px-4 py-2.5 sm:px-5">
-					<span class="text-[10px] font-extrabold uppercase tracking-[0.16em] text-slate-400">Championships</span>
-					<div class="flex flex-wrap items-center gap-1.5">
-						for _, leader := range leaders {
-							<span class="inline-flex items-center gap-1.5 rounded-md border border-white/15 bg-[#131b2e] px-2 py-0.5 text-xs font-bold text-slate-200">
+	{{ latestStr := "" }}
+	if len(descSeasons) > 0 {
+		{{ latestStr = strconv.Itoa(int(descSeasons[0].Season)) }}
+	}
+	if page.SleeperMessage != "" {
+		<div class="season-notice" role="status">
+			<span class="notice-text">{ page.SleeperMessage }</span>
+		</div>
+	}
+	<div class="season-notice hidden" data-season-notice>
+		<span class="notice-text" data-notice-text></span>
+		if latestStr != "" {
+			<button type="button" class="notice-reset" data-notice-reset>Show { latestStr }</button>
+		}
+	</div>
+	<section class="record-spread">
+		<div class="final-col">
+			for i, season := range descSeasons {
+				{{ yrStr := strconv.Itoa(int(season.Season)) }}
+				{{ leagueKey := archiveLeagueKey(season.Provider, season.LeagueID) }}
+				<article
+					class={ finalPanelClass(i == 0) }
+					data-season-panel={ yrStr }
+					data-summary={ formatSeasonSummary(season) }
+				>
+					<div class="final-head">
+						<div class="final-title-group">
+							<h2 class="final-heading">
+								<span class="era-year-lockup">
+									<span class={ "era-dot", templ.KV("is-sleeper", season.Provider == archive.ProviderSleeper), templ.KV("is-espn", season.Provider != archive.ProviderSleeper) } aria-hidden="true"></span>
+									<span class="final-year">{ yrStr }</span>
+								</span>
+								<span class="final-heading-text">Championship Final</span>
+							</h2>
+							if i == 0 {
+								<span class="reigning-tag">Reigning</span>
+							}
+						</div>
+						<div class="final-meta">
+							if season.FinalWeek > 0 {
+								<span>Week { strconv.Itoa(int(season.FinalWeek)) } · </span>
+							}
+							<span>{ providerTitleLabel(season.Provider) }</span>
+							if season.TeamCount > 0 {
+								<span> · { strconv.Itoa(int(season.TeamCount)) } teams</span>
+							}
+						</div>
+					</div>
+					<div class="scoreboard">
+						<div class="score-row">
+							<div class="team-col">
+								<div class="team-name-line">
+									if season.Champion != "" {
+										if season.LeagueID > 0 && season.Provider != "" {
+											<a
+												href={ templ.SafeURL(leagueTeamsURL(leagueKey)) }
+												hx-get={ leagueTeamsURL(leagueKey) }
+												hx-target="#app-main"
+												hx-swap="innerHTML"
+												hx-push-url="true"
+												class="team-link team-winner"
+											>{ season.Champion }</a>
+										} else {
+											<span class="team-winner">{ season.Champion }</span>
+										}
+										<span class="champ-tag">Champion</span>
+									} else if season.ChampionOwner != "" {
+										@OwnerProfileLink(season.ChampionOwner, "team-link team-winner")
+										<span class="champ-tag">Champion</span>
+									} else {
+										<span class="team-winner is-unrecorded">Champion not recorded</span>
+									}
+								</div>
+								if (season.Champion != "" && season.ChampionOwner != "") || season.HasChampionRecord {
+									<div class="team-sub">
+										if season.Champion != "" && season.ChampionOwner != "" {
+											@OwnerProfileLink(season.ChampionOwner, "owner-link owner-link-primary")
+											if season.HasChampionRecord {
+												<span class="sub-sep" aria-hidden="true"> · </span>
+											}
+										}
+										if season.HasChampionRecord {
+											<span class="sub-stats">
+												{ formatRecord(season.ChampionWins, season.ChampionLosses, season.ChampionTies) }
+												if season.ChampionPointsFor != "" {
+													<span> · { season.ChampionPointsFor } pts for</span>
+												}
+											</span>
+										}
+									</div>
+								}
+							</div>
+							if season.HasChampionshipScore {
+								<div class="score-num is-winner">{ season.ChampionScore }</div>
+							}
+						</div>
+						<div class="score-row">
+							<div class="team-col">
+								<div class="team-name-line">
+									if season.RunnerUp != "" {
+										if season.LeagueID > 0 && season.Provider != "" {
+											<a
+												href={ templ.SafeURL(leagueTeamsURL(leagueKey)) }
+												hx-get={ leagueTeamsURL(leagueKey) }
+												hx-target="#app-main"
+												hx-swap="innerHTML"
+												hx-push-url="true"
+												class="team-link team-runner"
+											>{ season.RunnerUp }</a>
+										} else {
+											<span class="team-runner">{ season.RunnerUp }</span>
+										}
+										<span class="runner-tag">Runner-Up</span>
+									} else if season.RunnerUpOwner != "" {
+										@OwnerProfileLink(season.RunnerUpOwner, "team-link team-runner")
+										<span class="runner-tag">Runner-Up</span>
+									} else {
+										<span class="team-runner is-unrecorded">Runner-up not recorded</span>
+									}
+								</div>
+								if (season.RunnerUp != "" && season.RunnerUpOwner != "") || season.HasRunnerUpRecord {
+									<div class="team-sub">
+										if season.RunnerUp != "" && season.RunnerUpOwner != "" {
+											@OwnerProfileLink(season.RunnerUpOwner, "owner-link")
+											if season.HasRunnerUpRecord {
+												<span class="sub-sep" aria-hidden="true"> · </span>
+											}
+										}
+										if season.HasRunnerUpRecord {
+											<span class="sub-stats">
+												{ formatRecord(season.RunnerUpWins, season.RunnerUpLosses, season.RunnerUpTies) }
+												if season.RunnerUpPointsFor != "" {
+													<span> · { season.RunnerUpPointsFor } pts for</span>
+												}
+											</span>
+										}
+									</div>
+								}
+							</div>
+							if season.HasChampionshipScore {
+								<div class="score-num is-runner">{ season.RunnerUpScore }</div>
+							}
+						</div>
+					</div>
+					if season.HasChampionshipScore || season.HasLastPlace {
+						<div class="final-foot">
+							if season.HasChampionshipScore && season.Margin != "" {
+								<span>Won by <strong class="foot-strong">{ season.Margin } pts</strong></span>
+							} else if season.HasChampionshipScore && season.ChampionScore == season.RunnerUpScore {
+								<span>Won on <strong class="foot-strong">tiebreaker</strong></span>
+							}
+							if (season.HasChampionshipScore && (season.Margin != "" || season.ChampionScore == season.RunnerUpScore)) && season.HasLastPlace {
+								<span class="foot-sep" aria-hidden="true">·</span>
+							}
+							if season.HasLastPlace {
+								<span class="last-place-line">
+									<span>Last place: { season.LastPlaceTeam }</span>
+									if season.LastPlaceOwner != "" {
+										<span>&nbsp;(</span>
+										@OwnerProfileLink(season.LastPlaceOwner, "owner-link")
+										<span>, { formatRecord(season.LastPlaceWins, season.LastPlaceLosses, season.LastPlaceTies) })</span>
+									} else {
+										<span>&nbsp;({ formatRecord(season.LastPlaceWins, season.LastPlaceLosses, season.LastPlaceTies) })</span>
+									}
+								</span>
+							}
+						</div>
+					}
+					if season.LeagueID > 0 && season.Provider != "" {
+						<nav class="scoped-bar" aria-label={ yrStr + " season pages" }>
+							<span class="scoped-label">{ yrStr }:</span>
+							<div class="scoped-links">
+								<a
+									href={ templ.SafeURL(leagueTeamsURL(leagueKey)) }
+									hx-get={ leagueTeamsURL(leagueKey) }
+									hx-target="#app-main"
+									hx-swap="innerHTML"
+									hx-push-url="true"
+									class="scoped-link"
+								>Teams</a>
+								<span class="scoped-sep" aria-hidden="true">·</span>
+								<a
+									href={ templ.SafeURL(leagueMatchupsURL(leagueKey)) }
+									hx-get={ leagueMatchupsURL(leagueKey) }
+									hx-target="#app-main"
+									hx-swap="innerHTML"
+									hx-push-url="true"
+									class="scoped-link"
+								>Matchups</a>
+								<span class="scoped-sep" aria-hidden="true">·</span>
+								<a
+									href={ templ.SafeURL(leagueDraftsURL(leagueKey)) }
+									hx-get={ leagueDraftsURL(leagueKey) }
+									hx-target="#app-main"
+									hx-swap="innerHTML"
+									hx-push-url="true"
+									class="scoped-link"
+								>Draft</a>
+								if season.Provider == archive.ProviderSleeper {
+									<span class="scoped-sep" aria-hidden="true">·</span>
+									<a
+										href={ templ.SafeURL(leagueBracketURL(leagueKey)) }
+										hx-get={ leagueBracketURL(leagueKey) }
+										hx-target="#app-main"
+										hx-swap="innerHTML"
+										hx-push-url="true"
+										class="scoped-link"
+									>Bracket</a>
+								}
+							</div>
+							if season.Provider != archive.ProviderSleeper {
+								<span class="scoped-note">No bracket archived from ESPN</span>
+							}
+						</nav>
+					}
+				</article>
+			}
+			<div class="is-missing hidden" data-missing-panel>Season record unavailable — Champion not recorded.</div>
+			<div class={ emptyArchiveClass(len(descSeasons) == 0) } data-empty-archive>No seasons archived yet.</div>
+		</div>
+		if len(leaders) > 0 {
+			<div class="leaders-col" data-leaders-col>
+				<div class="leaders-head">
+					<h2 class="section-heading">All-Time Championships</h2>
+				</div>
+				<ol class="leaders-list">
+					for _, leader := range leaders[:min(5, len(leaders))] {
+						<li>
+							if leader.Linkable {
+								<a
+									href={ templ.SafeURL(ownerProfileURL(leader.Owner)) }
+									hx-get={ ownerProfileURL(leader.Owner) }
+									hx-target="#app-main"
+									hx-swap="innerHTML"
+									hx-push-url="true"
+									class="leader-row"
+								>
+									<span class="leader-rank">{ leader.RankLabel }</span>
+									<span class="leader-identity">
+										<span class="leader-name">{ leader.Label }</span>
+										<span class="leader-years">{ leader.YearsLabel }</span>
+									</span>
+									<span class="leader-end">
+										<span class="leader-count">{ strconv.Itoa(leader.Wins) }</span>
+										<svg class="leader-chev" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+											<path d="M6 3.5l4.5 4.5L6 12.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>
+										</svg>
+									</span>
+								</a>
+							} else {
+								<div class="leader-row is-static">
+									<span class="leader-rank">{ leader.RankLabel }</span>
+									<span class="leader-identity">
+										<span class="leader-name-static">{ leader.Label }</span>
+										<span class="leader-years">{ leader.YearsLabel }</span>
+									</span>
+									<span class="leader-end">
+										<span class="leader-count">{ strconv.Itoa(leader.Wins) }</span>
+									</span>
+								</div>
+							}
+						</li>
+					}
+				</ol>
+				if len(leaders) > 5 {
+					<p class="leaders-more-ties">
+						<span>+{ strconv.Itoa(len(leaders) - 5) } more:</span>
+						for idx, leader := range leaders[5:] {
+							<span class="tie-item">
 								if leader.Linkable {
-									@OwnerProfileLink(leader.Owner, "transition-colors hover:text-amber-200")
+									@OwnerProfileLink(leader.Owner, "owner-link")
 								} else {
 									<span>{ leader.Label }</span>
 								}
-								<span class="font-black text-amber-300 tabular-nums">{ strconv.Itoa(leader.Wins) }</span>
+								if idx < len(leaders[5:])-1 {
+									<span>,</span>
+								}
 							</span>
 						}
-					</div>
-				</div>
-			}
-			if page.SleeperMessage != "" {
-				<div class="mx-4 mt-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-sm text-amber-100 sm:mx-5">
-					{ page.SleeperMessage }
-				</div>
-			}
-			if len(page.Seasons) > 0 {
-				<div class="overflow-x-auto">
-					<table class="w-full border-collapse text-left text-xs">
-						<thead>
-							<tr class="border-b border-white/10 bg-[#0a0f1a] text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-500">
-								<th class="px-4 py-2.5 sm:px-5">Season</th>
-								<th class="px-3 py-2.5">Platform</th>
-								<th class="px-3 py-2.5">Champion</th>
-								<th class="px-3 py-2.5">Runner-Up</th>
-								<th class="px-4 py-2.5 sm:px-5">Links</th>
-							</tr>
-						</thead>
-						<tbody class="divide-y divide-slate-800/80">
-							for i, season := range descSeasons {
-								<tr
-									class="subway-ledger-row"
-									data-home-row={ strconv.Itoa(int(season.Season)) }
-									data-selected={ boolAttr(i == 0) }
-								>
-									<td class="whitespace-nowrap px-4 py-2 font-black text-white tabular-nums sm:px-5">
-										{ strconv.Itoa(int(season.Season)) }
-									</td>
-									<td class="whitespace-nowrap px-3 py-2" title={ season.LeagueName }>
-										<span class="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.06em] text-slate-300">
-											<span class={ "inline-block h-2 w-2 rounded-full", templ.KV("bg-sky-400", season.Provider == archive.ProviderSleeper), templ.KV("bg-red-500", season.Provider != archive.ProviderSleeper) } aria-hidden="true"></span>
-											{ providerUpperLabel(season.Provider) } · { strconv.Itoa(int(season.TeamCount)) }T
-										</span>
-									</td>
-									<td class="whitespace-nowrap px-3 py-2">
-										if season.Champion != "" {
-											<span class="font-bold text-amber-200">{ season.Champion }</span>
-											if season.ChampionOwner != "" {
-												<span class="ml-1 text-slate-400">
-													@OwnerProfileLinkParen(season.ChampionOwner, "underline decoration-amber-300/40 underline-offset-2 transition-colors hover:text-white")
-												</span>
-											}
-										} else if season.ChampionOwner != "" {
-											@OwnerProfileLink(season.ChampionOwner, "font-bold text-amber-200 underline decoration-amber-300/40 underline-offset-2 transition-colors hover:text-white")
-										} else {
-											<span class="text-slate-500">Champion not recorded</span>
-										}
-									</td>
-									<td class="whitespace-nowrap px-3 py-2 text-slate-300">
-										if season.RunnerUp != "" {
-											<span>{ season.RunnerUp }</span>
-											if season.RunnerUpOwner != "" {
-												<span class="ml-1 text-slate-500">
-													@OwnerProfileLinkParen(season.RunnerUpOwner, "underline decoration-slate-600 underline-offset-2 transition-colors hover:text-amber-200")
-												</span>
-											}
-										} else if season.RunnerUpOwner != "" {
-											@OwnerProfileLink(season.RunnerUpOwner, "underline decoration-slate-600 underline-offset-2 transition-colors hover:text-amber-200")
-										} else {
-											<span class="text-slate-500">Not recorded</span>
-										}
-									</td>
-									<td class="whitespace-nowrap px-4 py-2 sm:px-5">
-										@SeasonQuickLinksCompact(season.Provider, season.LeagueID)
-									</td>
-								</tr>
-							}
-						</tbody>
-					</table>
-				</div>
-			} else {
-				<div class="px-6 py-10 text-center text-sm text-slate-500">
-					No season results found.
-				</div>
-			}
-		</div>
+					</p>
+				}
+				<a
+					href="/app/stats"
+					hx-get="/app/stats"
+					hx-target="#app-main"
+					hx-swap="innerHTML"
+					hx-push-url="true"
+					class="record-book-link"
+				>
+					<span>Full record book</span>
+					<svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+						<path d="M6 3.5l4.5 4.5L6 12.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>
+					</svg>
+				</a>
+			</div>
+		}
 	</section>
 }

@@ -30,7 +30,8 @@ Private production site (`https://demboys.litts.xyz`) gated by a shared 90-day l
 - Strict CSP (`script-src 'self'`; zero inline `<script>`, zero inline `on*=` attributes, no inline `<style>` or `style=""`). Client interactivity lives in `internal/static/js/app.js` using `data-*` attributes and re-initializes on `htmx:afterSwap`.
 - Strictly read-only HTTP surface: no write/sync buttons or mutation endpoints; `/app/diagnostics/sleeper` stays read-only and returns `404` in `DEMO_MODE`.
 - Canonical lineage filtering: side Sleeper leagues are excluded from user-facing archive views and appear only in `/app/diagnostics/sleeper`.
-- Terminology boundary: use standard football and league words everywhere (`seasons`, `Champion`, `Runner-Up`, `Platform`, `ESPN`, `Sleeper`, `Championships`, `Links`). Keep the Long Island / NYC subway timeline strictly as a visual motif plus one subtle Easter egg (`ESPN DELETED ✕` on the discontinued red spur); avoid gimmicky transit puns (`stops`, `ESPN Branch`, `Sleeper Express`, `Jamaica Transfer`, `Station Stop`, `Line`).
+- Terminology boundary: use standard football and league words everywhere (`seasons`, `Champion`, `Runner-Up`, `Platform`, `ESPN`, `Sleeper`, `Championships`, `Links`, `Seasons`, `Records`). Keep the Long Island / NYC subway timeline strictly as a visual motif without the retired `ESPN DELETED ✕` spur or `(E)`/`(S)` circles (preserve the factual ESPN deletion note in the signboard intro); avoid gimmicky transit puns (`stops`, `ESPN Branch`, `Sleeper Express`, `Jamaica Transfer`, `Station Stop`, `Line`).
+- Self-hosted fonts: `Archivo` (`400–800`) and `Barlow Condensed` (`700`, `800`) served locally from `internal/static/fonts/` (`/static/fonts/*.woff2`) with zero third-party font network calls.
 
 ## Brand Commitments
 
@@ -43,7 +44,7 @@ Private production site (`https://demboys.litts.xyz`) gated by a shared 90-day l
 - Live ESPN (2013–2021) and Sleeper (2022–present) league databases with matchups, end-of-season rosters, draft picks, playoff/Toilet Bowl brackets, and cross-season owner identities (`owner-identities.json`).
 - Anonymized CI/E2E seed fixtures in `testdata/seed_espn.sql` and `testdata/seed_sleeper.sql`.
 - Existing login banner image at `internal/static/images/league-does-not-exist.png`.
-- Do not fabricate stats, testimonials, or unrecorded champions/runner-ups; render honest fallbacks (`Draft time unavailable`, `Champion not recorded`, `Not recorded`).
+- Do not fabricate stats, testimonials, or unrecorded champions/runner-ups; render honest fallbacks (`Champion not recorded`, `Runner-up not recorded`, `Not recorded`).
 
 ## Product Principles
 

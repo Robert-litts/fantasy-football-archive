@@ -2,6 +2,7 @@ package templates
 
 import (
 	"fmt"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -13,60 +14,72 @@ type subwayStopView struct {
 	Season             int32
 	SeasonStr          string
 	Provider           archive.Provider
-	X                  int
+	X                  float64
 	Y                  int
 	XStr               string
 	YStr               string
+	StemY2Str          string
+	NameYStr           string
 	YearYStr           string
+	HitXStr            string
+	HitYStr            string
+	HitWidth           int
+	HitWidthStr        string
+	HitHeightStr       string
 	OwnerLabel         string
-	LabelTransform     string
 	AriaLabel          string
-	IsTransferHub      bool
+	TabIndexStr        string
 	DefaultSelected    bool
 	DefaultSelectedStr string
 }
 
+type jumpOptionView struct {
+	SeasonStr string
+	Label     string
+	Selected  bool
+}
+
 type trophyLeaderView struct {
+	RankLabel    string
 	Label        string
 	Owner        string
 	Wins         int
+	Years        []int32
+	YearsLabel   string
 	LatestSeason int32
 	Linkable     bool
 }
 
 type homeTimelineView struct {
-	Stops                []subwayStopView
-	DefaultSeason        int32
-	DefaultSeasonAttr    string
-	ViewBox              string
-	ViewBoxWidth         int
-	ViewBoxHeight        int
-	HasESPN              bool
-	HasSleeper           bool
-	HasTransition        bool
-	ESPNTrackPath        string
-	SleeperTrackPath     string
-	TransferAccentPath   string
-	ESPNSpurPath         string
-	ESPNSpurBumperX      string
-	ESPNSpurY1           string
-	ESPNSpurY2           string
-	ESPNSpurLabelX       string
-	ESPNSpurLabelY       string
-	LeftBulletX          string
-	LeftBulletY          string
-	LeftBulletTextY      string
-	LeftBulletLabel      string
-	LeftBulletIsSleeper  bool
-	RightBulletX         string
-	RightBulletY         string
-	RightBulletTextY     string
-	RightBulletLabel     string
-	RightBulletIsSleeper bool
-	GridY1               string
-	GridY2               string
-	GridY3               string
-	GridMaxX             string
+	Stops             []subwayStopView
+	DefaultSeason     int32
+	DefaultSeasonAttr string
+	FirstSeason       int32
+	LastSeason        int32
+	TotalSeasons      int
+	ViewBox           string
+	ViewBoxWidth      int
+	ViewBoxHeight     int
+	IsCompact         bool
+	HasESPN           bool
+	HasSleeper        bool
+	HasTransition     bool
+	HasGapMarker      bool
+	ESPNSpan          string
+	SleeperSpan       string
+	ESPNTrackPath     string
+	SleeperTrackPath  string
+	GapLine1X1        string
+	GapLine1Y1        string
+	GapLine1X2        string
+	GapLine1Y2        string
+	GapLine2X1        string
+	GapLine2Y1        string
+	GapLine2X2        string
+	GapLine2Y2        string
+	AriaLabel         string
+	SleeperOptions    []jumpOptionView
+	ESPNOptions       []jumpOptionView
 }
 
 func truncateRunes(s string, maxRunes int) string {
@@ -114,176 +127,228 @@ func buildHomeTimelineView(page archive.SeasonResultList) homeTimelineView {
 		}
 		return sorted[i].LeagueID < sorted[j].LeagueID
 	})
-	defaultSeason := sorted[len(sorted)-1].Season
 
-	espnCount := 0
-	sleeperCount := 0
+	var espn, sleeper []archive.SeasonResult
 	for _, s := range sorted {
 		if s.Provider == archive.ProviderSleeper {
-			sleeperCount++
+			sleeper = append(sleeper, s)
 		} else {
-			espnCount++
+			espn = append(espn, s)
 		}
 	}
 
-	hasESPN := espnCount > 0
-	hasSleeper := sleeperCount > 0
+	hasESPN := len(espn) > 0
+	hasSleeper := len(sleeper) > 0
 	hasTransition := hasESPN && hasSleeper
+	isCompact := len(sorted) <= 6
 
 	const (
-		leftPad       = 44
-		stride        = 52
-		transferGap   = 84
-		yLower        = 148
-		yUpper        = 112
-		ySingle       = 134
-		viewBoxHeight = 184
+		yHi     = 68
+		yLo     = 104
+		ySingle = 86
+		vh      = 166
 	)
 
+	stride := 60
+	gap := 104
+	if isCompact {
+		stride = 112
+		gap = 116
+	}
+	hitW := stride - 2
+
+	firstSeason := sorted[0].Season
+	lastSeason := sorted[len(sorted)-1].Season
 	view := homeTimelineView{
 		Stops:             make([]subwayStopView, 0, len(sorted)),
-		DefaultSeason:     defaultSeason,
-		DefaultSeasonAttr: strconv.Itoa(int(defaultSeason)),
-		ViewBoxHeight:     viewBoxHeight,
+		DefaultSeason:     lastSeason,
+		DefaultSeasonAttr: strconv.Itoa(int(lastSeason)),
+		FirstSeason:       firstSeason,
+		LastSeason:        lastSeason,
+		TotalSeasons:      len(sorted),
+		ViewBoxHeight:     vh,
+		IsCompact:         isCompact,
 		HasESPN:           hasESPN,
 		HasSleeper:        hasSleeper,
 		HasTransition:     hasTransition,
-		GridY1:            "48",
-		GridY2:            "100",
-		GridY3:            strconv.Itoa(yLower),
+		AriaLabel:         fmt.Sprintf("Championship timeline from %d to %d", firstSeason, lastSeason),
 	}
 
-	var (
-		firstESPNX        int
-		lastESPNX         int
-		firstSleeperX     int
-		lastSleeperX      int
-		lastESPNStopIndex = -1
-		maxRightX         int
-	)
+	if hasESPN {
+		if len(espn) > 1 {
+			view.ESPNSpan = fmt.Sprintf("%d–%d", espn[0].Season, espn[len(espn)-1].Season)
+		} else {
+			view.ESPNSpan = strconv.Itoa(int(espn[0].Season))
+		}
+	}
+	if hasSleeper {
+		view.SleeperSpan = fmt.Sprintf("%d–present", sleeper[0].Season)
+	}
 
 	if hasTransition {
-		espnIdx := 0
-		sleeperIdx := 0
-		firstESPNX = leftPad
-		lastESPNX = leftPad + (espnCount-1)*stride
-		firstSleeperX = lastESPNX + transferGap
-
-		for i, s := range sorted {
-			var x, y int
-			if s.Provider == archive.ProviderSleeper {
-				x = firstSleeperX + sleeperIdx*stride
-				y = yUpper
-				lastSleeperX = x
-				sleeperIdx++
-			} else {
-				x = leftPad + espnIdx*stride
-				y = yLower
-				lastESPNStopIndex = i
-				espnIdx++
-			}
-			view.Stops = append(view.Stops, newSubwayStopView(s, x, y, defaultSeason, false))
+		span := (len(espn)-1)*stride + gap + (len(sleeper)-1)*stride
+		fe := 72.0
+		vw := int(fe) + span + 72
+		if isCompact {
+			vw = max(720, span+144)
+			fe = float64(vw-span) / 2.0
 		}
-		if lastESPNStopIndex >= 0 {
-			view.Stops[lastESPNStopIndex].IsTransferHub = true
-		}
+		le := fe + float64((len(espn)-1)*stride)
+		fs := le + float64(gap)
+		ls := fs + float64((len(sleeper)-1)*stride)
 
-		if espnCount == 1 {
-			view.ESPNTrackPath = fmt.Sprintf("M%d,%d L%d,%d", firstESPNX-12, yLower, lastESPNX, yLower)
+		if len(espn) == 1 {
+			view.ESPNTrackPath = fmt.Sprintf("M%.1f,%d L%.1f,%d", fe-12, yLo, le, yLo)
 		} else {
-			view.ESPNTrackPath = fmt.Sprintf("M%d,%d L%d,%d", firstESPNX, yLower, lastESPNX, yLower)
+			view.ESPNTrackPath = fmt.Sprintf("M%.1f,%d L%.1f,%d", fe, yLo, le, yLo)
 		}
 
-		view.ESPNSpurPath = fmt.Sprintf("M%d,%d L%d,%d", lastESPNX+8, yLower, lastESPNX+112, yLower)
-		view.ESPNSpurBumperX = strconv.Itoa(lastESPNX + 114)
-		view.ESPNSpurY1 = strconv.Itoa(yLower - 7)
-		view.ESPNSpurY2 = strconv.Itoa(yLower + 7)
-		view.ESPNSpurLabelX = strconv.Itoa(lastESPNX + 122)
-		view.ESPNSpurLabelY = fmt.Sprintf("%.1f", float64(yLower)+3.5)
-
-		bendPath := fmt.Sprintf(
-			"M%d,%d L%d,%d Q%d,%d %d,%d L%d,%d Q%d,%d %d,%d",
-			lastESPNX, yLower,
-			lastESPNX+18, yLower,
-			lastESPNX+28, yLower, lastESPNX+35, yLower-7,
-			firstSleeperX-22, yUpper+7,
-			firstSleeperX-15, yUpper, firstSleeperX-5, yUpper,
+		// Start blue curve cleanly past the last ESPN dot so no blue stub peeks behind it.
+		x1, y1 := le+18.0, float64(yLo)
+		x2, y2 := fs-18.0, float64(yHi)
+		vx, vy := x2-x1, y2-y1
+		length := math.Hypot(vx, vy)
+		ux, uy := vx/length, vy/length
+		d := 12.0
+		view.SleeperTrackPath = fmt.Sprintf(
+			"M%.2f,%d L%.2f,%.0f Q%.2f,%.0f %.2f,%.2f L%.2f,%.2f Q%.2f,%.0f %.2f,%.0f L%.2f,%d",
+			le+6.0, yLo,
+			x1-d, y1,
+			x1, y1, x1+d*ux, y1+d*uy,
+			x2-d*ux, y2-d*uy,
+			x2, y2, x2+d, y2,
+			ls, yHi,
 		)
-		view.TransferAccentPath = bendPath
-		view.SleeperTrackPath = fmt.Sprintf("%s L%d,%d", bendPath, lastSleeperX, yUpper)
 
-		view.LeftBulletX = strconv.Itoa(firstESPNX - 24)
-		view.LeftBulletY = strconv.Itoa(yLower)
-		view.LeftBulletTextY = fmt.Sprintf("%.1f", float64(yLower)+3.5)
-		view.LeftBulletLabel = "E"
-		view.LeftBulletIsSleeper = false
+		if sleeper[0].Season-espn[len(espn)-1].Season > 1 {
+			mx := (x1 + x2) / 2.0
+			my := (y1 + y2) / 2.0
+			view.HasGapMarker = true
+			view.GapLine1X1 = fmt.Sprintf("%.2f", mx-5)
+			view.GapLine1Y1 = fmt.Sprintf("%.2f", my+7)
+			view.GapLine1X2 = fmt.Sprintf("%.2f", mx+1)
+			view.GapLine1Y2 = fmt.Sprintf("%.2f", my-7)
+			view.GapLine2X1 = fmt.Sprintf("%.2f", mx+2)
+			view.GapLine2Y1 = fmt.Sprintf("%.2f", my+7)
+			view.GapLine2X2 = fmt.Sprintf("%.2f", mx+8)
+			view.GapLine2Y2 = fmt.Sprintf("%.2f", my-7)
+		}
 
-		view.RightBulletX = strconv.Itoa(lastSleeperX + 26)
-		view.RightBulletY = strconv.Itoa(yUpper)
-		view.RightBulletTextY = fmt.Sprintf("%.1f", float64(yUpper)+3.5)
-		view.RightBulletLabel = "S"
-		view.RightBulletIsSleeper = true
-
-		maxRightX = max(lastSleeperX+130, lastESPNX+230)
+		for i, s := range espn {
+			x := fe + float64(i*stride)
+			above := (len(espn)-1-i)%2 == 1
+			view.Stops = append(view.Stops, newSubwayStopView(s, x, yLo, above, hitW, lastSeason))
+		}
+		for i, s := range sleeper {
+			x := fs + float64(i*stride)
+			above := i%2 == 0
+			view.Stops = append(view.Stops, newSubwayStopView(s, x, yHi, above, hitW, lastSeason))
+		}
+		view.ViewBoxWidth = vw
 	} else {
-		firstX := leftPad
-		lastX := leftPad + (len(sorted)-1)*stride
-		for i, s := range sorted {
-			x := leftPad + i*stride
-			view.Stops = append(view.Stops, newSubwayStopView(s, x, ySingle, defaultSeason, false))
+		span := (len(sorted) - 1) * stride
+		firstX := 72.0
+		vw := int(firstX) + span + 72
+		if isCompact {
+			vw = max(720, span+144)
+			firstX = float64(vw-span) / 2.0
 		}
-
-		var trackPath string
+		lastX := firstX + float64(span)
+		trackPath := fmt.Sprintf("M%.1f,%d L%.1f,%d", firstX, ySingle, lastX, ySingle)
 		if len(sorted) == 1 {
-			trackPath = fmt.Sprintf("M%d,%d L%d,%d", firstX-12, ySingle, lastX+12, ySingle)
-		} else {
-			trackPath = fmt.Sprintf("M%d,%d L%d,%d", firstX, ySingle, lastX, ySingle)
+			trackPath = fmt.Sprintf("M%.1f,%d L%.1f,%d", firstX-18, ySingle, lastX+18, ySingle)
 		}
-
 		if hasSleeper {
 			view.SleeperTrackPath = trackPath
-			view.LeftBulletLabel = "S"
-			view.LeftBulletIsSleeper = true
-			view.RightBulletLabel = "S"
-			view.RightBulletIsSleeper = true
 		} else {
 			view.ESPNTrackPath = trackPath
-			view.LeftBulletLabel = "E"
-			view.LeftBulletIsSleeper = false
-			view.RightBulletLabel = "E"
-			view.RightBulletIsSleeper = false
 		}
-
-		view.LeftBulletX = strconv.Itoa(firstX - 24)
-		view.LeftBulletY = strconv.Itoa(ySingle)
-		view.LeftBulletTextY = fmt.Sprintf("%.1f", float64(ySingle)+3.5)
-
-		view.RightBulletX = strconv.Itoa(lastX + 26)
-		view.RightBulletY = strconv.Itoa(ySingle)
-		view.RightBulletTextY = fmt.Sprintf("%.1f", float64(ySingle)+3.5)
-
-		maxRightX = lastX + 130
+		for i, s := range sorted {
+			x := firstX + float64(i*stride)
+			above := i%2 == 0
+			view.Stops = append(view.Stops, newSubwayStopView(s, x, ySingle, above, hitW, lastSeason))
+		}
+		view.ViewBoxWidth = vw
 	}
 
-	view.ViewBoxWidth = max(640, maxRightX)
-	view.ViewBox = fmt.Sprintf("0 0 %d %d", view.ViewBoxWidth, viewBoxHeight)
-	view.GridMaxX = strconv.Itoa(view.ViewBoxWidth)
+	view.ViewBox = fmt.Sprintf("0 0 %d %d", view.ViewBoxWidth, view.ViewBoxHeight)
+
+	for i := len(sleeper) - 1; i >= 0; i-- {
+		s := sleeper[i]
+		view.SleeperOptions = append(view.SleeperOptions, jumpOptionView{
+			SeasonStr: strconv.Itoa(int(s.Season)),
+			Label:     fmt.Sprintf("%d · %s", s.Season, stopDisplayLabel(s, 14)),
+			Selected:  s.Season == lastSeason,
+		})
+	}
+	for i := len(espn) - 1; i >= 0; i-- {
+		s := espn[i]
+		view.ESPNOptions = append(view.ESPNOptions, jumpOptionView{
+			SeasonStr: strconv.Itoa(int(s.Season)),
+			Label:     fmt.Sprintf("%d · %s", s.Season, stopDisplayLabel(s, 14)),
+			Selected:  s.Season == lastSeason,
+		})
+	}
 
 	return view
 }
 
-func newSubwayStopView(s archive.SeasonResult, x, y int, defaultSeason int32, isTransferHub bool) subwayStopView {
-	ownerLabel := strings.TrimSpace(s.ChampionOwner)
-	if ownerLabel == "" {
-		ownerLabel = strings.TrimSpace(s.Champion)
+func stopDisplayLabel(s archive.SeasonResult, maxRunes int) string {
+	owner := strings.TrimSpace(s.ChampionOwner)
+	if owner != "" {
+		if strings.Contains(owner, ",") {
+			parts := strings.Split(owner, ",")
+			shortParts := make([]string, 0, len(parts))
+			for _, part := range parts {
+				fields := strings.Fields(strings.TrimSpace(part))
+				if len(fields) > 0 {
+					shortParts = append(shortParts, fields[0])
+				}
+			}
+			if len(shortParts) > 0 {
+				return truncateRunes(strings.Join(shortParts, " & "), maxRunes)
+			}
+		}
+		return truncateRunes(owner, maxRunes)
 	}
-	if ownerLabel == "" {
-		ownerLabel = "TBD"
+	champ := strings.TrimSpace(s.Champion)
+	if champ != "" {
+		return truncateRunes(champ, maxRunes)
 	}
-	ownerLabel = truncateRunes(ownerLabel, 20)
+	return "TBD"
+}
+
+func newSubwayStopView(s archive.SeasonResult, x float64, y int, above bool, hitW int, defaultSeason int32) subwayStopView {
+	labelText := stopDisplayLabel(s, 12)
+	fullOwner := strings.TrimSpace(s.ChampionOwner)
+	if fullOwner == "" {
+		fullOwner = strings.TrimSpace(s.Champion)
+	}
+	if fullOwner == "" {
+		fullOwner = "Champion not recorded"
+	}
+
+	var stemY2, nameY, yrY, hitY, hitH int
+	if above {
+		stemY2 = y - 19
+		nameY = y - 25
+		yrY = y - 38
+		hitY = y - 48
+		hitH = 60
+	} else {
+		stemY2 = y + 19
+		nameY = y + 32
+		yrY = y + 45
+		hitY = y - 12
+		hitH = 64
+	}
 
 	seasonStr := strconv.Itoa(int(s.Season))
 	isDefault := s.Season == defaultSeason
+	tabIdx := "-1"
+	if isDefault {
+		tabIdx = "0"
+	}
 
 	return subwayStopView{
 		Season:             s.Season,
@@ -291,23 +356,26 @@ func newSubwayStopView(s archive.SeasonResult, x, y int, defaultSeason int32, is
 		Provider:           s.Provider,
 		X:                  x,
 		Y:                  y,
-		XStr:               strconv.Itoa(x),
+		XStr:               fmt.Sprintf("%.1f", x),
 		YStr:               strconv.Itoa(y),
-		YearYStr:           strconv.Itoa(y + 21),
-		OwnerLabel:         ownerLabel,
-		LabelTransform:     fmt.Sprintf("translate(%d, %d) rotate(-45)", x+2, y-14),
-		AriaLabel:          fmt.Sprintf("%d champion: %s", s.Season, ownerLabel),
-		IsTransferHub:      isTransferHub,
+		StemY2Str:          strconv.Itoa(stemY2),
+		NameYStr:           strconv.Itoa(nameY),
+		YearYStr:           strconv.Itoa(yrY),
+		HitXStr:            fmt.Sprintf("%.1f", x-float64(hitW)/2.0),
+		HitYStr:            strconv.Itoa(hitY),
+		HitWidth:           hitW,
+		HitWidthStr:        strconv.Itoa(hitW),
+		HitHeightStr:       strconv.Itoa(hitH),
+		OwnerLabel:         labelText,
+		AriaLabel:          fmt.Sprintf("%d %s champion: %s", s.Season, providerTitleLabel(s.Provider), fullOwner),
+		TabIndexStr:        tabIdx,
 		DefaultSelected:    isDefault,
 		DefaultSelectedStr: boolAttr(isDefault),
 	}
 }
 
 func buildTrophyLeaders(seasons []archive.SeasonResult) []trophyLeaderView {
-	type tally struct {
-		view trophyLeaderView
-	}
-	counts := make(map[string]*tally)
+	counts := make(map[string]*trophyLeaderView)
 
 	for _, s := range seasons {
 		owner := strings.TrimSpace(s.ChampionOwner)
@@ -332,28 +400,34 @@ func buildTrophyLeaders(seasons []archive.SeasonResult) []trophyLeaderView {
 
 		entry, ok := counts[key]
 		if !ok {
-			counts[key] = &tally{
-				view: trophyLeaderView{
-					Label:        label,
-					Owner:        owner,
-					Wins:         1,
-					LatestSeason: s.Season,
-					Linkable:     linkable,
-				},
+			counts[key] = &trophyLeaderView{
+				Label:        label,
+				Owner:        owner,
+				Wins:         1,
+				Years:        []int32{s.Season},
+				LatestSeason: s.Season,
+				Linkable:     linkable,
 			}
 			continue
 		}
-		entry.view.Wins++
-		if s.Season > entry.view.LatestSeason {
-			entry.view.LatestSeason = s.Season
-			entry.view.Label = label
-			entry.view.Owner = owner
+		entry.Wins++
+		entry.Years = append(entry.Years, s.Season)
+		if s.Season > entry.LatestSeason {
+			entry.LatestSeason = s.Season
+			entry.Label = label
+			entry.Owner = owner
 		}
 	}
 
 	leaders := make([]trophyLeaderView, 0, len(counts))
 	for _, entry := range counts {
-		leaders = append(leaders, entry.view)
+		sort.Slice(entry.Years, func(i, j int) bool { return entry.Years[i] < entry.Years[j] })
+		shortYears := make([]string, len(entry.Years))
+		for i, y := range entry.Years {
+			shortYears[i] = shortYear(y)
+		}
+		entry.YearsLabel = strings.Join(shortYears, ", ")
+		leaders = append(leaders, *entry)
 	}
 	sort.Slice(leaders, func(i, j int) bool {
 		if leaders[i].Wins != leaders[j].Wins {
@@ -364,14 +438,58 @@ func buildTrophyLeaders(seasons []archive.SeasonResult) []trophyLeaderView {
 		}
 		return strings.ToLower(leaders[i].Label) < strings.ToLower(leaders[j].Label)
 	})
+
+	for i := range leaders {
+		firstIdx := i
+		for firstIdx > 0 && leaders[firstIdx-1].Wins == leaders[i].Wins {
+			firstIdx--
+		}
+		isTie := (i > 0 && leaders[i-1].Wins == leaders[i].Wins) ||
+			(i+1 < len(leaders) && leaders[i+1].Wins == leaders[i].Wins)
+		if isTie {
+			leaders[i].RankLabel = fmt.Sprintf("T-%d", firstIdx+1)
+		} else {
+			leaders[i].RankLabel = strconv.Itoa(firstIdx + 1)
+		}
+	}
+
 	return leaders
 }
 
-func providerUpperLabel(p archive.Provider) string {
+func shortYear(y int32) string {
+	return fmt.Sprintf("'%02d", y%100)
+}
+
+func providerTitleLabel(p archive.Provider) string {
 	if p == archive.ProviderSleeper {
-		return "SLEEPER"
+		return "Sleeper"
 	}
 	return "ESPN"
+}
+
+func formatRecord(wins, losses, ties int32) string {
+	if ties > 0 {
+		return fmt.Sprintf("%d–%d–%d", wins, losses, ties)
+	}
+	return fmt.Sprintf("%d–%d", wins, losses)
+}
+
+func formatSeasonSummary(s archive.SeasonResult) string {
+	prov := providerTitleLabel(s.Provider)
+	champ := strings.TrimSpace(s.ChampionOwner)
+	if champ == "" {
+		champ = strings.TrimSpace(s.Champion)
+	}
+	if champ == "" {
+		return fmt.Sprintf("%d %s season record unavailable.", s.Season, prov)
+	}
+	if s.HasChampionshipScore && strings.TrimSpace(s.RunnerUp) != "" {
+		return fmt.Sprintf("%d %s champion %s defeated %s %s to %s.", s.Season, prov, champ, s.RunnerUp, s.ChampionScore, s.RunnerUpScore)
+	}
+	if strings.TrimSpace(s.RunnerUp) != "" {
+		return fmt.Sprintf("%d %s champion %s defeated %s.", s.Season, prov, champ, s.RunnerUp)
+	}
+	return fmt.Sprintf("%d %s champion %s.", s.Season, prov, champ)
 }
 
 func pluralize(n int, singular, plural string) string {
@@ -388,10 +506,16 @@ func boolAttr(v bool) string {
 	return "false"
 }
 
-func homeReadoutClass(isDefault bool) string {
-	base := "subway-readout-bar flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5"
-	if !isDefault {
-		return base + " hidden"
+func finalPanelClass(isDefault bool) string {
+	if isDefault {
+		return "final-panel"
 	}
-	return base
+	return "final-panel hidden"
+}
+
+func emptyArchiveClass(isEmpty bool) string {
+	if isEmpty {
+		return "empty-archive"
+	}
+	return "empty-archive hidden"
 }

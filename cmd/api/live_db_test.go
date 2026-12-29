@@ -183,19 +183,26 @@ func TestLiveDBIntegration(t *testing.T) {
 	var (
 		espnLister archive.ESPNLeagueLister = liveEmptyESPNLeagueStub{}
 		espnMatch  archive.ESPNMatchupLister
+		espnTeams  archive.ESPNTeamLister
 		sReporter  archive.SleeperLeagueReporter
 		sTeamList  archive.SleeperTeamLister
+		sMatchups  archive.SleeperMatchupLister
+		sBrackets  archive.SleeperBracketLister
 	)
 	if queries != nil {
 		espnLister = queries
 		espnMatch = queries
+		espnTeams = queries
 	}
 	if sQueries != nil {
 		sReporter = sQueries
 		sTeamList = sQueries
+		sMatchups = sQueries
+		sBrackets = sQueries
 	}
 
 	archiveSvc := archive.New(espnLister, espnMatch, sReporter, sTeamList, nil, cfg.mainLeagueID)
+	archiveSvc.SetBoxScoreSources(espnTeams, sMatchups, sBrackets)
 	archiveSvc.SetCacheTTL(5 * time.Minute)
 
 	var espnPingFn, sleeperPingFn dependencyPinger
@@ -595,10 +602,23 @@ func verifySeedFixtures(
 	if len(sr.Seasons) != 4 {
 		t.Fatalf("seed SeasonResults len = %d; want 4 (%+v)", len(sr.Seasons), sr.Seasons)
 	}
+	var found2025 bool
 	for _, s := range sr.Seasons {
 		if s.LeagueName == "Side League" {
 			t.Fatalf("non-canonical Side League leaked into canonical SeasonResults: %+v", s)
 		}
+		if s.Season == 2025 {
+			found2025 = true
+			if !s.HasChampionshipScore || s.ChampionScore != "158.14" || s.RunnerUpScore != "154.62" || s.Margin != "3.52" {
+				t.Fatalf("2025 seed box score mismatch: %+v", s)
+			}
+			if !s.HasLastPlace || s.LastPlaceTeam != "Gray Ghosts" {
+				t.Fatalf("2025 seed last place mismatch: %+v", s)
+			}
+		}
+	}
+	if !found2025 {
+		t.Fatalf("seed SeasonResults missing 2025 season")
 	}
 	if !strings.Contains(diagHTML, "Side League") {
 		t.Fatalf("diagnostics page missing non-canonical Side League")

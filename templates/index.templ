@@ -10,14 +10,30 @@ type navItem struct {
 	Path  string
 }
 
-var appNavItems = []navItem{
-	{Label: "Home", Path: "/app/home"},
-	{Label: "Leagues", Path: "/app/leagues"},
-	{Label: "Teams", Path: "/app/teams"},
-	{Label: "Matchups", Path: "/app/matchups"},
+var primaryNavItems = []navItem{
+	{Label: "Seasons", Path: "/app/leagues"},
 	{Label: "Drafts", Path: "/app/drafts"},
+	{Label: "Matchups", Path: "/app/matchups"},
+	{Label: "Records", Path: "/app/stats"},
+}
+
+var moreNavItems = []navItem{
+	{Label: "Teams", Path: "/app/teams"},
 	{Label: "Players", Path: "/app/players"},
-	{Label: "Stats", Path: "/app/stats"},
+	{Label: "Rules", Path: "/app/rules"},
+}
+
+var mobileArchiveNavItems = []navItem{
+	{Label: "Home", Path: "/app/home"},
+	{Label: "Seasons", Path: "/app/leagues"},
+	{Label: "Drafts", Path: "/app/drafts"},
+	{Label: "Matchups", Path: "/app/matchups"},
+}
+
+var mobileReferenceNavItems = []navItem{
+	{Label: "Records", Path: "/app/stats"},
+	{Label: "Teams", Path: "/app/teams"},
+	{Label: "Players", Path: "/app/players"},
 	{Label: "Rules", Path: "/app/rules"},
 }
 
@@ -37,11 +53,13 @@ func navLinkAttrs(active bool) templ.Attributes {
 	return attrs
 }
 
-func navLinkClass(active bool) string {
-	if active {
-		return "text-amber-300 font-semibold border-b-2 border-amber-300 pb-1 transition-colors"
+func isMoreNavPath(activePath string) bool {
+	for _, item := range moreNavItems {
+		if item.Path == activePath {
+			return true
+		}
 	}
-	return "text-slate-300 hover:text-white border-b-2 border-transparent pb-1 transition-colors"
+	return false
 }
 
 templ AppShell(activePath string, demoMode bool, content templ.Component) {
@@ -55,15 +73,15 @@ templ AppShell(activePath string, demoMode bool, content templ.Component) {
 			<script src="/static/js/htmx.min.js"></script>
 			<script defer src="/static/js/app.js"></script>
 		</head>
-		<body class="flex flex-col min-h-screen bg-gray-900 text-white font-sans antialiased">
+		<body class="app-body flex flex-col min-h-screen text-white antialiased">
+			<a class="skip-link" href="#app-main">Skip to main content</a>
 			if demoMode {
-				<div role="status" class="bg-amber-900/60 border-b border-amber-500/50 text-amber-100 text-xs font-medium tracking-wide uppercase text-center py-1.5 px-4">
+				<div role="status" class="demo-banner">
 					Demo Mode — Sample League Data
 				</div>
 			}
-			@Header()
 			@Navigation(activePath, false, demoMode)
-			<main id="app-main" class="flex-grow">
+			<main id="app-main" tabindex="-1" class="flex-grow">
 				@content
 			</main>
 			@Footer()
@@ -76,63 +94,120 @@ templ AppPagePartial(activePath string, demoMode bool, content templ.Component) 
 	@Navigation(activePath, true, demoMode)
 }
 
-templ Header() {
-	<header class="site-banner text-white shadow-2xl">
-		<div class="container mx-auto px-4 py-4 sm:py-5">
-			<div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-				<div class="space-y-1">
-					<p class="site-banner-kicker">League HQ</p>
-					<div class="site-banner-mark">
-						<span class="site-banner-slash" aria-hidden="true"></span>
-						<h1 class="site-banner-title">Fantasy Football Archive</h1>
+templ Navigation(activePath string, oob bool, demoMode bool) {
+	<header id="app-nav" class="site-header" { navAttrs(oob)... }>
+		<div class="header-inner">
+			<a
+				href="/app/home"
+				hx-get="/app/home"
+				hx-target="#app-main"
+				hx-swap="innerHTML"
+				hx-push-url="true"
+				class="brand-link"
+				{ navLinkAttrs(activePath == "/app/home")... }
+			>
+				<span class="db-badge" aria-hidden="true">DB</span>
+				<span class="brand-name">Dem Boys Archive</span>
+			</a>
+			<nav class="desktop-nav" aria-label="Primary">
+				for _, item := range primaryNavItems {
+					<a
+						href={ templ.SafeURL(item.Path) }
+						hx-get={ item.Path }
+						hx-target="#app-main"
+						hx-swap="innerHTML"
+						hx-push-url="true"
+						class="nav-link"
+						{ navLinkAttrs(item.Path == activePath)... }
+					>{ item.Label }</a>
+				}
+				<details class="more-menu" data-closeable-menu>
+					<summary class="more-trigger" data-has-current={ boolAttr(isMoreNavPath(activePath)) }>
+						<span>More</span>
+						<svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+							<path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>
+						</svg>
+					</summary>
+					<div class="more-panel">
+						for _, item := range moreNavItems {
+							<a
+								href={ templ.SafeURL(item.Path) }
+								hx-get={ item.Path }
+								hx-target="#app-main"
+								hx-swap="innerHTML"
+								hx-push-url="true"
+								class="more-link"
+								{ navLinkAttrs(item.Path == activePath)... }
+							>{ item.Label }</a>
+						}
 					</div>
-				</div>
-				<p class="site-banner-chip">Historical records, seasons, and matchups</p>
+				</details>
+			</nav>
+			if !demoMode {
+				<form method="post" action="/logout" class="logout-form is-desktop">
+					<button type="submit" class="logout-btn">Logout</button>
+				</form>
+			}
+			<div class="mobile-controls">
+				<details class="mobile-drawer" data-closeable-menu>
+					<summary class="menu-btn">
+						<svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+							<path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"></path>
+						</svg>
+						<span>Menu</span>
+					</summary>
+					<div class="drawer-panel">
+						<div class="drawer-group">
+							<p class="drawer-group-label">Archive</p>
+							<div class="drawer-grid">
+								for _, item := range mobileArchiveNavItems {
+									<a
+										href={ templ.SafeURL(item.Path) }
+										hx-get={ item.Path }
+										hx-target="#app-main"
+										hx-swap="innerHTML"
+										hx-push-url="true"
+										class="drawer-link"
+										{ navLinkAttrs(item.Path == activePath)... }
+									>{ item.Label }</a>
+								}
+							</div>
+						</div>
+						<div class="drawer-group">
+							<p class="drawer-group-label">Reference</p>
+							<div class="drawer-grid">
+								for _, item := range mobileReferenceNavItems {
+									<a
+										href={ templ.SafeURL(item.Path) }
+										hx-get={ item.Path }
+										hx-target="#app-main"
+										hx-swap="innerHTML"
+										hx-push-url="true"
+										class="drawer-link"
+										{ navLinkAttrs(item.Path == activePath)... }
+									>{ item.Label }</a>
+								}
+							</div>
+						</div>
+						if !demoMode {
+							<div class="drawer-divider" aria-hidden="true"></div>
+							<form method="post" action="/logout" class="logout-form">
+								<button type="submit" class="logout-btn drawer-logout">Logout</button>
+							</form>
+						}
+					</div>
+				</details>
 			</div>
 		</div>
 	</header>
 }
 
-templ Navigation(activePath string, oob bool, demoMode bool) {
-	<nav id="app-nav" class="bg-gray-800 border-b border-slate-700/80 shadow" { navAttrs(oob)... }>
-		<div class="container mx-auto px-4">
-			<ul class="flex flex-wrap items-center gap-6 py-3">
-				for _, item := range appNavItems {
-					<li>
-						<a
-							href={ templ.SafeURL(item.Path) }
-							hx-get={ item.Path }
-							hx-target="#app-main"
-							hx-swap="innerHTML"
-							hx-push-url="true"
-							class={ navLinkClass(item.Path == activePath) }
-							{ navLinkAttrs(item.Path == activePath)... }
-						>
-							{ item.Label }
-						</a>
-					</li>
-				}
-				if !demoMode {
-					<li class="ml-auto">
-						<form method="post" action="/logout" class="inline">
-							<button
-								type="submit"
-								class="text-slate-300 hover:text-white transition-colors cursor-pointer"
-							>
-								Logout
-							</button>
-						</form>
-					</li>
-				}
-			</ul>
-		</div>
-	</nav>
-}
-
 templ Footer() {
-	<footer class="bg-gray-800 border-t border-slate-700/80 text-slate-300 mt-auto">
-		<div class="container mx-auto px-4 py-4 text-center text-sm">
-			<p>© { strconv.Itoa(time.Now().Year()) } Fantasy Football Archive, R. Litts</p>
+	<footer class="site-footer mt-auto">
+		<div class="site-footer-inner">
+			<span>© { strconv.Itoa(time.Now().Year()) } Fantasy Football Archive</span>
+			<span class="footer-sep" aria-hidden="true">·</span>
+			<span>Dem Boys Archive · ESPN 2013–2021 · Sleeper 2022–present</span>
 		</div>
 	</footer>
 }

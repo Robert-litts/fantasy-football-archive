@@ -28,26 +28,23 @@ func TestBuildHomeTimelineView(t *testing.T) {
 				{Provider: archive.ProviderESPN, LeagueID: 1, Season: 2020, Champion: "Team 20", ChampionOwner: "Matt"},
 			},
 		})
-		if got.HasTransition || got.HasSleeper || !got.HasESPN {
+		if got.HasTransition || got.HasSleeper || !got.HasESPN || got.HasGapMarker {
 			t.Fatalf("unexpected flags: %+v", got)
-		}
-		if got.ESPNSpurPath != "" {
-			t.Fatalf("expected no ESPNSpurPath for ESPN-only, got %q", got.ESPNSpurPath)
 		}
 		if got.ESPNTrackPath == "" || got.SleeperTrackPath != "" {
 			t.Fatalf("unexpected track paths: espn=%q sleeper=%q", got.ESPNTrackPath, got.SleeperTrackPath)
 		}
-		if got.LeftBulletLabel != "E" || got.RightBulletLabel != "E" {
-			t.Fatalf("unexpected bullets: left=%q right=%q", got.LeftBulletLabel, got.RightBulletLabel)
-		}
 		if got.DefaultSeason != 2021 || got.Stops[0].Season != 2020 || got.Stops[1].Season != 2021 {
 			t.Fatalf("unexpected ordering/default: default=%d stops=%+v", got.DefaultSeason, got.Stops)
 		}
-		if got.ViewBoxWidth < 640 {
-			t.Fatalf("ViewBoxWidth = %d; want >= 640", got.ViewBoxWidth)
+		if !got.IsCompact {
+			t.Fatalf("expected IsCompact=true for 2 seasons")
 		}
-		if got.ViewBoxHeight != 184 {
-			t.Fatalf("ViewBoxHeight = %d; want 184", got.ViewBoxHeight)
+		if got.ViewBoxWidth != 720 || got.ViewBoxHeight != 166 {
+			t.Fatalf("ViewBox = %dx%d; want 720x166", got.ViewBoxWidth, got.ViewBoxHeight)
+		}
+		if got.Stops[0].TabIndexStr != "-1" || got.Stops[1].TabIndexStr != "0" {
+			t.Fatalf("unexpected roving tabindex: %q, %q", got.Stops[0].TabIndexStr, got.Stops[1].TabIndexStr)
 		}
 	})
 
@@ -60,31 +57,28 @@ func TestBuildHomeTimelineView(t *testing.T) {
 		if got.HasTransition || got.HasESPN || !got.HasSleeper {
 			t.Fatalf("unexpected flags: %+v", got)
 		}
-		if got.ESPNSpurPath != "" || got.ESPNTrackPath != "" || got.SleeperTrackPath == "" {
+		if got.ESPNTrackPath != "" || got.SleeperTrackPath == "" {
 			t.Fatalf("unexpected track paths: %+v", got)
-		}
-		if got.LeftBulletLabel != "S" || got.RightBulletLabel != "S" || !got.LeftBulletIsSleeper || !got.RightBulletIsSleeper {
-			t.Fatalf("unexpected bullets: %+v", got)
 		}
 		if got.Stops[0].OwnerLabel != "Only Team" {
 			t.Fatalf("OwnerLabel = %q; want fallback to Champion", got.Stops[0].OwnerLabel)
 		}
 	})
 
-	t.Run("4-season mixed E2E shape", func(t *testing.T) {
+	t.Run("4-season mixed compact shape with gap marker", func(t *testing.T) {
 		got := buildHomeTimelineView(archive.SeasonResultList{
 			Seasons: []archive.SeasonResult{
-				{Provider: archive.ProviderSleeper, LeagueID: 3, Season: 2025, Champion: "S25", ChampionOwner: "Mike"},
-				{Provider: archive.ProviderSleeper, LeagueID: 2, Season: 2024, Champion: "S24", ChampionOwner: "Rob"},
-				{Provider: archive.ProviderESPN, LeagueID: 9, Season: 2021, Champion: "E21", ChampionOwner: "Chris"},
-				{Provider: archive.ProviderESPN, LeagueID: 8, Season: 2020, Champion: "E20", ChampionOwner: ""},
+				{Provider: archive.ProviderSleeper, LeagueID: 3, Season: 2025, Champion: "S25", ChampionOwner: "AlexC"},
+				{Provider: archive.ProviderSleeper, LeagueID: 2, Season: 2024, Champion: "S24", ChampionOwner: "AlexC"},
+				{Provider: archive.ProviderESPN, LeagueID: 9, Season: 2021, Champion: "E21", ChampionOwner: "Blair Dawson"},
+				{Provider: archive.ProviderESPN, LeagueID: 8, Season: 2020, Champion: "E20", ChampionOwner: "Alex Carter, Drew Foster"},
 			},
 		})
-		if !got.HasTransition || !got.HasESPN || !got.HasSleeper {
-			t.Fatalf("expected transition flags, got %+v", got)
+		if !got.HasTransition || !got.HasESPN || !got.HasSleeper || !got.HasGapMarker || !got.IsCompact {
+			t.Fatalf("expected transition+gap+compact flags, got %+v", got)
 		}
-		if got.ESPNTrackPath == "" || got.SleeperTrackPath == "" || got.ESPNSpurPath == "" || got.TransferAccentPath == "" {
-			t.Fatalf("expected all transition SVG paths to be populated: %+v", got)
+		if got.ESPNTrackPath == "" || got.SleeperTrackPath == "" {
+			t.Fatalf("expected both track paths populated: %+v", got)
 		}
 		if got.DefaultSeason != 2025 || got.DefaultSeasonAttr != "2025" {
 			t.Fatalf("unexpected default season: %d (%q)", got.DefaultSeason, got.DefaultSeasonAttr)
@@ -92,28 +86,28 @@ func TestBuildHomeTimelineView(t *testing.T) {
 		if got.Stops[0].Season != 2020 || got.Stops[1].Season != 2021 || got.Stops[2].Season != 2024 || got.Stops[3].Season != 2025 {
 			t.Fatalf("expected chronological stops, got %+v", got.Stops)
 		}
-		if !got.Stops[1].IsTransferHub {
-			t.Fatalf("expected 2021 stop to be marked IsTransferHub")
+		if got.Stops[0].OwnerLabel != "Alex & Drew" {
+			t.Fatalf("co-owner compact stop label = %q; want Alex & Drew", got.Stops[0].OwnerLabel)
 		}
-		if got.Stops[0].IsTransferHub || got.Stops[2].IsTransferHub || got.Stops[3].IsTransferHub {
-			t.Fatalf("only last ESPN stop should be IsTransferHub: %+v", got.Stops)
+		if !strings.Contains(got.Stops[0].AriaLabel, "Alex Carter, Drew Foster") {
+			t.Fatalf("expected full co-owner names in AriaLabel, got %q", got.Stops[0].AriaLabel)
 		}
-		if !got.Stops[3].DefaultSelected || got.Stops[3].DefaultSelectedStr != "true" {
-			t.Fatalf("expected 2025 stop to be default selected")
+		if !got.Stops[3].DefaultSelected || got.Stops[3].DefaultSelectedStr != "true" || got.Stops[3].TabIndexStr != "0" {
+			t.Fatalf("expected 2025 stop default selected with tabindex=0")
 		}
-		if got.Stops[0].OwnerLabel != "E20" {
-			t.Fatalf("expected fallback OwnerLabel=E20, got %q", got.Stops[0].OwnerLabel)
+		if got.Stops[0].HitWidth != 110 {
+			t.Fatalf("compact HitWidth = %d; want 110 (stride 112 - 2)", got.Stops[0].HitWidth)
 		}
-		if got.ViewBoxWidth < 640 {
-			t.Fatalf("ViewBoxWidth = %d; want >= 640", got.ViewBoxWidth)
+		if got.ViewBoxWidth != 720 || got.ViewBoxHeight != 166 {
+			t.Fatalf("ViewBox = %dx%d; want 720x166", got.ViewBoxWidth, got.ViewBoxHeight)
 		}
-		if got.ViewBoxHeight != 184 {
-			t.Fatalf("ViewBoxHeight = %d; want 184", got.ViewBoxHeight)
+		if len(got.SleeperOptions) != 2 || len(got.ESPNOptions) != 2 {
+			t.Fatalf("expected grouped jump options 2+2, got %d+%d", len(got.SleeperOptions), len(got.ESPNOptions))
 		}
 	})
 
-	t.Run("13-season mixed production shape with truncation and TBD fallback", func(t *testing.T) {
-		longOwner := "SuperLongOwnerNameExceedingTwenty"
+	t.Run("13-season mixed full shape with truncation, TBD fallback, and zero-overlap hitboxes", func(t *testing.T) {
+		longOwner := "SuperLongOwnerNameExceedingTwelve"
 		seasons := []archive.SeasonResult{
 			{Provider: archive.ProviderSleeper, LeagueID: 13, Season: 2025, ChampionOwner: longOwner},
 			{Provider: archive.ProviderSleeper, LeagueID: 12, Season: 2024, ChampionOwner: "Rob"},
@@ -133,21 +127,32 @@ func TestBuildHomeTimelineView(t *testing.T) {
 		if len(got.Stops) != 13 {
 			t.Fatalf("len(Stops) = %d; want 13", len(got.Stops))
 		}
+		if got.IsCompact || got.HasGapMarker {
+			t.Fatalf("expected IsCompact=false and HasGapMarker=false, got %+v", got)
+		}
 		if got.Stops[0].OwnerLabel != "TBD" {
 			t.Fatalf("empty champion+owner OwnerLabel = %q; want TBD", got.Stops[0].OwnerLabel)
 		}
 		lastLabel := got.Stops[12].OwnerLabel
-		if len([]rune(lastLabel)) != 20 || !strings.HasSuffix(lastLabel, "…") {
-			t.Fatalf("expected 20-rune truncated label with ellipsis, got %q (%d runes)", lastLabel, len([]rune(lastLabel)))
+		if len([]rune(lastLabel)) != 12 || !strings.HasSuffix(lastLabel, "…") {
+			t.Fatalf("expected 12-rune truncated label with ellipsis, got %q (%d runes)", lastLabel, len([]rune(lastLabel)))
 		}
-		if !got.Stops[8].IsTransferHub || got.Stops[8].Season != 2021 {
-			t.Fatalf("expected 2021 at index 8 to be transfer hub, got %+v", got.Stops[8])
+		if got.Stops[0].HitWidth != 58 {
+			t.Fatalf("full HitWidth = %d; want 58 (stride 60 - 2)", got.Stops[0].HitWidth)
 		}
-		if got.ViewBoxWidth <= 700 {
-			t.Fatalf("expected expanded ViewBoxWidth for 13 seasons, got %d", got.ViewBoxWidth)
+		// Verify zero horizontal overlap between neighboring hit boxes.
+		for i := 0; i < len(got.Stops)-1; i++ {
+			rightEdge := got.Stops[i].X + float64(got.Stops[i].HitWidth)/2.0
+			nextLeftEdge := got.Stops[i+1].X - float64(got.Stops[i+1].HitWidth)/2.0
+			if rightEdge > nextLeftEdge {
+				t.Fatalf("hit boxes overlap between %d (right=%.1f) and %d (left=%.1f)", got.Stops[i].Season, rightEdge, got.Stops[i+1].Season, nextLeftEdge)
+			}
 		}
-		if got.LeftBulletLabel != "E" || got.RightBulletLabel != "S" {
-			t.Fatalf("unexpected terminal bullets: %q -> %q", got.LeftBulletLabel, got.RightBulletLabel)
+		if got.ViewBoxWidth != 908 || got.ViewBoxHeight != 166 {
+			t.Fatalf("ViewBox = %dx%d; want 908x166", got.ViewBoxWidth, got.ViewBoxHeight)
+		}
+		if got.ESPNSpan != "2013–2021" || got.SleeperSpan != "2022–present" {
+			t.Fatalf("unexpected spans: espn=%q sleeper=%q", got.ESPNSpan, got.SleeperSpan)
 		}
 	})
 }
@@ -168,28 +173,28 @@ func TestBuildTrophyLeaders(t *testing.T) {
 	}
 
 	got := buildTrophyLeaders(seasons)
-	// Mike: 2 (latest 2025), Rob: 2 (latest 2024), Alice: 2 (latest 2023),
-	// Bob: 1 (2021), Mystery Team: 1 (2020, not linkable), Zed: 1 (2018), Aaron: 1 (2017)
 	want := []struct {
+		rank     string
 		label    string
 		wins     int
+		years    string
 		linkable bool
 	}{
-		{label: "Mike", wins: 2, linkable: true},
-		{label: "Rob", wins: 2, linkable: true},
-		{label: "Alice", wins: 2, linkable: true},
-		{label: "Bob", wins: 1, linkable: true},
-		{label: "Mystery Team", wins: 1, linkable: false},
-		{label: "Zed", wins: 1, linkable: true},
-		{label: "Aaron", wins: 1, linkable: true},
+		{rank: "T-1", label: "Mike", wins: 2, years: "'22, '25", linkable: true},
+		{rank: "T-1", label: "Rob", wins: 2, years: "'16, '24", linkable: true},
+		{rank: "T-1", label: "Alice", wins: 2, years: "'15, '23", linkable: true},
+		{rank: "T-4", label: "Bob", wins: 1, years: "'21", linkable: true},
+		{rank: "T-4", label: "Mystery Team", wins: 1, years: "'20", linkable: false},
+		{rank: "T-4", label: "Zed", wins: 1, years: "'18", linkable: true},
+		{rank: "T-4", label: "Aaron", wins: 1, years: "'17", linkable: true},
 	}
 
 	if len(got) != len(want) {
 		t.Fatalf("len(leaders) = %d; want %d (%+v)", len(got), len(want), got)
 	}
 	for i, w := range want {
-		if got[i].Label != w.label || got[i].Wins != w.wins || got[i].Linkable != w.linkable {
-			t.Fatalf("leader[%d] = %+v; want label=%q wins=%d linkable=%v", i, got[i], w.label, w.wins, w.linkable)
+		if got[i].RankLabel != w.rank || got[i].Label != w.label || got[i].Wins != w.wins || got[i].YearsLabel != w.years || got[i].Linkable != w.linkable {
+			t.Fatalf("leader[%d] = %+v; want %+v", i, got[i], w)
 		}
 	}
 }
