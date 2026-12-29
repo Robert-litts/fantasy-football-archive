@@ -81,7 +81,11 @@ async function clickNavAndWaitSettled(page: Page, label: string, urlPattern: Reg
 				document.addEventListener("htmx:afterSettle", () => resolve(), { once: true });
 			}),
 	);
-	await page.locator("#app-nav").getByRole("link", { name: label }).click();
+	const nav = page.locator("#app-nav");
+	if (["Teams", "Players", "Rules"].includes(label)) {
+		await nav.locator(".more-trigger").click();
+	}
+	await nav.getByRole("link", { name: label }).click();
 	await settled;
 	await expect(page).toHaveURL(urlPattern);
 }
@@ -111,7 +115,14 @@ test("static assets, CSP headers, healthcheck, and readyz", async ({ page, reque
 	expect(unauthedAPI.status()).toBe(401);
 	expect(unauthedAPI.headers()["content-type"]).toContain("application/json");
 
-	for (const asset of ["/static/js/app.js", "/static/js/htmx.min.js", "/static/css/styles.css"]) {
+	for (const asset of [
+		"/static/js/app.js",
+		"/static/js/htmx.min.js",
+		"/static/css/styles.css",
+		"/static/fonts/archivo-latin.woff2",
+		"/static/fonts/barlow-condensed-700-latin.woff2",
+		"/static/fonts/barlow-condensed-800-latin.woff2",
+	]) {
 		const res = await request.get(asset);
 		expect(res.status(), `${asset} must return 200`).toBe(200);
 		expect((await res.body()).length, `${asset} must be non-empty`).toBeGreaterThan(0);
@@ -120,9 +131,10 @@ test("static assets, CSP headers, healthcheck, and readyz", async ({ page, reque
 	const appJs = await (await request.get("/static/js/app.js")).text();
 	expect(appJs).toContain("setActiveStatsTab");
 	expect(appJs).toContain("data-draft-pos-pill");
+	expect(appJs).toContain("initHomeTimeline");
 
 	const css = await (await request.get("/static/css/styles.css")).text();
-	for (const cls of [".bg-gray-800", ".border-blue-500", ".grayscale", ".hidden", ".opacity-20"]) {
+	for (const cls of [".bg-gray-800", ".border-blue-500", ".grayscale", ".hidden", ".opacity-20", ".season-node", ".enamel-sign"]) {
 		expect(css, `styles.css must contain ${cls}`).toContain(cls);
 	}
 
@@ -174,7 +186,7 @@ test("stats tabs switch visibility and active border on HTMX nav and direct relo
 	const assertClean = await attachStrictGuards(page);
 	await loginWithPasscode(page);
 
-	await clickNavAndWaitSettled(page, "Stats", /\/app\/stats$/);
+	await clickNavAndWaitSettled(page, "Records", /\/app\/stats$/);
 	await expect(page.locator("#stats-tabs")).toBeVisible();
 
 	const verifyTabs = async () => {
@@ -352,6 +364,62 @@ test("players live search, owner diagnostics, and styled HTML 404", async ({ pag
 	expect(missingRes?.status()).toBe(404);
 	await expect(page.locator("#app-main")).toContainText("HTTP 404");
 	await expect(page.getByRole("link", { name: "Back to Home" })).toBeVisible();
+
+	assertClean();
+});
+
+test("home timeline switches season box score via clicks, steppers, keyboard, URL param, and HTMX nav", async ({ page }) => {
+	const assertClean = await attachStrictGuards(page);
+	await loginWithPasscode(page);
+
+	await page.goto("/app/home");
+	await expect(page.locator("[data-home-subway-map]")).toBeVisible();
+	await expect(page.locator("#app-main")).toContainText("Championship Final");
+	await expect(page.locator("#app-main")).toContainText("All-Time Championships");
+	await expect(page.locator("#app-main")).not.toContainText("ESPN DELETED");
+	await expect(page.locator("#app-main")).not.toContainText("Draft time unavailable");
+	await expect(page.locator('[data-season-panel="2025"]')).toBeVisible();
+	await expect(page.locator('[data-season-panel="2025"]')).toContainText("158.14");
+	await expect(page.locator('[data-season-panel="2025"]')).toContainText("154.62");
+	await expect(page.locator('[data-season-panel="2025"]')).toContainText("3.52 pts");
+	await expect(page.locator('[data-season-panel="2025"]')).toContainText("Gray Ghosts");
+	await expect(page.locator('[data-season-panel="2020"]')).toBeHidden();
+
+	await page.locator('[data-season-stop="2020"] .season-hit').click();
+	await expect(page.locator('[data-season-stop="2020"]')).toHaveAttribute("data-selected", "true");
+	await expect(page.locator('[data-season-stop="2020"]')).toHaveAttribute("aria-checked", "true");
+	await expect(page.locator('[data-season-panel="2020"]')).toBeVisible();
+	await expect(page.locator('[data-season-panel="2020"]')).toContainText("148.50");
+	await expect(page.locator('[data-season-panel="2020"]')).toContainText("No bracket archived from ESPN");
+	await expect(page).toHaveURL(/season=2020/);
+
+	await page.locator('[data-step="next"]').click();
+	await expect(page.locator('[data-season-stop="2021"]')).toHaveAttribute("data-selected", "true");
+	await expect(page.locator('[data-season-panel="2021"]')).toBeVisible();
+	await expect(page.locator('[data-season-panel="2021"]')).toContainText("156.00");
+
+	const stop2021 = page.locator('[data-season-stop="2021"]');
+	await stop2021.focus();
+	await page.keyboard.press("ArrowRight");
+	await expect(page.locator('[data-season-panel="2024"]')).toBeVisible();
+	await expect(page.locator('[data-season-stop="2024"]')).toHaveAttribute("data-selected", "true");
+
+	await page.locator('[data-season-panel="2024"] a[href^="/app/stats/owners/"]').first().click();
+	await expect(page).toHaveURL(/\/app\/stats\/owners\//);
+	await expect(page.locator("#app-main")).toContainText("Owner career profile");
+
+	await clickNavAndWaitSettled(page, "Dem Boys Archive", /\/app\/home$/);
+	await expect(page.locator("[data-home-subway-map]")).toBeVisible();
+	await expect(page.locator('[data-season-panel="2025"]')).toBeVisible();
+	await expect(page.locator('[data-season-stop="2025"]')).toHaveAttribute("data-selected", "true");
+
+	await page.goto("/app/home?season=1999");
+	await expect(page.locator("[data-season-notice]")).toBeVisible();
+	await expect(page.locator("[data-season-notice]")).toContainText("1999");
+	await expect(page).toHaveURL(/season=1999/);
+	await page.locator("[data-notice-reset]").click();
+	await expect(page.locator("[data-season-notice]")).toBeHidden();
+	await expect(page).toHaveURL(/season=2025/);
 
 	assertClean();
 });

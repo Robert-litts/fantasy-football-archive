@@ -64,8 +64,11 @@ func TestHomeHandlerEmptyLeagueIDSkipsDraftLookup(t *testing.T) {
 	if !called {
 		t.Fatal("expected seasonResults to be invoked")
 	}
-	if !strings.Contains(rr.Body.String(), "Draft time unavailable") {
-		t.Fatalf("body should contain fallback message; got %q", rr.Body.String())
+	if !strings.Contains(rr.Body.String(), "Dem Boys Fantasy Football League") {
+		t.Fatalf("body should contain league heading; got %q", rr.Body.String())
+	}
+	if strings.Contains(rr.Body.String(), "Draft time unavailable") {
+		t.Fatalf("body should not render Draft time unavailable badge; got %q", rr.Body.String())
 	}
 }
 
@@ -90,8 +93,11 @@ func TestHomeHandlerDraftLookupFailureLogsWarnAndRenders200(t *testing.T) {
 	if !strings.Contains(logBuf.String(), "draft time lookup failed") {
 		t.Fatalf("expected warn log; got %s", logBuf.String())
 	}
-	if !strings.Contains(rr.Body.String(), "Draft time unavailable") {
-		t.Fatalf("body should contain fallback message; got %q", rr.Body.String())
+	if !strings.Contains(rr.Body.String(), "Dem Boys Fantasy Football League") {
+		t.Fatalf("body should contain league heading; got %q", rr.Body.String())
+	}
+	if strings.Contains(rr.Body.String(), "Draft time unavailable") {
+		t.Fatalf("body should not render Draft time unavailable badge; got %q", rr.Body.String())
 	}
 }
 

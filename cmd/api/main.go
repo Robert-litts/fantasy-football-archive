@@ -182,6 +182,7 @@ func main() {
 	}
 
 	archiveSvc := archive.New(queries, queries, sleeperQueries, sleeperQueries, cfg.ownerAliases, cfg.sleeperMainLeagueID)
+	archiveSvc.SetBoxScoreSources(queries, sleeperQueries, sleeperQueries)
 	archiveSvc.SetCacheTTL(cfg.statsCacheTTL)
 
 	var auth *passcodeAuth

@@ -67,7 +67,7 @@ func TestAppPagesRenderFullShellOnDirectAndPartialOnHTMX(t *testing.T) {
 			if count := strings.Count(body, "<!doctype html>"); count != 1 {
 				t.Fatalf("doctype count = %d; want 1 (no nested documents)", count)
 			}
-			if !strings.Contains(body, `<nav id="app-nav"`) {
+			if !strings.Contains(body, `<header id="app-nav"`) {
 				t.Fatalf("response missing app-nav shell")
 			}
 			if strings.Contains(body, `hx-swap-oob="outerHTML"`) {
@@ -113,7 +113,7 @@ func TestAppPagesRenderFullShellOnDirectAndPartialOnHTMX(t *testing.T) {
 			if !strings.Contains(body, tc.marker) {
 				t.Fatalf("partial response missing page marker %q", tc.marker)
 			}
-			if !strings.Contains(body, `<nav id="app-nav"`) || !strings.Contains(body, `hx-swap-oob="outerHTML"`) {
+			if !strings.Contains(body, `<header id="app-nav"`) || !strings.Contains(body, `hx-swap-oob="outerHTML"`) {
 				t.Fatalf("partial response missing OOB nav update")
 			}
 		})
@@ -216,9 +216,29 @@ func TestStaticAppJSIsEmbeddedAndServed(t *testing.T) {
 		t.Fatalf("got status %d; want 200", rr.Code)
 	}
 	body := rr.Body.String()
-	for _, want := range []string{"setActiveStatsTab", "border-transparent", "data-stats-tab-button", "data-matchups-week-tab", "data-close-lineup-panel", "data-close-roster-panel", "data-draft-pos-pill", "data-draft-search", "data-draft-hide-toggle", "data-fallback-hide", "htmx:afterSwap"} {
+	for _, want := range []string{"setActiveStatsTab", "border-transparent", "data-stats-tab-button", "data-matchups-week-tab", "data-close-lineup-panel", "data-close-roster-panel", "data-draft-pos-pill", "data-draft-search", "data-draft-hide-toggle", "data-fallback-hide", "initHomeTimeline", "data-season-stop", "data-season-jump", "htmx:afterSwap"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("app.js missing %q", want)
+		}
+	}
+}
+
+func TestStaticFontsAreEmbeddedAndServed(t *testing.T) {
+	app := newTestApplication()
+	handler := app.routes()
+	for _, fontPath := range []string{
+		"/static/fonts/archivo-latin.woff2",
+		"/static/fonts/barlow-condensed-700-latin.woff2",
+		"/static/fonts/barlow-condensed-800-latin.woff2",
+	} {
+		req := httptest.NewRequest(http.MethodGet, fontPath, nil)
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("GET %s -> %d; want 200", fontPath, rr.Code)
+		}
+		if rr.Body.Len() == 0 {
+			t.Fatalf("GET %s returned empty body", fontPath)
 		}
 	}
 }

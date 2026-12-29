@@ -1,6 +1,11 @@
 (function () {
 	"use strict";
 
+	var currentHomeSeason = "";
+	var homeResizeTimer = null;
+	var pointerDownInMenu = false;
+	var homeGlobalsBound = false;
+
 	function setActiveStatsTab(root, tabName) {
 		var buttons = root.querySelectorAll("[data-stats-tab-button]");
 		var panels = root.querySelectorAll("[data-stats-tab-panel]");
@@ -111,20 +116,418 @@
 		container.querySelectorAll("[data-draft-filter-root]").forEach(applyDraftFilters);
 	}
 
-	if (document.readyState === "loading") {
-		document.addEventListener("DOMContentLoaded", function () {
-			initStatsTabs(document);
-			initDraftFilters(document);
+	function getHomeRoot() {
+		return document.querySelector("[data-home-timeline-root]");
+	}
+
+	function getHomeYears(root) {
+		if (!root) {
+			return [];
+		}
+		var nodes = root.querySelectorAll("[data-season-stop]");
+		return Array.prototype.map.call(nodes, function (el) {
+			return el.dataset.seasonStop;
 		});
-	} else {
+	}
+
+	function updateScrollFades(scroller) {
+		if (!scroller) {
+			return;
+		}
+		var wrap = scroller.closest("[data-scroll-wrap]");
+		if (!wrap) {
+			return;
+		}
+		var maxScroll = scroller.scrollWidth - scroller.clientWidth;
+		wrap.setAttribute("data-can-scroll-left", maxScroll > 2 && scroller.scrollLeft > 4 ? "true" : "false");
+		wrap.setAttribute("data-can-scroll-right", maxScroll > 2 && scroller.scrollLeft < maxScroll - 4 ? "true" : "false");
+	}
+
+	function revealActiveStop(root) {
+		var scope = root || getHomeRoot();
+		if (!scope) {
+			return;
+		}
+		var scroller = scope.querySelector("[data-map-scroller]");
+		if (!scroller) {
+			return;
+		}
+		var maxScroll = scroller.scrollWidth - scroller.clientWidth;
+		if (maxScroll <= 0) {
+			scroller.scrollLeft = 0;
+			updateScrollFades(scroller);
+			return;
+		}
+		var years = getHomeYears(scope);
+		if (currentHomeSeason === years[years.length - 1]) {
+			scroller.scrollLeft = maxScroll;
+		} else if (currentHomeSeason === years[0]) {
+			scroller.scrollLeft = 0;
+		} else {
+			var dot = scroller.querySelector('[data-season-stop="' + currentHomeSeason + '"] .season-dot');
+			if (dot) {
+				var sRect = scroller.getBoundingClientRect();
+				var dRect = dot.getBoundingClientRect();
+				var targetLeft = (dRect.left - sRect.left) + (dRect.width / 2) + scroller.scrollLeft - (scroller.clientWidth / 2);
+				scroller.scrollLeft = Math.max(0, Math.min(maxScroll, targetLeft));
+			}
+		}
+		updateScrollFades(scroller);
+	}
+
+	function setStepperDisabled(btn, isDisabled) {
+		if (!btn) {
+			return;
+		}
+		btn.setAttribute("aria-disabled", isDisabled ? "true" : "false");
+	}
+
+	function updateSteppers(root) {
+		if (!root) {
+			return;
+		}
+		var years = getHomeYears(root);
+		var idx = years.indexOf(currentHomeSeason);
+		var prevBtn = root.querySelector('[data-step="prev"]');
+		var nextBtn = root.querySelector('[data-step="next"]');
+		var posEl = root.querySelector("[data-step-pos]");
+		var jumpEl = root.querySelector("[data-season-jump]");
+		setStepperDisabled(prevBtn, years.length === 0 || idx <= 0);
+		setStepperDisabled(nextBtn, years.length === 0 || idx >= years.length - 1);
+		if (posEl) {
+			posEl.textContent = years.length === 0 ? "0 / 0" : (idx + 1) + " / " + years.length;
+		}
+		if (jumpEl && currentHomeSeason) {
+			jumpEl.value = currentHomeSeason;
+		}
+	}
+
+	function truncateParam(raw) {
+		var clean = String(raw).trim();
+		if (clean.length > 24) {
+			return clean.slice(0, 23) + "\u2026";
+		}
+		return clean;
+	}
+
+	function renderInvalidNotice(root, rawInvalid, fallbackYr) {
+		if (!root) {
+			return;
+		}
+		var el = root.querySelector("[data-season-notice]");
+		var textEl = root.querySelector("[data-notice-text]");
+		var resetBtn = root.querySelector("[data-notice-reset]");
+		var liveEl = root.querySelector("#season-live-region") || document.getElementById("season-live-region");
+		if (!el || !textEl) {
+			return;
+		}
+		if (rawInvalid === null || rawInvalid === undefined) {
+			textEl.textContent = "";
+			el.classList.add("hidden");
+			return;
+		}
+		var trimmed = String(rawInvalid).trim();
+		var msg = trimmed === ""
+			? "Missing season value in URL. Showing " + fallbackYr + "."
+			: 'Season "' + truncateParam(trimmed) + '" isn\u2019t in the archive. Showing ' + fallbackYr + ".";
+		textEl.textContent = msg;
+		if (resetBtn) {
+			resetBtn.textContent = "Show " + fallbackYr;
+		}
+		el.classList.remove("hidden");
+		if (liveEl) {
+			liveEl.textContent = msg;
+		}
+	}
+
+	function readSeasonFromURL(years) {
+		try {
+			var params = new URLSearchParams(window.location.search);
+			if (params.has("season")) {
+				var raw = params.get("season");
+				if (raw && years.indexOf(raw) !== -1) {
+					return { year: raw, invalid: null };
+				}
+				return { year: years[years.length - 1] || "", invalid: raw };
+			}
+		} catch (e) {
+			// Ignore malformed location URLs.
+		}
+		return { year: years[years.length - 1] || "", invalid: null };
+	}
+
+	function writeSeasonToURL(yr, push) {
+		if (!yr) {
+			return;
+		}
+		try {
+			var url = new URL(window.location.href);
+			if (url.searchParams.get("season") === yr) {
+				return;
+			}
+			url.searchParams.set("season", yr);
+			if (push) {
+				window.history.pushState({ season: yr }, "", url.toString());
+			} else {
+				window.history.replaceState({ season: yr }, "", url.toString());
+			}
+		} catch (e) {
+			// Ignore history API failures.
+		}
+	}
+
+	function selectHomeSeason(root, yr, opts) {
+		if (!root) {
+			return;
+		}
+		opts = opts || {};
+		var years = getHomeYears(root);
+		var emptyEl = root.querySelector("[data-empty-archive]");
+		var missingEl = root.querySelector("[data-missing-panel]");
+		var timelineEl = root.querySelector("[data-timeline-block]");
+		var leadersEl = root.querySelector("[data-leaders-col]");
+
+		if (years.length === 0) {
+			if (emptyEl) {
+				emptyEl.classList.remove("hidden");
+			}
+			if (missingEl) {
+				missingEl.classList.add("hidden");
+			}
+			if (timelineEl) {
+				timelineEl.classList.add("hidden");
+			}
+			if (leadersEl) {
+				leadersEl.classList.add("hidden");
+			}
+			currentHomeSeason = "";
+			updateSteppers(root);
+			return;
+		}
+
+		if (emptyEl) {
+			emptyEl.classList.add("hidden");
+		}
+		if (timelineEl) {
+			timelineEl.classList.remove("hidden");
+		}
+		if (leadersEl) {
+			leadersEl.classList.remove("hidden");
+		}
+
+		var oldIdx = years.indexOf(currentHomeSeason);
+		if (years.indexOf(yr) === -1) {
+			yr = years[years.length - 1];
+		}
+		var newIdx = years.indexOf(yr);
+		var dir = oldIdx === -1 || newIdx === oldIdx ? "" : (newIdx > oldIdx ? "fwd" : "back");
+		currentHomeSeason = yr;
+
+		root.querySelectorAll("[data-season-stop]").forEach(function (el) {
+			var on = el.dataset.seasonStop === yr;
+			el.setAttribute("data-selected", on ? "true" : "false");
+			el.setAttribute("aria-checked", on ? "true" : "false");
+			el.setAttribute("tabindex", on ? "0" : "-1");
+		});
+
+		var summaryText = "";
+		var matchedPanel = false;
+		root.querySelectorAll("[data-season-panel]").forEach(function (el) {
+			var on = el.dataset.seasonPanel === yr;
+			el.classList.remove("is-anim-fwd", "is-anim-back");
+			el.classList.toggle("hidden", !on);
+			if (on) {
+				matchedPanel = true;
+				summaryText = el.dataset.summary || "";
+				if (dir && opts.animate !== false) {
+					void el.offsetWidth;
+					el.classList.add(dir === "fwd" ? "is-anim-fwd" : "is-anim-back");
+				}
+			}
+		});
+		if (missingEl) {
+			missingEl.classList.toggle("hidden", matchedPanel);
+		}
+
+		if (opts.clearNotice !== false) {
+			renderInvalidNotice(root, null, yr);
+		}
+		var liveEl = root.querySelector("#season-live-region") || document.getElementById("season-live-region");
+		if (opts.announce && liveEl && summaryText) {
+			liveEl.textContent = summaryText;
+		}
+		if (opts.focusStop) {
+			var target = root.querySelector('[data-season-stop="' + yr + '"]');
+			if (target) {
+				target.focus({ preventScroll: true });
+			}
+		}
+		updateSteppers(root);
+		if (opts.syncURL !== false) {
+			writeSeasonToURL(yr, !!opts.push);
+		}
+		if (opts.reveal !== false) {
+			requestAnimationFrame(function () {
+				revealActiveStop(root);
+			});
+		}
+	}
+
+	function closeMenus() {
+		document.querySelectorAll("details[data-closeable-menu][open]").forEach(function (menu) {
+			menu.removeAttribute("open");
+		});
+	}
+
+	function syncMoreActive() {
+		var more = document.querySelector(".more-menu");
+		if (!more) {
+			return;
+		}
+		var trigger = more.querySelector(".more-trigger");
+		var hasCurrent = !!more.querySelector('[aria-current="page"]');
+		if (trigger) {
+			trigger.setAttribute("data-has-current", hasCurrent ? "true" : "false");
+		}
+	}
+
+	function initHeaderMenus(scope) {
+		var container = scope && scope.querySelector ? scope : document;
+		container.querySelectorAll("details[data-closeable-menu]").forEach(function (menu) {
+			if (menu.dataset.menuBound === "true") {
+				return;
+			}
+			menu.dataset.menuBound = "true";
+			menu.addEventListener("toggle", function () {
+				if (menu.open) {
+					document.querySelectorAll("details[data-closeable-menu][open]").forEach(function (other) {
+						if (other !== menu) {
+							other.removeAttribute("open");
+						}
+					});
+				}
+			});
+		});
+		syncMoreActive();
+	}
+
+	function initHomeTimeline(scope) {
+		var container = scope && scope.querySelector ? scope : document;
+		var root = container.hasAttribute && container.hasAttribute("data-home-timeline-root")
+			? container
+			: container.querySelector("[data-home-timeline-root]");
+		if (!root) {
+			return;
+		}
+
+		root.querySelectorAll("[data-map-scroller]").forEach(function (sc) {
+			if (sc.dataset.scrollBound === "true") {
+				return;
+			}
+			sc.dataset.scrollBound = "true";
+			sc.addEventListener("scroll", function () {
+				updateScrollFades(sc);
+			}, { passive: true });
+		});
+
+		var years = getHomeYears(root);
+		var initRes = readSeasonFromURL(years);
+		currentHomeSeason = initRes.year;
+		// Preserve invalid ?season= URL on initial load so visitors can see or edit typos.
+		selectHomeSeason(root, currentHomeSeason, {
+			announce: false,
+			syncURL: false,
+			animate: false,
+			clearNotice: initRes.invalid === null,
+			reveal: true
+		});
+		if (initRes.invalid !== null) {
+			renderInvalidNotice(root, initRes.invalid, currentHomeSeason);
+		}
+		setTimeout(function () {
+			revealActiveStop(root);
+		}, 60);
+	}
+
+	function bindHomeGlobals() {
+		if (homeGlobalsBound) {
+			return;
+		}
+		homeGlobalsBound = true;
+
+		document.addEventListener("pointerdown", function (event) {
+			pointerDownInMenu = !!event.target.closest("details[data-closeable-menu]");
+		}, true);
+
+		document.addEventListener("pointerup", function () {
+			setTimeout(function () {
+				pointerDownInMenu = false;
+			}, 0);
+		}, true);
+
+		document.addEventListener("focusin", function (event) {
+			if (pointerDownInMenu) {
+				return;
+			}
+			document.querySelectorAll("details[data-closeable-menu][open]").forEach(function (menu) {
+				if (!menu.contains(event.target)) {
+					menu.removeAttribute("open");
+				}
+			});
+		});
+
+		window.addEventListener("popstate", function () {
+			var root = getHomeRoot();
+			if (!root) {
+				return;
+			}
+			var res = readSeasonFromURL(getHomeYears(root));
+			selectHomeSeason(root, res.year, {
+				announce: res.invalid === null,
+				syncURL: false,
+				clearNotice: res.invalid === null,
+				reveal: true
+			});
+			if (res.invalid !== null) {
+				renderInvalidNotice(root, res.invalid, currentHomeSeason);
+			}
+		});
+
+		var mq = window.matchMedia("(min-width: 768px)");
+		if (mq.addEventListener) {
+			mq.addEventListener("change", function () {
+				closeMenus();
+			});
+		}
+
+		window.addEventListener("resize", function () {
+			clearTimeout(homeResizeTimer);
+			homeResizeTimer = setTimeout(function () {
+				revealActiveStop(getHomeRoot());
+			}, 120);
+		});
+	}
+
+	function boot() {
+		bindHomeGlobals();
+		initHeaderMenus(document);
 		initStatsTabs(document);
 		initDraftFilters(document);
+		initHomeTimeline(document);
+	}
+
+	if (document.readyState === "loading") {
+		document.addEventListener("DOMContentLoaded", boot);
+	} else {
+		boot();
 	}
 
 	document.addEventListener("htmx:afterSwap", function (event) {
 		var target = event.target || document;
+		initHeaderMenus(document);
 		initStatsTabs(target);
 		initDraftFilters(target);
+		initHomeTimeline(target);
 	});
 
 	document.addEventListener("error", function (event) {
@@ -142,7 +545,119 @@
 		applyDraftFilters(searchInput.closest("[data-draft-filter-root]"));
 	});
 
+	document.addEventListener("change", function (event) {
+		var sel = event.target.closest("[data-season-jump]");
+		if (!sel) {
+			return;
+		}
+		selectHomeSeason(sel.closest("[data-home-timeline-root]"), sel.value, {
+			announce: true,
+			push: true,
+			reveal: true
+		});
+	});
+
+	document.addEventListener("keydown", function (event) {
+		if (event.key === "Escape") {
+			var openMenu = document.querySelector("details[data-closeable-menu][open]");
+			if (openMenu) {
+				event.preventDefault();
+				openMenu.removeAttribute("open");
+				var summary = openMenu.querySelector("summary");
+				if (summary) {
+					summary.focus();
+				}
+				return;
+			}
+		}
+
+		var stop = event.target.closest("[data-season-stop]");
+		if (!stop) {
+			return;
+		}
+		var root = stop.closest("[data-home-timeline-root]");
+		var years = getHomeYears(root);
+		var idx = years.indexOf(stop.dataset.seasonStop);
+		if (event.key === "Enter" || event.key === " ") {
+			event.preventDefault();
+			selectHomeSeason(root, stop.dataset.seasonStop, {
+				announce: true,
+				push: true,
+				reveal: true
+			});
+			return;
+		}
+		var nextIdx = -1;
+		if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+			nextIdx = Math.min(years.length - 1, idx + 1);
+		} else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+			nextIdx = Math.max(0, idx - 1);
+		} else if (event.key === "Home") {
+			nextIdx = 0;
+		} else if (event.key === "End") {
+			nextIdx = years.length - 1;
+		}
+		if (nextIdx >= 0 && nextIdx !== idx) {
+			event.preventDefault();
+			selectHomeSeason(root, years[nextIdx], {
+				announce: false,
+				focusStop: true,
+				push: true,
+				reveal: true
+			});
+		}
+	});
+
 	document.addEventListener("click", function (event) {
+		var resetSeason = event.target.closest("[data-notice-reset]");
+		if (resetSeason) {
+			var resetRootHome = resetSeason.closest("[data-home-timeline-root]");
+			var years = getHomeYears(resetRootHome);
+			var latest = years[years.length - 1] || "";
+			renderInvalidNotice(resetRootHome, null, latest);
+			selectHomeSeason(resetRootHome, latest, {
+				announce: true,
+				push: true,
+				reveal: true
+			});
+			return;
+		}
+
+		var stepBtn = event.target.closest("[data-step]");
+		if (stepBtn) {
+			if (stepBtn.getAttribute("aria-disabled") === "true") {
+				return;
+			}
+			var stepRoot = stepBtn.closest("[data-home-timeline-root]");
+			var stepYears = getHomeYears(stepRoot);
+			var curIdx = stepYears.indexOf(currentHomeSeason);
+			var nextIdx = stepBtn.dataset.step === "prev" ? curIdx - 1 : curIdx + 1;
+			if (nextIdx >= 0 && nextIdx < stepYears.length) {
+				selectHomeSeason(stepRoot, stepYears[nextIdx], {
+					announce: true,
+					push: true,
+					reveal: true
+				});
+			}
+			return;
+		}
+
+		var seasonStop = event.target.closest("[data-season-stop]");
+		if (seasonStop) {
+			selectHomeSeason(seasonStop.closest("[data-home-timeline-root]"), seasonStop.dataset.seasonStop, {
+				announce: true,
+				push: true,
+				reveal: true
+			});
+			return;
+		}
+
+		if (event.target.closest("details[data-closeable-menu] a")) {
+			closeMenus();
+		} else if (!event.target.closest("details[data-closeable-menu]")) {
+			closeMenus();
+		}
+
 		var posPill = event.target.closest("[data-draft-pos-pill]");
 		if (posPill) {
 			var draftRoot = posPill.closest("[data-draft-filter-root]");

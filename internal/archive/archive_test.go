@@ -655,3 +655,171 @@ func (s *blockingESPNStub) GetLeaguesAsc(ctx context.Context, _ db.GetLeaguesAsc
 		return nil, ctx.Err()
 	}
 }
+
+type espnTeamsStub struct {
+	teams map[int32][]db.GetTeamsByLeagueYearRow
+	err   error
+}
+
+func (s espnTeamsStub) GetTeamsByLeagueYear(_ context.Context, leagueID int32) ([]db.GetTeamsByLeagueYearRow, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	return s.teams[leagueID], nil
+}
+
+type sleeperMatchupsStub struct {
+	matchups map[int64][]sleeperdb.Matchup
+	err      error
+}
+
+func (s sleeperMatchupsStub) ListMatchupsByLeague(_ context.Context, leagueID int64) ([]sleeperdb.Matchup, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	return s.matchups[leagueID], nil
+}
+
+type sleeperBracketsStub struct {
+	brackets map[int64][]sleeperdb.PlayoffBracketMatchup
+	err      error
+}
+
+func (s sleeperBracketsStub) ListPlayoffBracketMatchupsByLeague(_ context.Context, leagueID int64) ([]sleeperdb.PlayoffBracketMatchup, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	return s.brackets[leagueID], nil
+}
+
+func TestSetBoxScoreSourcesEnrichesESPNAndSleeper(t *testing.T) {
+	svc := New(
+		espnStub{leagues: []db.League{
+			{ID: 1, LeagueId: 747376, Year: 2020, TeamCount: 4},
+			{ID: 2, LeagueId: 747376, Year: 2021, TeamCount: 4},
+		}},
+		espnMatchupStub{matchups: map[int32][]db.GetMatchupsByLeagueIdRow{
+			1: {{
+				Week: 16, HomeTeamID: validID(1), AwayTeamID: validID(2),
+				HomeScore: 148.5, AwayScore: 131.0, IsPlayoff: true, MatchupType: "WINNERS_BRACKET",
+				HomeTeamName: "Co-Owners", HomeTeamOwners: "Alex, Drew", HomeFinalStanding: 1,
+				AwayTeamName: "Blair Blitz", AwayTeamOwners: "Blair", AwayFinalStanding: 2,
+			}},
+			2: {{
+				Week: 16, HomeTeamID: validID(5), AwayTeamID: validID(6),
+				HomeScore: 120.0, AwayScore: 120.0, IsPlayoff: true, MatchupType: "WINNERS_BRACKET",
+				HomeTeamName: "Tied Champ", HomeTeamOwners: "alex", HomeFinalStanding: 1,
+				AwayTeamName: "Tied Runner", AwayTeamOwners: "Blair", AwayFinalStanding: 2,
+			}},
+		}},
+		sleeperStub{reports: []sleeperdb.ListLeagueReportsRow{
+			{LeagueID: 3, SleeperLeagueID: "main-2025", CanonicalLeagueID: "main-2025", Season: 2025, Name: "Main", TeamCount: 4, ChampionTeamName: "Sleeper Champ", RunnerUpTeamName: "Sleeper Runner"},
+		}},
+		sleeperTeamsStub{teams: []sleeperdb.Team{
+			{RosterID: 1, OwnerID: "1001", DisplayName: sql.NullString{String: "AlexC", Valid: true}, TeamName: "Sleeper Champ", Wins: 11, Losses: 3, PointsFor: "1710.10", FinalStanding: 1},
+			{RosterID: 2, OwnerID: "1002", DisplayName: sql.NullString{String: "BlairD", Valid: true}, TeamName: "Sleeper Runner", Wins: 10, Losses: 4, PointsFor: "1650.25", FinalStanding: 2},
+			{RosterID: 3, OwnerID: "1003", DisplayName: sql.NullString{String: "GrayI", Valid: true}, TeamName: "Gray Ghosts", Wins: 2, Losses: 12, PointsFor: "1210.00", FinalStanding: 4},
+		}},
+		map[string]string{"alex": "Alex Carter"},
+		"main-2025",
+	)
+	svc.SetBoxScoreSources(
+		espnTeamsStub{teams: map[int32][]db.GetTeamsByLeagueYearRow{
+			1: {
+				{ID: 1, TeamName: "Co-Owners", Owners: "Alex, Drew", Wins: 10, Losses: 3, PointsFor: 1620, FinalStanding: 1},
+				{ID: 2, TeamName: "Blair Blitz", Owners: "Blair", Wins: 8, Losses: 5, PointsFor: 1510, FinalStanding: 2},
+				{ID: 3, TeamName: "Last Team", Owners: "casey", Wins: 3, Losses: 10, Ties: 1, PointsFor: 1280, FinalStanding: 4},
+			},
+			2: {
+				{ID: 5, TeamName: "Tied Champ", Owners: "alex", Wins: 9, Losses: 4, PointsFor: 1500, FinalStanding: 1},
+				{ID: 6, TeamName: "Tied Runner", Owners: "Blair", Wins: 9, Losses: 4, PointsFor: 1490, FinalStanding: 2},
+			},
+		}},
+		sleeperMatchupsStub{matchups: map[int64][]sleeperdb.Matchup{
+			3: {
+				{Week: 17, MatchupID: 1, RosterID: 1, OpponentRosterID: validID(2), Points: "150.00", CustomPoints: sql.NullString{String: "158.14", Valid: true}, IsPlayoff: true},
+				{Week: 17, MatchupID: 1, RosterID: 2, OpponentRosterID: validID(1), Points: "154.62", IsPlayoff: true},
+			},
+		}},
+		sleeperBracketsStub{brackets: map[int64][]sleeperdb.PlayoffBracketMatchup{
+			3: {{
+				BracketType: "WINNERS_BRACKET", Placement: validID(1),
+				Slot1RosterID: validID(1), Slot2RosterID: validID(2),
+				WinnerRosterID: validID(1), LoserRosterID: validID(2),
+			}},
+		}},
+	)
+
+	res, err := svc.ListSeasonResults(context.Background())
+	if err != nil {
+		t.Fatalf("ListSeasonResults: %v", err)
+	}
+	if len(res.Seasons) != 3 {
+		t.Fatalf("len(Seasons) = %d; want 3", len(res.Seasons))
+	}
+
+	s2020 := res.Seasons[0]
+	if !s2020.HasChampionshipScore || s2020.FinalWeek != 16 || s2020.ChampionScore != "148.50" || s2020.RunnerUpScore != "131.00" || s2020.Margin != "17.50" {
+		t.Fatalf("2020 box score = %+v", s2020)
+	}
+	if !s2020.HasChampionRecord || s2020.ChampionPointsFor != "1,620" || s2020.RunnerUpPointsFor != "1,510" {
+		t.Fatalf("2020 records = %+v", s2020)
+	}
+	if !s2020.HasLastPlace || s2020.LastPlaceTeam != "Last Team" || s2020.LastPlaceOwner != "casey" || s2020.LastPlaceTies != 1 {
+		t.Fatalf("2020 last place = %+v", s2020)
+	}
+
+	s2021 := res.Seasons[1]
+	if !s2021.HasChampionshipScore || s2021.ChampionScore != "120.00" || s2021.RunnerUpScore != "120.00" || s2021.Margin != "" {
+		t.Fatalf("2021 tiebreaker box score = %+v", s2021)
+	}
+	if s2021.ChampionOwner != "Alex Carter" || s2021.HasLastPlace {
+		t.Fatalf("2021 unexpected owner/last place = %+v", s2021)
+	}
+
+	s2025 := res.Seasons[2]
+	if !s2025.HasChampionshipScore || s2025.FinalWeek != 17 || s2025.ChampionScore != "158.14" || s2025.RunnerUpScore != "154.62" || s2025.Margin != "3.52" {
+		t.Fatalf("2025 sleeper box score = %+v", s2025)
+	}
+	if s2025.ChampionPointsFor != "1,710.1" || s2025.RunnerUpPointsFor != "1,650.25" {
+		t.Fatalf("2025 sleeper points for = %q / %q", s2025.ChampionPointsFor, s2025.RunnerUpPointsFor)
+	}
+	if !s2025.HasLastPlace || s2025.LastPlaceTeam != "Gray Ghosts" || s2025.LastPlaceOwner != "GrayI" {
+		t.Fatalf("2025 sleeper last place = %+v", s2025)
+	}
+}
+
+func TestSetBoxScoreSourcesHandlesNilAndMatchupErrorsGracefully(t *testing.T) {
+	svc := New(
+		espnStub{},
+		nil,
+		sleeperStub{reports: []sleeperdb.ListLeagueReportsRow{
+			{LeagueID: 3, CanonicalLeagueID: "main", Season: 2025, ChampionTeamName: "Champ", RunnerUpTeamName: "Runner"},
+		}},
+		sleeperTeamsStub{teams: []sleeperdb.Team{
+			{RosterID: 1, OwnerID: "1001", TeamName: "Champ", FinalStanding: 1, PointsFor: "1500.00"},
+			{RosterID: 2, OwnerID: "1002", TeamName: "Runner", FinalStanding: 2, PointsFor: "1400.00"},
+		}},
+		nil,
+		"main",
+	)
+	svc.SetBoxScoreSources(
+		nil,
+		sleeperMatchupsStub{err: errors.New("matchups unavailable")},
+		sleeperBracketsStub{err: errors.New("brackets unavailable")},
+	)
+
+	res, err := svc.ListSeasonResults(context.Background())
+	if err != nil {
+		t.Fatalf("ListSeasonResults: %v", err)
+	}
+	if len(res.Seasons) != 1 {
+		t.Fatalf("len(Seasons) = %d; want 1", len(res.Seasons))
+	}
+	if res.Seasons[0].HasChampionshipScore {
+		t.Fatalf("expected HasChampionshipScore=false on matchup error")
+	}
+	if !res.Seasons[0].HasChampionRecord || res.Seasons[0].ChampionPointsFor != "1,500" {
+		t.Fatalf("expected team standings fallback intact, got %+v", res.Seasons[0])
+	}
+}

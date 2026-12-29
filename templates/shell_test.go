@@ -41,9 +41,13 @@ func TestAppShellNavigationAndFooter(t *testing.T) {
 		assertContains(t, html, `href="`+path+`"`)
 		assertContains(t, html, `hx-get="`+path+`"`)
 	}
+	assertContains(t, html, `class="skip-link" href="#app-main"`)
 	assertContains(t, html, `hx-target="#app-main"`)
 	assertContains(t, html, `hx-push-url="true"`)
 	assertContains(t, html, `aria-current="page"`)
+	assertContains(t, html, `data-has-current="false"`)
+	assertContains(t, html, `>Seasons<`)
+	assertContains(t, html, `>Records<`)
 	assertContains(t, html, `action="/logout"`)
 	assertContains(t, html, `>Logout<`)
 	if strings.Contains(html, "Demo Mode") {
@@ -57,6 +61,12 @@ func TestAppShellNavigationAndFooter(t *testing.T) {
 	}
 	currentYear := strconv.Itoa(time.Now().Year())
 	assertContains(t, html, "© "+currentYear+" Fantasy Football Archive")
+
+	var moreOut bytes.Buffer
+	if err := AppShell("/app/teams", false, Rules()).Render(context.Background(), &moreOut); err != nil {
+		t.Fatalf("render More-active AppShell: %v", err)
+	}
+	assertContains(t, moreOut.String(), `data-has-current="true"`)
 
 	var demoOut bytes.Buffer
 	if err := AppShell("/app/stats", true, Rules()).Render(context.Background(), &demoOut); err != nil {
@@ -81,7 +91,10 @@ func TestHomeAndRulesRenderCleanFragments(t *testing.T) {
 			t.Fatalf("Home should render a fragment, not a full document")
 		}
 		assertContains(t, html, "Dem Boys Fantasy Football League")
-		assertContains(t, html, "Draft time unavailable")
+		assertContains(t, html, "No seasons archived yet.")
+		if strings.Contains(html, "Draft time unavailable") {
+			t.Fatalf("Home should not render boxed Draft time unavailable badge")
+		}
 	})
 
 	t.Run("Rules", func(t *testing.T) {
@@ -247,6 +260,73 @@ func TestTemplatesHaveNoInlineScriptsAndLoginHasNoInlineStyle(t *testing.T) {
 	}
 	assertOnlyExternalScripts("Players", playersOut.String())
 
+	sampleSeasons := archive.SeasonResultList{
+		Seasons: []archive.SeasonResult{
+			{
+				Provider: archive.ProviderSleeper, LeagueID: 3, Season: 2025, LeagueName: "Dem Boys", TeamCount: 10,
+				Champion: "Montauk Monsters", ChampionOwner: "Mike", RunnerUp: "Sunrise Hwy", RunnerUpOwner: "Rob",
+				FinalWeek: 17, HasChampionshipScore: true, ChampionScore: "158.14", RunnerUpScore: "154.62", Margin: "3.52",
+				HasChampionRecord: true, ChampionWins: 11, ChampionLosses: 3, ChampionPointsFor: "1,710.1",
+				HasLastPlace: true, LastPlaceTeam: "Gray Ghosts", LastPlaceOwner: "Gray", LastPlaceWins: 2, LastPlaceLosses: 12,
+			},
+			{Provider: archive.ProviderESPN, LeagueID: 7, Season: 2021, LeagueName: "ESPN 2021", TeamCount: 10, Champion: "Southern State", ChampionOwner: "Chris", RunnerUp: "LIRR Delayed", RunnerUpOwner: "Mike"},
+		},
+	}
+	var homeOut bytes.Buffer
+	if err := Home(13, time.Time{}, sampleSeasons).Render(context.Background(), &homeOut); err != nil {
+		t.Fatalf("render Home: %v", err)
+	}
+	homeHTML := homeOut.String()
+	assertOnlyExternalScripts("Home", homeHTML)
+	for _, want := range []string{
+		`data-home-subway-map="true"`,
+		`role="radiogroup"`,
+		`Championship Final`,
+		`All-Time Championships`,
+		`data-season-stop="2021"`,
+		`data-season-panel="2021"`,
+		`158.14`,
+		`3.52 pts`,
+		`Gray Ghosts`,
+		`No bracket archived from ESPN`,
+		`Est. 2013 · Long Island, NY`,
+	} {
+		assertContains(t, homeHTML, want)
+	}
+	for _, banned := range []string{
+		`ESPN DELETED`,
+		`Draft time unavailable`,
+		`JAMAICA TRANSFER`,
+		`Station Stop`,
+		`ESPN Branch`,
+		`Sleeper Express`,
+		` stops`,
+	} {
+		if strings.Contains(homeHTML, banned) {
+			t.Fatalf("Home should not contain removed copy %q", banned)
+		}
+	}
+
+	var resultsOut bytes.Buffer
+	if err := SeasonResults(sampleSeasons).Render(context.Background(), &resultsOut); err != nil {
+		t.Fatalf("render SeasonResults: %v", err)
+	}
+	resultsHTML := resultsOut.String()
+	assertOnlyExternalScripts("SeasonResults", resultsHTML)
+	assertContains(t, resultsHTML, `>Mike</a>`)
+	for _, banned := range []string{
+		`ESPN DELETED`,
+		`JAMAICA TRANSFER`,
+		`Station Stop`,
+		`ESPN Branch`,
+		`Sleeper Express`,
+		` stops`,
+	} {
+		if strings.Contains(resultsHTML, banned) {
+			t.Fatalf("SeasonResults should not contain removed copy %q", banned)
+		}
+	}
+
 	for _, tc := range []struct {
 		name string
 		html string
@@ -257,11 +337,21 @@ func TestTemplatesHaveNoInlineScriptsAndLoginHasNoInlineStyle(t *testing.T) {
 		{name: "Login", html: loginOut.String()},
 		{name: "Drafts", html: draftsOut.String()},
 		{name: "Players", html: playersOut.String()},
+		{name: "Home", html: homeHTML},
+		{name: "SeasonResults", html: resultsHTML},
 	} {
 		lower := strings.ToLower(tc.html)
 		for _, attr := range []string{"onerror=", "onclick=", "onchange=", "oninput=", "onload=", "onsubmit="} {
 			if strings.Contains(lower, attr) {
 				t.Fatalf("%s contains inline event handler %s", tc.name, attr)
+			}
+		}
+		if tc.name == "Home" || tc.name == "SeasonResults" {
+			if strings.Contains(lower, "<style") {
+				t.Fatalf("%s should not contain inline <style> tag", tc.name)
+			}
+			if strings.Contains(lower, `style="`) {
+				t.Fatalf("%s should not contain inline style attribute", tc.name)
 			}
 		}
 	}
