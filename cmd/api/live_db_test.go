@@ -22,7 +22,6 @@ import (
 	"github.com/Robert-litts/fantasy-football-archive/internal/playersview"
 	"github.com/Robert-litts/fantasy-football-archive/internal/sleeperdb"
 	appstats "github.com/Robert-litts/fantasy-football-archive/internal/stats"
-	"github.com/gorilla/sessions"
 	"github.com/joho/godotenv"
 	_ "github.com/lib/pq"
 )
@@ -218,29 +217,19 @@ func TestLiveDBIntegration(t *testing.T) {
 		sleeperQueries:  sQueries,
 		sleeperSyncRuns: sQueries,
 		archive:         archiveSvc,
-		sessionStore:   sessions.NewCookieStore([]byte("live-test-session-key")),
-		espnPing:       espnPingFn,
-		sleeperPing:    sleeperPingFn,
-		redisPing:      func(context.Context) error { return nil },
-		statsCache:     newStatsPageCache(5 * time.Minute),
-		playersCache:   newPlayersIndexCache(5 * time.Minute),
+		auth:            newPasscodeAuth("live-test-passcode", defaultSessionMaxAge, false),
+		espnPing:        espnPingFn,
+		sleeperPing:     sleeperPingFn,
+		statsCache:      newStatsPageCache(5 * time.Minute),
+		playersCache:    newPlayersIndexCache(5 * time.Minute),
 	}
 	app.seasonResults = app.seasonResultsPage
 	routes := app.routes()
 
+	sessionCookie := app.auth.issueCookie()
 	makeAuthedReq := func(method, target string, htmx bool) *http.Request {
 		req := httptest.NewRequest(method, target, nil)
-		sess, _ := app.sessionStore.Get(req, "auth-session")
-		sess.Values["authenticated"] = true
-		sess.Values["email"] = "live-test@example.local"
-		sess.Values["name"] = "Live Test"
-		rec := httptest.NewRecorder()
-		if err := sess.Save(req, rec); err != nil {
-			t.Fatalf("save auth session: %v", err)
-		}
-		for _, c := range rec.Result().Cookies() {
-			req.AddCookie(c)
-		}
+		req.AddCookie(sessionCookie)
 		if htmx {
 			req.Header.Set("HX-Request", "true")
 		}
@@ -546,7 +535,7 @@ func TestLiveDBIntegration(t *testing.T) {
 		}
 	}
 
-	pages := []string{"/app/home", "/app/leagues", "/app/teams", "/app/matchups", "/app/drafts", "/app/players", "/app/stats", "/app/rules", "/app/dashboard"}
+	pages := []string{"/app/home", "/app/leagues", "/app/teams", "/app/matchups", "/app/drafts", "/app/players", "/app/stats", "/app/rules"}
 	for _, p := range pages {
 		for _, htmx := range []bool{false, true} {
 			rr := httptest.NewRecorder()
@@ -556,7 +545,7 @@ func TestLiveDBIntegration(t *testing.T) {
 			}
 		}
 	}
-	for _, f := range []string{"/app/fragments/user-info", "/app/fragments/leagues-table", "/app/fragments/players-results?q=chase&pos=WR"} {
+	for _, f := range []string{"/app/fragments/leagues-table", "/app/fragments/players-results?q=chase&pos=WR"} {
 		rr := httptest.NewRecorder()
 		routes.ServeHTTP(rr, makeAuthedReq(http.MethodGet, f, true))
 		if rr.Code != http.StatusOK {
@@ -564,7 +553,7 @@ func TestLiveDBIntegration(t *testing.T) {
 		}
 	}
 
-	// Verify /api/v1/readyz succeeds against live Postgres (with stubbed Redis OK)
+	// Verify /api/v1/readyz succeeds against live Postgres
 	// and unknown /app paths render HTML 404.
 	if espnDB != nil {
 		rrReady := httptest.NewRecorder()

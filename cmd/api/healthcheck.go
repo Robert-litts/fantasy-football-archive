@@ -27,7 +27,7 @@ func (app *application) readyzHandler(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), readinessCheckTimeout)
 	defer cancel()
 
-	checks := make(map[string]string, 3)
+	checks := make(map[string]string, 2)
 	ready := true
 
 	runCheck := func(name string, ping dependencyPinger, required bool) {
@@ -53,7 +53,6 @@ func (app *application) readyzHandler(w http.ResponseWriter, r *http.Request) {
 
 	runCheck("espn_db", app.espnPing, true)
 	runCheck("sleeper_db", app.sleeperPing, false)
-	runCheck("redis", app.redisPing, true)
 
 	status := "ready"
 	httpStatus := http.StatusOK

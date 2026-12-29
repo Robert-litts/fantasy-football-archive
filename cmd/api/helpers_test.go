@@ -7,15 +7,13 @@ import (
 
 func baseTestEnv() map[string]string {
 	return map[string]string{
-		"BASE_CALLBACK_URL": "http://localhost:4000",
 		"PORT":              "4000",
 		"ENV":               "development",
+		"LEAGUE_PASSCODE":   "test-passcode",
 		"ESPN_DATABASE_URL": "postgres://user:pass@localhost:5432/espn?sslmode=disable",
 		"DB_MAX_OPEN_CONNS": "25",
 		"DB_MAX_IDLE_CONNS": "25",
 		"DB_MAX_IDLE_TIME":  "1h15m",
-		"REDIS_ADDR":        "localhost:6379",
-		"REDIS_DB":          "0",
 	}
 }
 
@@ -25,7 +23,7 @@ func mapGetenv(env map[string]string) func(string) string {
 	}
 }
 
-func TestLoadEnvironmentFromSucceedsWithoutMailerOrSessionKey(t *testing.T) {
+func TestLoadEnvironmentFromDefaultsWithoutAuth0OrRedis(t *testing.T) {
 	env := baseTestEnv()
 
 	cfg, err := loadEnvironmentFrom(mapGetenv(env))
@@ -33,14 +31,20 @@ func TestLoadEnvironmentFromSucceedsWithoutMailerOrSessionKey(t *testing.T) {
 		t.Fatalf("loadEnvironmentFrom returned error: %v", err)
 	}
 
-	if cfg.baseCallbackURL != "http://localhost:4000" {
-		t.Fatalf("baseCallbackURL = %q; want http://localhost:4000", cfg.baseCallbackURL)
-	}
 	if cfg.port != 4000 {
 		t.Fatalf("port = %d; want 4000", cfg.port)
 	}
 	if cfg.env != "development" {
 		t.Fatalf("env = %q; want development", cfg.env)
+	}
+	if cfg.demoMode {
+		t.Fatal("demoMode = true; want false by default")
+	}
+	if cfg.leaguePasscode != "test-passcode" {
+		t.Fatalf("leaguePasscode = %q; want test-passcode", cfg.leaguePasscode)
+	}
+	if cfg.sessionMaxAge != defaultSessionMaxAge {
+		t.Fatalf("sessionMaxAge = %s; want %s", cfg.sessionMaxAge, defaultSessionMaxAge)
 	}
 	if cfg.dsn != env["ESPN_DATABASE_URL"] {
 		t.Fatalf("dsn = %q; want %q", cfg.dsn, env["ESPN_DATABASE_URL"])
@@ -66,9 +70,6 @@ func TestLoadEnvironmentFromSucceedsWithoutMailerOrSessionKey(t *testing.T) {
 	if cfg.statsCacheTTL != 5*time.Minute {
 		t.Fatalf("statsCacheTTL = %s; want 5m0s", cfg.statsCacheTTL)
 	}
-	if cfg.auth0IssuerURL != "https:///" {
-		t.Fatalf("auth0IssuerURL = %q; want https:///", cfg.auth0IssuerURL)
-	}
 }
 
 func TestLoadEnvironmentFromUsesDBURLFallbackAndParsesOptionalValues(t *testing.T) {
@@ -82,7 +83,11 @@ func TestLoadEnvironmentFromUsesDBURLFallbackAndParsesOptionalValues(t *testing.
 	env["OWNER_ALIASES_JSON"] = `{"Old Name":"New Name"}`
 	env["ESPN_POSITION_LOOKUP_ENABLED"] = "false"
 	env["STATS_CACHE_TTL"] = "2m"
-	env["AUTH0_DOMAIN"] = "tenant.example.com"
+	env["SESSION_MAX_AGE"] = "720h"
+	// Legacy Auth0/Redis keys must be ignored gracefully during cutover.
+	env["AUTH0_DOMAIN"] = "old.example.com"
+	env["BASE_CALLBACK_URL"] = "https://old.example.com"
+	env["REDIS_DB"] = "not-even-needed"
 
 	cfg, err := loadEnvironmentFrom(mapGetenv(env))
 	if err != nil {
@@ -113,17 +118,8 @@ func TestLoadEnvironmentFromUsesDBURLFallbackAndParsesOptionalValues(t *testing.
 	if cfg.statsCacheTTL != 2*time.Minute {
 		t.Fatalf("statsCacheTTL = %s; want 2m0s", cfg.statsCacheTTL)
 	}
-	if cfg.auth0IssuerURL != "https://tenant.example.com/" {
-		t.Fatalf("auth0IssuerURL = %q; want https://tenant.example.com/", cfg.auth0IssuerURL)
-	}
-
-	env["AUTH0_ISSUER_URL"] = "http://127.0.0.1:9999"
-	overrideCfg, err := loadEnvironmentFrom(mapGetenv(env))
-	if err != nil {
-		t.Fatalf("AUTH0_ISSUER_URL override returned error: %v", err)
-	}
-	if overrideCfg.auth0IssuerURL != "http://127.0.0.1:9999" {
-		t.Fatalf("override auth0IssuerURL = %q; want http://127.0.0.1:9999", overrideCfg.auth0IssuerURL)
+	if cfg.sessionMaxAge != 720*time.Hour {
+		t.Fatalf("sessionMaxAge = %s; want 720h0m0s", cfg.sessionMaxAge)
 	}
 
 	env["STATS_CACHE_TTL"] = "0"
@@ -134,6 +130,18 @@ func TestLoadEnvironmentFromUsesDBURLFallbackAndParsesOptionalValues(t *testing.
 	if disabledCfg.statsCacheTTL != 0 {
 		t.Fatalf("disabled statsCacheTTL = %s; want 0", disabledCfg.statsCacheTTL)
 	}
+
+	// DEMO_MODE allows omitting LEAGUE_PASSCODE.
+	demoEnv := baseTestEnv()
+	delete(demoEnv, "LEAGUE_PASSCODE")
+	demoEnv["DEMO_MODE"] = "true"
+	demoCfg, err := loadEnvironmentFrom(mapGetenv(demoEnv))
+	if err != nil {
+		t.Fatalf("DEMO_MODE=true without LEAGUE_PASSCODE returned error: %v", err)
+	}
+	if !demoCfg.demoMode {
+		t.Fatal("expected demoMode=true")
+	}
 }
 
 func TestLoadEnvironmentFromRejectsMissingOrInvalidVars(t *testing.T) {
@@ -142,20 +150,21 @@ func TestLoadEnvironmentFromRejectsMissingOrInvalidVars(t *testing.T) {
 		key   string
 		value string
 	}{
-		{name: "missing BASE_CALLBACK_URL", key: "BASE_CALLBACK_URL", value: ""},
 		{name: "invalid PORT", key: "PORT", value: "abc"},
 		{name: "missing ENV", key: "ENV", value: ""},
+		{name: "missing LEAGUE_PASSCODE when not demo", key: "LEAGUE_PASSCODE", value: "   "},
+		{name: "invalid DEMO_MODE", key: "DEMO_MODE", value: "maybe"},
+		{name: "invalid SESSION_MAX_AGE", key: "SESSION_MAX_AGE", value: "forever"},
+		{name: "zero SESSION_MAX_AGE", key: "SESSION_MAX_AGE", value: "0s"},
+		{name: "negative SESSION_MAX_AGE", key: "SESSION_MAX_AGE", value: "-1h"},
 		{name: "malformed OWNER_ALIASES_JSON", key: "OWNER_ALIASES_JSON", value: "{bad json"},
 		{name: "missing database URL", key: "ESPN_DATABASE_URL", value: ""},
 		{name: "invalid DB_MAX_OPEN_CONNS", key: "DB_MAX_OPEN_CONNS", value: "nope"},
 		{name: "invalid DB_MAX_IDLE_CONNS", key: "DB_MAX_IDLE_CONNS", value: "nope"},
 		{name: "invalid DB_MAX_IDLE_TIME", key: "DB_MAX_IDLE_TIME", value: "forever"},
-		{name: "invalid REDIS_DB", key: "REDIS_DB", value: "zero"},
 		{name: "invalid ESPN_POSITION_LOOKUP_ENABLED", key: "ESPN_POSITION_LOOKUP_ENABLED", value: "maybe"},
 		{name: "invalid STATS_CACHE_TTL", key: "STATS_CACHE_TTL", value: "soon"},
 		{name: "negative STATS_CACHE_TTL", key: "STATS_CACHE_TTL", value: "-1m"},
-		{name: "malformed AUTH0_ISSUER_URL", key: "AUTH0_ISSUER_URL", value: "not-a-url"},
-		{name: "ftp AUTH0_ISSUER_URL", key: "AUTH0_ISSUER_URL", value: "ftp://issuer.example.com"},
 	}
 
 	for _, tc := range tests {
@@ -169,13 +178,14 @@ func TestLoadEnvironmentFromRejectsMissingOrInvalidVars(t *testing.T) {
 		})
 	}
 
-	t.Run("non-https AUTH0_ISSUER_URL rejected in production", func(t *testing.T) {
+	t.Run("DEMO_MODE rejects SLEEPER_SYNC_ENABLED=true", func(t *testing.T) {
 		env := baseTestEnv()
-		env["ENV"] = "production"
-		env["AUTH0_ISSUER_URL"] = "http://127.0.0.1:9999"
-
+		env["DEMO_MODE"] = "true"
+		env["SLEEPER_DATABASE_URL"] = "postgres://sleeper"
+		env["SLEEPER_SYNC_ENABLED"] = "true"
+		env["SLEEPER_USER_ID"] = "u1"
 		if _, err := loadEnvironmentFrom(mapGetenv(env)); err == nil {
-			t.Fatal("expected error for http AUTH0_ISSUER_URL in production, got nil")
+			t.Fatal("expected error when DEMO_MODE=true and SLEEPER_SYNC_ENABLED=true")
 		}
 	})
 }

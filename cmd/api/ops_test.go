@@ -92,17 +92,17 @@ func TestLogRequestLogsMetadataAndOmitsQueryString(t *testing.T) {
 	app := newUITestApp()
 	app.logger = slog.New(slog.NewTextHandler(&buf, nil))
 
-	req := httptest.NewRequest(http.MethodGet, "/auth/auth0/callback?code=SUPERSECRET&state=TOPSECRET", nil)
+	req := httptest.NewRequest(http.MethodGet, "/?next=%2Fapp%2Fhome&passcode=SUPERSECRET", nil)
 	rr := httptest.NewRecorder()
 	app.routes().ServeHTTP(rr, req)
 
 	logged := buf.String()
-	for _, want := range []string{"http request", "method=GET", "path=/auth/auth0/callback", "status=", "duration_ms="} {
+	for _, want := range []string{"http request", "method=GET", "path=/", "status=", "duration_ms="} {
 		if !strings.Contains(logged, want) {
 			t.Fatalf("log output %q missing %q", logged, want)
 		}
 	}
-	for _, secret := range []string{"SUPERSECRET", "TOPSECRET", "code=", "state="} {
+	for _, secret := range []string{"SUPERSECRET", "passcode=", "next="} {
 		if strings.Contains(logged, secret) {
 			t.Fatalf("log output leaked query parameter %q: %s", secret, logged)
 		}
@@ -117,7 +117,6 @@ func TestReadyzHandler(t *testing.T) {
 		name       string
 		espn       dependencyPinger
 		sleeper    dependencyPinger
-		redis      dependencyPinger
 		wantStatus int
 		wantState  string
 		wantChecks map[string]string
@@ -126,46 +125,33 @@ func TestReadyzHandler(t *testing.T) {
 			name:       "all healthy",
 			espn:       okPing,
 			sleeper:    okPing,
-			redis:      okPing,
 			wantStatus: http.StatusOK,
 			wantState:  "ready",
-			wantChecks: map[string]string{"espn_db": "ok", "sleeper_db": "ok", "redis": "ok"},
+			wantChecks: map[string]string{"espn_db": "ok", "sleeper_db": "ok"},
 		},
 		{
 			name:       "sleeper not configured stays ready",
 			espn:       okPing,
 			sleeper:    nil,
-			redis:      okPing,
 			wantStatus: http.StatusOK,
 			wantState:  "ready",
-			wantChecks: map[string]string{"espn_db": "ok", "sleeper_db": "not_configured", "redis": "ok"},
+			wantChecks: map[string]string{"espn_db": "ok", "sleeper_db": "not_configured"},
 		},
 		{
 			name:       "espn down returns 503",
 			espn:       failPing,
 			sleeper:    okPing,
-			redis:      okPing,
 			wantStatus: http.StatusServiceUnavailable,
 			wantState:  "degraded",
-			wantChecks: map[string]string{"espn_db": "error", "sleeper_db": "ok", "redis": "ok"},
+			wantChecks: map[string]string{"espn_db": "error", "sleeper_db": "ok"},
 		},
 		{
 			name:       "sleeper configured and down returns 503",
 			espn:       okPing,
 			sleeper:    failPing,
-			redis:      okPing,
 			wantStatus: http.StatusServiceUnavailable,
 			wantState:  "degraded",
-			wantChecks: map[string]string{"espn_db": "ok", "sleeper_db": "error", "redis": "ok"},
-		},
-		{
-			name:       "redis down returns 503",
-			espn:       okPing,
-			sleeper:    okPing,
-			redis:      failPing,
-			wantStatus: http.StatusServiceUnavailable,
-			wantState:  "degraded",
-			wantChecks: map[string]string{"espn_db": "ok", "sleeper_db": "ok", "redis": "error"},
+			wantChecks: map[string]string{"espn_db": "ok", "sleeper_db": "error"},
 		},
 	}
 
@@ -174,7 +160,6 @@ func TestReadyzHandler(t *testing.T) {
 			app := newTestApplication()
 			app.espnPing = tc.espn
 			app.sleeperPing = tc.sleeper
-			app.redisPing = tc.redis
 
 			rr := httptest.NewRecorder()
 			app.routes().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/v1/readyz", nil))

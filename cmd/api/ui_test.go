@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,12 +9,11 @@ import (
 
 	"github.com/Robert-litts/fantasy-football-archive/internal/archive"
 	"github.com/Robert-litts/fantasy-football-archive/internal/sleeperdb"
-	"github.com/gorilla/sessions"
 )
 
 func newUITestApp() *application {
 	app := newTestApplication()
-	app.sessionStore = authenticatedTestStore{}
+	app.authCheck = alwaysAuthenticated
 	app.seasonResults = stubSeasonResults(archive.SeasonResultList{}, nil)
 	app.sleeperQueries = diagnosticsSleeperStub{
 		reports: []sleeperdb.ListLeagueReportsRow{
@@ -46,7 +44,6 @@ func TestAppPagesRenderFullShellOnDirectAndPartialOnHTMX(t *testing.T) {
 	}{
 		{path: "/app/home", marker: "Dem Boys Fantasy Football League", navCurrent: true},
 		{path: "/app/rules", marker: "League Constitution", navCurrent: true},
-		{path: "/app/dashboard", marker: "Welcome to Your Dashboard", navCurrent: false},
 		{path: "/app/diagnostics/sleeper", marker: "Sleeper Archive Report", navCurrent: false},
 	}
 
@@ -192,23 +189,19 @@ func TestRequireAuthenticatedIsHTMXAwareAndFailsClosed(t *testing.T) {
 		rr := httptest.NewRecorder()
 		app.routes().ServeHTTP(rr, req)
 
-		if rr.Code != http.StatusSeeOther || rr.Header().Get("Location") != "/" {
-			t.Fatalf("got (%d, %q); want (303, /)", rr.Code, rr.Header().Get("Location"))
+		if rr.Code != http.StatusSeeOther || rr.Header().Get("Location") != "/?next=%2Fapp%2Fstats" {
+			t.Fatalf("got (%d, %q); want (303, /?next=%%2Fapp%%2Fstats)", rr.Code, rr.Header().Get("Location"))
 		}
 	})
 
-	t.Run("session store error fails closed", func(t *testing.T) {
+	t.Run("missing auth config fails closed", func(t *testing.T) {
 		app := newTestApplication()
-		app.sessionStore = failingSaveSessionStore{
-			base:   sessions.NewCookieStore([]byte("test-session-key")),
-			getErr: errors.New("session store error"),
-		}
 		req := httptest.NewRequest(http.MethodGet, "/app/stats", nil)
 		rr := httptest.NewRecorder()
 		app.routes().ServeHTTP(rr, req)
 
-		if rr.Code != http.StatusSeeOther || rr.Header().Get("Location") != "/" {
-			t.Fatalf("got (%d, %q); want (303, /)", rr.Code, rr.Header().Get("Location"))
+		if rr.Code != http.StatusSeeOther || rr.Header().Get("Location") != "/?next=%2Fapp%2Fstats" {
+			t.Fatalf("got (%d, %q); want (303, /?next=%%2Fapp%%2Fstats)", rr.Code, rr.Header().Get("Location"))
 		}
 	})
 }

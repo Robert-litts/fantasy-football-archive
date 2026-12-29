@@ -77,6 +77,9 @@ func (app *application) securityHeaders(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+		if !app.config.demoMode {
+			h.Set("X-Robots-Tag", "noindex, nofollow")
+		}
 
 		next.ServeHTTP(w, r)
 	})
@@ -97,31 +100,39 @@ func (app *application) recoverPanic(next http.Handler) http.Handler {
 	})
 }
 
+func (app *application) isAuthenticated(r *http.Request) bool {
+	if app.config.demoMode {
+		return true
+	}
+	if app.authCheck != nil {
+		return app.authCheck(r)
+	}
+	return app.auth != nil && app.auth.isAuthenticated(r)
+}
+
 func (app *application) requireAuthenticated(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		session, err := app.sessionStore.Get(r, "auth-session")
-		if err != nil {
-			app.logger.Warn("failed to load session", "error", err)
-		}
-
-		var authenticated bool
-		if err == nil && session != nil {
-			val, ok := session.Values["authenticated"].(bool)
-			authenticated = ok && val
-		}
-
-		if !authenticated {
+		if !app.isAuthenticated(r) {
 			w.Header().Add("Vary", "HX-Request")
 			if isHTMXPartialRequest(r) {
 				w.Header().Set("HX-Redirect", "/")
 				w.WriteHeader(http.StatusOK)
 				return
 			}
-			// Redirect to login page if not authenticated
-			http.Redirect(w, r, "/", http.StatusSeeOther)
+			http.Redirect(w, r, loginRedirectTarget(r), http.StatusSeeOther)
 			return
 		}
 
+		next(w, r)
+	}
+}
+
+func (app *application) requireAuthenticatedAPI(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !app.isAuthenticated(r) {
+			app.errorResponse(w, r, http.StatusUnauthorized, "authentication required")
+			return
+		}
 		next(w, r)
 	}
 }

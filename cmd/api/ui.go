@@ -15,9 +15,9 @@ func (app *application) renderAppPage(w http.ResponseWriter, r *http.Request, ac
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Add("Vary", "HX-Request")
 
-	component := templates.AppShell(activePath, content)
+	component := templates.AppShell(activePath, app.config.demoMode, content)
 	if isHTMXPartialRequest(r) {
-		component = templates.AppPagePartial(activePath, content)
+		component = templates.AppPagePartial(activePath, app.config.demoMode, content)
 	}
 
 	if err := component.Render(r.Context(), w); err != nil {

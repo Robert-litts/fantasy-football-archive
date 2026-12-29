@@ -44,7 +44,7 @@ func navLinkClass(active bool) string {
 	return "text-slate-300 hover:text-white border-b-2 border-transparent pb-1 transition-colors"
 }
 
-templ AppShell(activePath string, content templ.Component) {
+templ AppShell(activePath string, demoMode bool, content templ.Component) {
 	<!DOCTYPE html>
 	<html lang="en">
 		<head>
@@ -56,8 +56,13 @@ templ AppShell(activePath string, content templ.Component) {
 			<script defer src="/static/js/app.js"></script>
 		</head>
 		<body class="flex flex-col min-h-screen bg-gray-900 text-white font-sans antialiased">
+			if demoMode {
+				<div role="status" class="bg-amber-900/60 border-b border-amber-500/50 text-amber-100 text-xs font-medium tracking-wide uppercase text-center py-1.5 px-4">
+					Demo Mode — Sample League Data
+				</div>
+			}
 			@Header()
-			@Navigation(activePath, false)
+			@Navigation(activePath, false, demoMode)
 			<main id="app-main" class="flex-grow">
 				@content
 			</main>
@@ -66,9 +71,9 @@ templ AppShell(activePath string, content templ.Component) {
 	</html>
 }
 
-templ AppPagePartial(activePath string, content templ.Component) {
+templ AppPagePartial(activePath string, demoMode bool, content templ.Component) {
 	@content
-	@Navigation(activePath, true)
+	@Navigation(activePath, true, demoMode)
 }
 
 templ Header() {
@@ -88,7 +93,7 @@ templ Header() {
 	</header>
 }
 
-templ Navigation(activePath string, oob bool) {
+templ Navigation(activePath string, oob bool, demoMode bool) {
 	<nav id="app-nav" class="bg-gray-800 border-b border-slate-700/80 shadow" { navAttrs(oob)... }>
 		<div class="container mx-auto px-4">
 			<ul class="flex flex-wrap items-center gap-6 py-3">
@@ -107,14 +112,18 @@ templ Navigation(activePath string, oob bool) {
 						</a>
 					</li>
 				}
-				<li class="ml-auto">
-					<a
-						href="/auth/auth0/logout"
-						class="text-slate-300 hover:text-white transition-colors"
-					>
-						Logout
-					</a>
-				</li>
+				if !demoMode {
+					<li class="ml-auto">
+						<form method="post" action="/logout" class="inline">
+							<button
+								type="submit"
+								class="text-slate-300 hover:text-white transition-colors cursor-pointer"
+							>
+								Logout
+							</button>
+						</form>
+					</li>
+				}
 			</ul>
 		</div>
 	</nav>

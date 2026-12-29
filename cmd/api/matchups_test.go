@@ -521,7 +521,7 @@ func TestBuildMatchupsPageDataBracketUnavailableStates(t *testing.T) {
 
 func TestAppMatchupsBracketFragmentHandlerRendersBracketHTML(t *testing.T) {
 	app := newTestApplication()
-	app.sessionStore = authenticatedTestStore{}
+	app.authCheck = alwaysAuthenticated
 	app.archive = archive.New(
 		matchupsESPNLeagueStub{},
 		nil,
@@ -759,7 +759,7 @@ func TestBuildMatchupLineupsDataHandlesEmptyAndUnavailableRosters(t *testing.T) 
 
 func TestAppMatchupLineupsFragmentHandlerValidatesParamsAndRendersHTML(t *testing.T) {
 	app := newTestApplication()
-	app.sessionStore = authenticatedTestStore{}
+	app.authCheck = alwaysAuthenticated
 	app.archive = archive.New(
 		matchupsESPNLeagueStub{},
 		nil,

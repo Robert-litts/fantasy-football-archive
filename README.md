@@ -46,9 +46,9 @@ DOCKER_UID=$(id -u) DOCKER_GID=$(id -g) docker compose up -d --build
 curl -fsS http://localhost:4000/api/v1/healthcheck
 ```
 
-Open the app at <http://localhost:4000>. Authenticate through Auth0, then visit
-`/app/home`, `/app/leagues`, `/app/teams`, `/app/matchups`, `/app/drafts`,
-`/app/players`, `/app/stats`, and `/app/diagnostics/sleeper`.
+Open the app at <http://localhost:4000>, enter `LEAGUE_PASSCODE` (from `.env`),
+then visit `/app/home`, `/app/leagues`, `/app/teams`, `/app/matchups`,
+`/app/drafts`, `/app/players`, `/app/stats`, and `/app/diagnostics/sleeper`.
 
 ## Configuration
 
@@ -145,20 +145,23 @@ host user instead of as `nobody`.
 | Path                              | Auth | Description                                  |
 | --------------------------------- | ---- | -------------------------------------------- |
 | `/api/v1/healthcheck`             | No   | JSON health status                           |
-| `/api/v1/readyz`                  | No   | JSON readiness check (Postgres + Redis)      |
-| `/api/v1/leagues`                 | No   | ESPN JSON league list                        |
-| `/api/v1/leagues/:id`             | No   | ESPN JSON league                             |
-| `/api/v1/leagues/:id/teams`       | No   | ESPN JSON teams                              |
-| `/api/v1/leagues/:id/drafts`      | No   | ESPN JSON drafts                             |
-| `/api/v1/leagues/:id/matchups`    | No   | ESPN JSON matchups                           |
-| `/app/leagues`                    | Yes  | Combined ESPN + canonical Sleeper list       |
-| `/app/teams`                      | Yes  | Combined ESPN + canonical Sleeper teams      |
-| `/app/matchups`                   | Yes  | Combined ESPN + canonical Sleeper matchups   |
-| `/app/drafts`                     | Yes  | Combined ESPN + canonical Sleeper drafts     |
-| `/app/players`                    | Yes  | Cross-season player career & draft search    |
-| `/app/stats`                      | Yes  | Combined ESPN + canonical Sleeper history    |
-| `/app/home`                       | Yes  | Home with optional draft-time lookup         |
-| `/app/diagnostics/sleeper`        | Yes  | All archived Sleeper leagues & owner mapping |
+| `/api/v1/readyz`                  | No   | JSON readiness check (Postgres)              |
+| `/robots.txt`                     | No   | `Disallow: /` (private) or `Allow: /` (demo) |
+| `/api/v1/leagues`                 | Yes* | ESPN JSON league list                        |
+| `/api/v1/leagues/:id`             | Yes* | ESPN JSON league                             |
+| `/api/v1/leagues/:id/teams`       | Yes* | ESPN JSON teams                              |
+| `/api/v1/leagues/:id/drafts`      | Yes* | ESPN JSON drafts                             |
+| `/api/v1/leagues/:id/matchups`    | Yes* | ESPN JSON matchups                           |
+| `/app/leagues`                    | Yes* | Combined ESPN + canonical Sleeper list       |
+| `/app/teams`                      | Yes* | Combined ESPN + canonical Sleeper teams      |
+| `/app/matchups`                   | Yes* | Combined ESPN + canonical Sleeper matchups   |
+| `/app/drafts`                     | Yes* | Combined ESPN + canonical Sleeper drafts     |
+| `/app/players`                    | Yes* | Cross-season player career & draft search    |
+| `/app/stats`                      | Yes* | Combined ESPN + canonical Sleeper history    |
+| `/app/home`                       | Yes* | Home with optional draft-time lookup         |
+| `/app/diagnostics/sleeper`        | Yes  | All archived Sleeper leagues (`404` in demo) |
+
+*Bypassed automatically when `DEMO_MODE=true`.
 
 ## Verification and release
 
@@ -243,20 +246,43 @@ If `LIVE_*_DATABASE_URL` are unset, `make test/live` checks your local `.env`
 (and falls back to `ESPN_DATABASE_URL` / `SLEEPER_DATABASE_URL`). For extra
 safety, point local smoke tests at a dedicated `SELECT`-only Postgres role.
 
+### Authentication (`LEAGUE_PASSCODE`) and public `DEMO_MODE`
+
+Private instances use a shared league passcode (`LEAGUE_PASSCODE`) backed by a
+90-day HMAC-SHA256 signed `HttpOnly` cookie (no Auth0 or Redis required):
+
+- Rotating `LEAGUE_PASSCODE` immediately invalidates all existing session
+  cookies.
+- `POST /login` is protected by per-IP rate limiting (`10` failures per `15m`)
+  and `http.CrossOriginProtection`; `POST /logout` clears the cookie.
+- Private instances send `X-Robots-Tag: noindex, nofollow`, serve
+  `Disallow: /` at `/robots.txt`, and return `401` JSON for unauthenticated
+  `/api/v1/leagues*` and `/v1/leagues*` requests.
+- Optional `SESSION_MAX_AGE` overrides cookie lifetime (default `2160h` / 90d).
+- Legacy `AUTH0_*`, `BASE_CALLBACK_URL`, and `REDIS_*` keys are ignored safely
+  during cutover so you can add `LEAGUE_PASSCODE` in 1Password before deploying
+  and remove the old keys (and `redis-stack`) afterward.
+
+To run a separate zero-login public portfolio instance against anonymized
+sample databases, set `DEMO_MODE=true` (and omit `LEAGUE_PASSCODE`). Demo mode
+bypasses login, displays a **Demo Mode** banner, opens `/api/v1/leagues*`,
+serves `Allow: /` at `/robots.txt`, returns `404` for
+`/app/diagnostics/sleeper`, and refuses `SLEEPER_SYNC_ENABLED=true`.
+
 ### Browser E2E tests (Playwright in CI)
 
 The `e2e-browser` job in `.github/workflows/ci.yml` builds the real production
 `Dockerfile` image and runs a deterministic Playwright Chromium suite
 (`e2e/tests/app.spec.ts`) against ephemeral `postgres:17-alpine` (seeded with
-`testdata/seed_*.sql`), `redis:7-alpine`, and a zero-dependency local mock OIDC
-server (`e2e/mock-oidc.mjs`). No LLM or Auth0 secrets are required.
+`testdata/seed_*.sql`) using `LEAGUE_PASSCODE=e2e-league-passcode`, followed by
+a `DEMO_MODE=true` container smoke check. No external auth service or Redis is
+required.
 
-- `AUTH0_ISSUER_URL` (optional) overrides `https://$AUTH0_DOMAIN/` for local
-  testing; non-`https://` values are rejected when `ENV=production`.
 - Tests fail on any `pageerror`, `console.error`, or `4xx`/`5xx` `/static/*`
-  asset response, and verify Stats tabs, Draftboard filtering/headshot
-  fallback, Team Rosters, Matchups/Lineups/Brackets, Players search, Owner
-  Identity Diagnostics, and styled HTML 404s.
+  asset response, and verify passcode login, wrong-passcode alert, deep-link
+  redirect, API gating, Stats tabs, Draftboard filtering/headshot fallback,
+  Team Rosters, Matchups/Lineups/Brackets, Players search, Owner Identity
+  Diagnostics, and styled HTML 404s.
 
 Release tags follow `vX.Y.Z`. The CI workflow runs on every push to `main` and
 on every pull request. Tagged releases additionally
@@ -288,11 +314,10 @@ credentials are ever placed on the VPS.
 - **1Password setup:**
   1. In the 1Password desktop app, go to **Developer → View Environments →
      New environment** and add or import your production `api` `.env` vars:
-     - *Required:* `BASE_CALLBACK_URL`, `AUTH0_DOMAIN` (or
-       `AUTH0_ISSUER_URL`), `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET`,
-       `ESPN_DATABASE_URL` (or `DB_URL`), `PORT`, `ENV`, `REDIS_DB`,
-       `DB_MAX_OPEN_CONNS`, `DB_MAX_IDLE_CONNS`, `DB_MAX_IDLE_TIME`.
-     - *Optional / defaults in `cmd/api`:* `REDIS_ADDR`, `REDIS_PASSWORD`,
+     - *Required:* `LEAGUE_PASSCODE` (unless `DEMO_MODE=true`),
+       `ESPN_DATABASE_URL` (or `DB_URL`), `PORT`, `ENV`, `DB_MAX_OPEN_CONNS`,
+       `DB_MAX_IDLE_CONNS`, `DB_MAX_IDLE_TIME`.
+     - *Optional / defaults in `cmd/api`:* `SESSION_MAX_AGE`, `DEMO_MODE`,
        `SLEEPER_DATABASE_URL`, `SLEEPER_MAIN_LEAGUE_ID`, `SLEEPER_LEAGUE_ID`,
        `SLEEPER_SYNC_ENABLED`, `SLEEPER_USER_ID`, `SLEEPER_SYNC_DATABASE_URL`,
        `SLEEPER_SYNC_INTERVAL`, `SLEEPER_SYNC_RUN_ON_STARTUP`,
