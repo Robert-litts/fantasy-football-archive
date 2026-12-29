@@ -2,504 +2,319 @@ package main
 
 import (
 	"bytes"
-	"context"
-	"crypto"
-	"crypto/rand"
-	"crypto/rsa"
-	"crypto/sha256"
-	"encoding/base64"
-	"encoding/json"
-	"errors"
-	"io"
 	"log/slog"
-	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"reflect"
 	"strings"
-	"sync"
 	"testing"
 	"time"
-
-	"github.com/gorilla/sessions"
-	"golang.org/x/oauth2"
 )
 
-type failingSaveSessionStore struct {
-	base    sessions.Store
-	saveErr error
-	getErr  error
+func newPasscodeTestApp(passcode string, demoMode bool) *application {
+	app := newTestApplication()
+	app.config.demoMode = demoMode
+	app.config.leaguePasscode = passcode
+	app.config.sessionMaxAge = defaultSessionMaxAge
+	if !demoMode {
+		app.auth = newPasscodeAuth(passcode, defaultSessionMaxAge, false)
+	}
+	return app
 }
 
-func (s failingSaveSessionStore) Get(r *http.Request, name string) (*sessions.Session, error) {
-	sess, err := s.base.Get(r, name)
-	if sess != nil && s.saveErr != nil {
-		wrapped := sessions.NewSession(s, name)
-		wrapped.ID = sess.ID
-		wrapped.Values = sess.Values
-		wrapped.Options = sess.Options
-		wrapped.IsNew = sess.IsNew
-		sess = wrapped
+func submitPasscode(handler http.Handler, passcode, nextPath, remoteAddr, xRealIP string) *httptest.ResponseRecorder {
+	form := url.Values{}
+	form.Set("passcode", passcode)
+	if nextPath != "" {
+		form.Set("next", nextPath)
 	}
-	if s.getErr != nil {
-		return sess, s.getErr
+	req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.RemoteAddr = remoteAddr
+	if xRealIP != "" {
+		req.Header.Set("X-Real-IP", xRealIP)
 	}
-	return sess, err
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+	return rr
 }
 
-func (s failingSaveSessionStore) New(r *http.Request, name string) (*sessions.Session, error) {
-	sess, err := s.base.New(r, name)
-	if sess != nil && s.saveErr != nil {
-		wrapped := sessions.NewSession(s, name)
-		wrapped.ID = sess.ID
-		wrapped.Values = sess.Values
-		wrapped.Options = sess.Options
-		wrapped.IsNew = sess.IsNew
-		sess = wrapped
-	}
-	return sess, err
-}
+func TestPasscodeAuthCookieSigningTamperingExpirationAndRotation(t *testing.T) {
+	now := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
+	auth := newPasscodeAuth("secret-league-code", 90*24*time.Hour, true)
+	auth.now = func() time.Time { return now }
 
-func (s failingSaveSessionStore) Save(r *http.Request, w http.ResponseWriter, sess *sessions.Session) error {
-	if s.saveErr != nil {
-		return s.saveErr
+	if !auth.verifyPasscode("secret-league-code") {
+		t.Fatal("expected valid passcode to match")
 	}
-	return s.base.Save(r, w, sess)
-}
-
-func TestDedupeScopesRemovesDuplicatesAndEnsuresDefaults(t *testing.T) {
-	got := dedupeScopes([]string{"openid", "profile", "email"}, []string{"openid", " email ", "", "offline_access", "profile"})
-	want := []string{"openid", "profile", "email", "offline_access"}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("dedupeScopes() = %#v; want %#v", got, want)
+	if !auth.verifyPasscode("  secret-league-code  ") {
+		t.Fatal("expected trimmed passcode to match")
 	}
-}
-
-func TestHandleAuthSavesStateAndHandlesSaveError(t *testing.T) {
-	makeApp := func(store sessions.Store) *application {
-		app := newTestApplication()
-		app.sessionStore = store
-		app.authManager = NewAuthManager()
-		app.authManager.providers["auth0"] = &OIDCProvider{
-			Name:     "auth0",
-			ClientID: "client-id",
-			Issuer:   "https://tenant.example.com/",
-			Config: oauth2.Config{
-				ClientID:    "client-id",
-				RedirectURL: "https://app.example.com/auth/auth0/callback",
-				Endpoint: oauth2.Endpoint{
-					AuthURL: "https://tenant.example.com/authorize",
-				},
-			},
-		}
-		return app
+	if auth.verifyPasscode("wrong-code") {
+		t.Fatal("expected wrong passcode to fail")
 	}
 
-	t.Run("unknown provider returns 404", func(t *testing.T) {
-		app := makeApp(sessions.NewCookieStore([]byte("test-session-key")))
-		req := httptest.NewRequest(http.MethodGet, "/auth/unknown", nil)
-		rr := httptest.NewRecorder()
-		app.routes().ServeHTTP(rr, req)
-		if rr.Code != http.StatusNotFound {
-			t.Fatalf("got status %d; want 404", rr.Code)
-		}
-	})
+	cookie := auth.issueCookie()
+	if !cookie.HttpOnly || !cookie.Secure || cookie.SameSite != http.SameSiteLaxMode || cookie.Path != "/" {
+		t.Fatalf("unexpected cookie attributes: %+v", cookie)
+	}
+	if cookie.MaxAge != int(90*24*time.Hour/time.Second) {
+		t.Fatalf("cookie MaxAge = %d; want %d", cookie.MaxAge, int(90*24*time.Hour/time.Second))
+	}
 
-	t.Run("valid provider redirects with saved state", func(t *testing.T) {
-		store := sessions.NewCookieStore([]byte("test-session-key"))
-		app := makeApp(store)
-		req := httptest.NewRequest(http.MethodGet, "/auth/auth0", nil)
-		rr := httptest.NewRecorder()
-		app.routes().ServeHTTP(rr, req)
-		if rr.Code != http.StatusTemporaryRedirect {
-			t.Fatalf("got status %d; want 307", rr.Code)
-		}
-		loc, err := url.Parse(rr.Header().Get("Location"))
-		if err != nil {
-			t.Fatalf("parse Location: %v", err)
-		}
-		redirectState := loc.Query().Get("state")
-		if redirectState == "" {
-			t.Fatal("missing state parameter on redirect URL")
-		}
-		cookies := rr.Result().Cookies()
-		if len(cookies) == 0 {
-			t.Fatal("expected session cookie to be set")
-		}
-		verifyReq := httptest.NewRequest(http.MethodGet, "/auth/auth0/callback", nil)
-		for _, c := range cookies {
-			verifyReq.AddCookie(c)
-		}
-		sess, err := store.Get(verifyReq, "auth-session")
-		if err != nil {
-			t.Fatalf("load session: %v", err)
-		}
-		if got, _ := sess.Values["state"].(string); got != redirectState {
-			t.Fatalf("session state = %q; want %q", got, redirectState)
-		}
-	})
+	req := httptest.NewRequest(http.MethodGet, "/app/home", nil)
+	req.AddCookie(cookie)
+	if !auth.isAuthenticated(req) {
+		t.Fatal("expected issued cookie to authenticate")
+	}
 
-	t.Run("session save error returns 500", func(t *testing.T) {
-		app := makeApp(failingSaveSessionStore{
-			base:    sessions.NewCookieStore([]byte("test-session-key")),
-			saveErr: errors.New("redis unavailable"),
-		})
-		req := httptest.NewRequest(http.MethodGet, "/auth/auth0", nil)
-		rr := httptest.NewRecorder()
-		app.routes().ServeHTTP(rr, req)
-		if rr.Code != http.StatusInternalServerError {
-			t.Fatalf("got status %d; want 500", rr.Code)
+	// Tampered signature must fail.
+	tampered := *cookie
+	tampered.Value = cookie.Value[:len(cookie.Value)-1] + "0"
+	if tampered.Value == cookie.Value {
+		tampered.Value = cookie.Value[:len(cookie.Value)-1] + "1"
+	}
+	tamperedReq := httptest.NewRequest(http.MethodGet, "/app/home", nil)
+	tamperedReq.AddCookie(&tampered)
+	if auth.isAuthenticated(tamperedReq) {
+		t.Fatal("expected tampered cookie to fail authentication")
+	}
+
+	// Wrong version or malformed value must fail.
+	for _, badVal := range []string{"", "v2.9999999999.abcd", "v1.notanumber.abcd", "v1.9999999999.nothex", "only.two"} {
+		badReq := httptest.NewRequest(http.MethodGet, "/app/home", nil)
+		badReq.AddCookie(&http.Cookie{Name: sessionCookieName, Value: badVal})
+		if auth.isAuthenticated(badReq) {
+			t.Fatalf("expected malformed cookie %q to fail", badVal)
 		}
-	})
+	}
+
+	// Rotating passcode invalidates old cookies immediately.
+	rotated := newPasscodeAuth("new-rotated-passcode", 90*24*time.Hour, true)
+	rotated.now = func() time.Time { return now }
+	if rotated.isAuthenticated(req) {
+		t.Fatal("expected old cookie to be invalidated after passcode rotation")
+	}
+
+	// Expired cookie must fail.
+	now = now.Add(90*24*time.Hour + time.Second)
+	if auth.isAuthenticated(req) {
+		t.Fatal("expected expired cookie to fail authentication")
+	}
 }
 
-func TestHandleCallbackValidatesStateSingleUseDoesNotLogRawStateAndRedirectsHome(t *testing.T) {
-	rawState := "super-secret-oauth-state-value"
-	store := sessions.NewCookieStore([]byte("test-session-key"))
+func TestPasscodeLoginFlowLogoutAndNoSecretLogging(t *testing.T) {
 	var logBuf bytes.Buffer
-	app := newTestApplication()
+	app := newPasscodeTestApp("dem-boys-2026", false)
 	app.logger = slog.New(slog.NewTextHandler(&logBuf, nil))
-	app.sessionStore = store
-	app.authManager = NewAuthManager()
-	app.authManager.providers["auth0"] = &OIDCProvider{
-		Name:     "auth0",
-		ClientID: "client-id",
-		Issuer:   "https://tenant.example.com/",
-		exchangeClaims: func(context.Context, string) (oidcUserClaims, error) {
-			return oidcUserClaims{
-				Sub:   "user-123",
-				Email: "alice@example.com",
-				Name:  "Alice",
-			}, nil
-		},
-	}
-
-	makeStateCookies := func(state string) []*http.Cookie {
-		r := httptest.NewRequest(http.MethodGet, "/auth/auth0", nil)
-		w := httptest.NewRecorder()
-		sess, _ := store.Get(r, "auth-session")
-		sess.Values["state"] = state
-		if err := sess.Save(r, w); err != nil {
-			t.Fatalf("save state cookie: %v", err)
-		}
-		return w.Result().Cookies()
-	}
-
-	t.Run("missing or mismatched state returns 401 and does not log raw state", func(t *testing.T) {
-		logBuf.Reset()
-		req := httptest.NewRequest(http.MethodGet, "/auth/auth0/callback?state="+url.QueryEscape(rawState)+"&code=abc", nil)
-		for _, c := range makeStateCookies("different-state") {
-			req.AddCookie(c)
-		}
-		rr := httptest.NewRecorder()
-		app.routes().ServeHTTP(rr, req)
-		if rr.Code != http.StatusUnauthorized {
-			t.Fatalf("got status %d; want 401", rr.Code)
-		}
-		if strings.Contains(logBuf.String(), rawState) {
-			t.Fatalf("logs leaked raw oauth state: %s", logBuf.String())
-		}
-	})
-
-	t.Run("valid callback clears state sets session redirects to /app/home and blocks replay", func(t *testing.T) {
-		logBuf.Reset()
-		cookies := makeStateCookies(rawState)
-		req := httptest.NewRequest(http.MethodGet, "/auth/auth0/callback?state="+url.QueryEscape(rawState)+"&code=valid-code", nil)
-		for _, c := range cookies {
-			req.AddCookie(c)
-		}
-		rr := httptest.NewRecorder()
-		app.routes().ServeHTTP(rr, req)
-		if rr.Code != http.StatusSeeOther {
-			t.Fatalf("got status %d; want 303 (body: %s)", rr.Code, rr.Body.String())
-		}
-		if got := rr.Header().Get("Location"); got != "/app/home" {
-			t.Fatalf("Location = %q; want /app/home", got)
-		}
-		if strings.Contains(logBuf.String(), rawState) {
-			t.Fatalf("logs leaked raw oauth state: %s", logBuf.String())
-		}
-
-		updatedCookies := rr.Result().Cookies()
-		verifyReq := httptest.NewRequest(http.MethodGet, "/app/home", nil)
-		for _, c := range updatedCookies {
-			verifyReq.AddCookie(c)
-		}
-		sess, err := store.Get(verifyReq, "auth-session")
-		if err != nil {
-			t.Fatalf("load session: %v", err)
-		}
-		if _, hasState := sess.Values["state"]; hasState {
-			t.Fatalf("expected oauth state to be deleted after use, got %v", sess.Values["state"])
-		}
-		if authed, _ := sess.Values["authenticated"].(bool); !authed {
-			t.Fatalf("expected authenticated=true in session")
-		}
-
-		// Replaying the same state with the updated session cookie must fail with 401.
-		replayReq := httptest.NewRequest(http.MethodGet, "/auth/auth0/callback?state="+url.QueryEscape(rawState)+"&code=valid-code", nil)
-		for _, c := range updatedCookies {
-			replayReq.AddCookie(c)
-		}
-		replayRR := httptest.NewRecorder()
-		app.routes().ServeHTTP(replayRR, replayReq)
-		if replayRR.Code != http.StatusUnauthorized {
-			t.Fatalf("replay got status %d; want 401", replayRR.Code)
-		}
-	})
-
-	t.Run("session save error returns 500", func(t *testing.T) {
-		baseStore := sessions.NewCookieStore([]byte("test-session-key"))
-		app.sessionStore = failingSaveSessionStore{
-			base:    baseStore,
-			saveErr: errors.New("redis write failed"),
-		}
-		seedReq := httptest.NewRequest(http.MethodGet, "/auth/auth0", nil)
-		seedRR := httptest.NewRecorder()
-		sess, _ := baseStore.Get(seedReq, "auth-session")
-		sess.Values["state"] = rawState
-		_ = sess.Save(seedReq, seedRR)
-
-		req := httptest.NewRequest(http.MethodGet, "/auth/auth0/callback?state="+url.QueryEscape(rawState)+"&code=valid-code", nil)
-		for _, c := range seedRR.Result().Cookies() {
-			req.AddCookie(c)
-		}
-		rr := httptest.NewRecorder()
-		app.routes().ServeHTTP(rr, req)
-		if rr.Code != http.StatusInternalServerError {
-			t.Fatalf("got status %d; want 500", rr.Code)
-		}
-	})
-
-	// Silence unused import guard if logger is swapped later.
-	_ = io.Discard
-}
-
-func TestHandleLogoutClearsSessionAndUsesProviderConfig(t *testing.T) {
-	t.Run("uses configured provider issuer and client id without env vars", func(t *testing.T) {
-		t.Setenv("AUTH0_DOMAIN", "wrong-env-domain.example.com")
-		t.Setenv("AUTH0_CLIENT_ID", "wrong-env-client")
-
-		store := sessions.NewCookieStore([]byte("test-session-key"))
-		app := newTestApplication()
-		app.sessionStore = store
-		app.config.auth.baseCallbackURL = "https://archive.example.com"
-		app.config.auth.providers = map[string]ProviderConfig{
-			"auth0": {
-				Name:     "auth0",
-				ClientID: "cfg-client-id",
-				ExtraConfig: map[string]string{
-					"issuer": "https://cfg-tenant.example.com/",
-				},
-			},
-		}
-
-		seedReq := httptest.NewRequest(http.MethodGet, "/", nil)
-		seedRR := httptest.NewRecorder()
-		sess, _ := store.Get(seedReq, "auth-session")
-		sess.Values["authenticated"] = true
-		_ = sess.Save(seedReq, seedRR)
-
-		req := httptest.NewRequest(http.MethodGet, "/auth/auth0/logout", nil)
-		for _, c := range seedRR.Result().Cookies() {
-			req.AddCookie(c)
-		}
-		rr := httptest.NewRecorder()
-		app.routes().ServeHTTP(rr, req)
-
-		if rr.Code != http.StatusSeeOther {
-			t.Fatalf("got status %d; want 303", rr.Code)
-		}
-		want := "https://cfg-tenant.example.com/oidc/logout?client_id=cfg-client-id&post_logout_redirect_uri=https%3A%2F%2Farchive.example.com"
-		if got := rr.Header().Get("Location"); got != want {
-			t.Fatalf("Location = %q; want %q", got, want)
-		}
-		verifyReq := httptest.NewRequest(http.MethodGet, "/", nil)
-		for _, c := range rr.Result().Cookies() {
-			verifyReq.AddCookie(c)
-		}
-		afterSess, _ := store.Get(verifyReq, "auth-session")
-		if authed, _ := afterSess.Values["authenticated"].(bool); authed {
-			t.Fatal("expected session authenticated flag to be cleared")
-		}
-	})
-
-	t.Run("falls back to root when issuer or client id unset", func(t *testing.T) {
-		app := newTestApplication()
-		app.config.auth.baseCallbackURL = "https://archive.example.com"
-		app.config.auth.providers = map[string]ProviderConfig{
-			"auth0": {Name: "auth0", ExtraConfig: map[string]string{"issuer": "https://"}},
-		}
-		req := httptest.NewRequest(http.MethodGet, "/auth/auth0/logout", nil)
-		rr := httptest.NewRecorder()
-		app.routes().ServeHTTP(rr, req)
-		if rr.Code != http.StatusSeeOther || rr.Header().Get("Location") != "/" {
-			t.Fatalf("got (%d, %q); want (303, /)", rr.Code, rr.Header().Get("Location"))
-		}
-	})
-
-	t.Run("unknown provider returns 404", func(t *testing.T) {
-		app := newTestApplication()
-		req := httptest.NewRequest(http.MethodGet, "/auth/unknown/logout", nil)
-		rr := httptest.NewRecorder()
-		app.routes().ServeHTTP(rr, req)
-		if rr.Code != http.StatusNotFound {
-			t.Fatalf("got status %d; want 404", rr.Code)
-		}
-	})
-}
-
-func TestOIDCProviderFullFlowWithLocalIssuer(t *testing.T) {
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatalf("GenerateKey: %v", err)
-	}
-	const kid = "test-kid-1"
-	const clientID = "local-client-id"
-	const clientSecret = "local-client-secret"
-
-	var mu sync.Mutex
-	codes := make(map[string]bool)
-	var oidcSrv *httptest.Server
-	oidcSrv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		issuer := oidcSrv.URL
-		w.Header().Set("Content-Type", "application/json")
-		switch r.URL.Path {
-		case "/.well-known/openid-configuration":
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"issuer":                                issuer,
-				"authorization_endpoint":                issuer + "/authorize",
-				"token_endpoint":                        issuer + "/oauth/token",
-				"jwks_uri":                              issuer + "/jwks",
-				"end_session_endpoint":                  issuer + "/oidc/logout",
-				"id_token_signing_alg_values_supported": []string{"RS256"},
-				"response_types_supported":              []string{"code"},
-				"subject_types_supported":               []string{"public"},
-			})
-		case "/jwks":
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"keys": []map[string]any{{
-					"kty": "RSA",
-					"kid": kid,
-					"alg": "RS256",
-					"use": "sig",
-					"n":   base64.RawURLEncoding.EncodeToString(key.PublicKey.N.Bytes()),
-					"e":   base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.PublicKey.E)).Bytes()),
-				}},
-			})
-		case "/authorize":
-			redirectURI := r.URL.Query().Get("redirect_uri")
-			state := r.URL.Query().Get("state")
-			code := "code-123"
-			mu.Lock()
-			codes[code] = true
-			mu.Unlock()
-			u, _ := url.Parse(redirectURI)
-			q := u.Query()
-			q.Set("code", code)
-			q.Set("state", state)
-			u.RawQuery = q.Encode()
-			http.Redirect(w, r, u.String(), http.StatusFound)
-		case "/oauth/token":
-			_ = r.ParseForm()
-			code := r.Form.Get("code")
-			mu.Lock()
-			valid := codes[code]
-			delete(codes, code)
-			mu.Unlock()
-			if !valid {
-				w.WriteHeader(http.StatusBadRequest)
-				_, _ = w.Write([]byte(`{"error":"invalid_grant"}`))
-				return
-			}
-			now := time.Now().Unix()
-			hdr, _ := json.Marshal(map[string]string{"alg": "RS256", "typ": "JWT", "kid": kid})
-			claims, _ := json.Marshal(map[string]any{
-				"iss":   issuer,
-				"aud":   clientID,
-				"sub":   "oidc-user-1",
-				"email": "tester@example.local",
-				"name":  "Local Tester",
-				"iat":   now,
-				"exp":   now + 3600,
-			})
-			signingInput := base64.RawURLEncoding.EncodeToString(hdr) + "." + base64.RawURLEncoding.EncodeToString(claims)
-			sum := sha256.Sum256([]byte(signingInput))
-			sig, err := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, sum[:])
-			if err != nil {
-				t.Fatalf("SignPKCS1v15: %v", err)
-			}
-			idToken := signingInput + "." + base64.RawURLEncoding.EncodeToString(sig)
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"access_token": "tok-123",
-				"token_type":   "Bearer",
-				"expires_in":   3600,
-				"id_token":     idToken,
-			})
-		case "/oidc/logout":
-			http.Redirect(w, r, r.URL.Query().Get("post_logout_redirect_uri"), http.StatusFound)
-		default:
-			w.WriteHeader(http.StatusNotFound)
-		}
-	}))
-	defer oidcSrv.Close()
-
-	app := newTestApplication()
-	app.sessionStore = sessions.NewCookieStore([]byte("oidc-flow-test-key"))
-	app.authManager = NewAuthManager()
-	app.config.auth.baseCallbackURL = "http://127.0.0.1:4000"
-	provCfg := ProviderConfig{
-		Name:            "auth0",
-		ClientID:        clientID,
-		ClientSecret:    clientSecret,
-		Scopes:          []string{"openid", "profile", "email"},
-		BaseCallbackURL: app.config.auth.baseCallbackURL,
-		ExtraConfig:     map[string]string{"issuer": oidcSrv.URL},
-	}
-	app.config.auth.providers = map[string]ProviderConfig{"auth0": provCfg}
-	if err := app.authManager.RegisterProvider(context.Background(), provCfg); err != nil {
-		t.Fatalf("RegisterProvider: %v", err)
-	}
 	handler := app.routes()
 
-	// Step 1: /auth/auth0 redirects to local mock /authorize with state and sets cookie.
-	authReq := httptest.NewRequest(http.MethodGet, "/auth/auth0", nil)
-	authRR := httptest.NewRecorder()
-	handler.ServeHTTP(authRR, authReq)
-	if authRR.Code != http.StatusTemporaryRedirect {
-		t.Fatalf("/auth/auth0 status = %d; want 307", authRR.Code)
+	// Unauthenticated GET / renders passcode form with X-Robots-Tag.
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/", nil))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("GET / status = %d; want 200", rr.Code)
 	}
-	authzResp, err := (&http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Get(authRR.Header().Get("Location"))
-	if err != nil {
-		t.Fatalf("GET mock /authorize: %v", err)
+	if got := rr.Header().Get("X-Robots-Tag"); got != "noindex, nofollow" {
+		t.Fatalf("X-Robots-Tag = %q; want noindex, nofollow", got)
 	}
-	_ = authzResp.Body.Close()
-	if authzResp.StatusCode != http.StatusFound {
-		t.Fatalf("mock /authorize status = %d; want 302", authzResp.StatusCode)
+	if !strings.Contains(rr.Body.String(), "Enter the league passcode to continue") {
+		t.Fatalf("login page missing passcode prompt: %s", rr.Body.String())
 	}
 
-	// Step 2: /auth/auth0/callback exchanges code, verifies RS256 ID token, sets authenticated session.
-	cbURL, _ := url.Parse(authzResp.Header.Get("Location"))
-	cbReq := httptest.NewRequest(http.MethodGet, cbURL.RequestURI(), nil)
-	for _, c := range authRR.Result().Cookies() {
-		cbReq.AddCookie(c)
+	// Wrong passcode returns 401 and never logs the submitted secret.
+	wrongRR := submitPasscode(handler, "SUPER_WRONG_PASSCODE_999", "/app/drafts?id=sleeper:3", "203.0.113.10:1234", "")
+	if wrongRR.Code != http.StatusUnauthorized {
+		t.Fatalf("wrong passcode status = %d; want 401", wrongRR.Code)
 	}
-	cbRR := httptest.NewRecorder()
-	handler.ServeHTTP(cbRR, cbReq)
-	if cbRR.Code != http.StatusSeeOther || cbRR.Header().Get("Location") != "/app/home" {
-		t.Fatalf("callback = (%d, %q); want (303, /app/home) body=%s", cbRR.Code, cbRR.Header().Get("Location"), cbRR.Body.String())
+	if !strings.Contains(wrongRR.Body.String(), "Incorrect league passcode.") {
+		t.Fatalf("wrong passcode response missing error alert")
+	}
+	if strings.Contains(logBuf.String(), "SUPER_WRONG_PASSCODE_999") {
+		t.Fatalf("log output leaked submitted passcode: %s", logBuf.String())
 	}
 
-	// Step 3: /auth/auth0/logout clears session and redirects to mock /oidc/logout.
-	logoutReq := httptest.NewRequest(http.MethodGet, "/auth/auth0/logout", nil)
-	for _, c := range cbRR.Result().Cookies() {
-		logoutReq.AddCookie(c)
+	// Valid passcode sets cookie and redirects to sanitized next path.
+	okRR := submitPasscode(handler, "dem-boys-2026", "/app/drafts?id=sleeper:3", "203.0.113.10:1234", "")
+	if okRR.Code != http.StatusSeeOther || okRR.Header().Get("Location") != "/app/drafts?id=sleeper:3" {
+		t.Fatalf("valid login got (%d, %q); want (303, /app/drafts?id=sleeper:3)", okRR.Code, okRR.Header().Get("Location"))
 	}
+	cookies := okRR.Result().Cookies()
+	if len(cookies) != 1 || cookies[0].Name != sessionCookieName {
+		t.Fatalf("expected single %s cookie, got %+v", sessionCookieName, cookies)
+	}
+
+	// Authenticated GET / redirects straight to /app/home.
+	authedRootReq := httptest.NewRequest(http.MethodGet, "/", nil)
+	authedRootReq.AddCookie(cookies[0])
+	authedRootRR := httptest.NewRecorder()
+	handler.ServeHTTP(authedRootRR, authedRootReq)
+	if authedRootRR.Code != http.StatusSeeOther || authedRootRR.Header().Get("Location") != "/app/home" {
+		t.Fatalf("authenticated GET / got (%d, %q); want (303, /app/home)", authedRootRR.Code, authedRootRR.Header().Get("Location"))
+	}
+
+	// POST /logout clears the cookie and redirects to /.
+	logoutReq := httptest.NewRequest(http.MethodPost, "/logout", nil)
+	logoutReq.AddCookie(cookies[0])
 	logoutRR := httptest.NewRecorder()
 	handler.ServeHTTP(logoutRR, logoutReq)
-	wantLogout := oidcSrv.URL + "/oidc/logout?client_id=" + clientID + "&post_logout_redirect_uri=" + url.QueryEscape(app.config.auth.baseCallbackURL)
-	if logoutRR.Code != http.StatusSeeOther || logoutRR.Header().Get("Location") != wantLogout {
-		t.Fatalf("logout = (%d, %q); want (303, %q)", logoutRR.Code, logoutRR.Header().Get("Location"), wantLogout)
+	if logoutRR.Code != http.StatusSeeOther || logoutRR.Header().Get("Location") != "/" {
+		t.Fatalf("POST /logout got (%d, %q); want (303, /)", logoutRR.Code, logoutRR.Header().Get("Location"))
 	}
+	logoutCookies := logoutRR.Result().Cookies()
+	if len(logoutCookies) != 1 || logoutCookies[0].MaxAge != -1 {
+		t.Fatalf("expected cleared cookie on logout, got %+v", logoutCookies)
+	}
+}
+
+func TestPasscodeRateLimiterBlocksAfterMaxFailuresAndResetsOnSuccess(t *testing.T) {
+	now := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
+	app := newPasscodeTestApp("correct-pass", false)
+	app.auth.now = func() time.Time { return now }
+	handler := app.routes()
+
+	for i := 0; i < loginRateLimitMaxFailures; i++ {
+		rr := submitPasscode(handler, "bad", "", "198.51.100.1:5000", "203.0.113.50")
+		if rr.Code != http.StatusUnauthorized {
+			t.Fatalf("attempt %d: status = %d; want 401", i+1, rr.Code)
+		}
+	}
+
+	// Even the right passcode is blocked with 429 once the IP hits the threshold.
+	blockedRR := submitPasscode(handler, "correct-pass", "", "198.51.100.1:5000", "203.0.113.50")
+	if blockedRR.Code != http.StatusTooManyRequests {
+		t.Fatalf("blocked attempt status = %d; want 429", blockedRR.Code)
+	}
+	if blockedRR.Header().Get("Retry-After") == "" {
+		t.Fatal("expected Retry-After header on 429")
+	}
+
+	// Different X-Real-IP is unaffected and resets its own entry on success.
+	otherRR := submitPasscode(handler, "correct-pass", "", "198.51.100.1:5000", "203.0.113.51")
+	if otherRR.Code != http.StatusSeeOther {
+		t.Fatalf("other IP status = %d; want 303", otherRR.Code)
+	}
+
+	// After the window expires, the previously blocked IP can log in again.
+	now = now.Add(loginRateLimitWindow + time.Second)
+	afterWindowRR := submitPasscode(handler, "correct-pass", "", "198.51.100.1:5000", "203.0.113.50")
+	if afterWindowRR.Code != http.StatusSeeOther {
+		t.Fatalf("post-window status = %d; want 303", afterWindowRR.Code)
+	}
+}
+
+func TestPasscodeCrossOriginProtectionBlocksForeignPost(t *testing.T) {
+	app := newPasscodeTestApp("correct-pass", false)
+	handler := app.routes()
+
+	for _, path := range []string{"/login", "/logout"} {
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader("passcode=correct-pass"))
+		req.Host = "demboys.litts.xyz"
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Origin", "https://evil.example.com")
+		req.Header.Set("Sec-Fetch-Site", "cross-site")
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+		if rr.Code != http.StatusForbidden {
+			t.Fatalf("cross-site POST %s status = %d; want 403", path, rr.Code)
+		}
+	}
+}
+
+func TestSanitizeNextPathRejectsOpenRedirects(t *testing.T) {
+	cases := map[string]string{
+		"":                         "",
+		"/":                        "",
+		"/app":                     "/app",
+		"/app/home":                "/app/home",
+		"/app/drafts?id=sleeper:3": "/app/drafts?id=sleeper:3",
+		"/app/players?pos=WR":      "/app/players?pos=WR",
+		"//evil.example.com/app":   "",
+		"https://evil.example.com": "",
+		"/app\\evil":               "",
+		"/app/home\r\nEvil: 1":     "",
+		"/application":             "",
+		"/login":                   "",
+	}
+	for input, want := range cases {
+		if got := sanitizeNextPath(input); got != want {
+			t.Fatalf("sanitizeNextPath(%q) = %q; want %q", input, got, want)
+		}
+	}
+}
+
+func TestDemoModeAndRobotsAndPrivateAPIGating(t *testing.T) {
+	t.Run("private mode gates JSON league APIs and disallows robots", func(t *testing.T) {
+		app := newPasscodeTestApp("secret", false)
+		handler := app.routes()
+
+		robotsRR := httptest.NewRecorder()
+		handler.ServeHTTP(robotsRR, httptest.NewRequest(http.MethodGet, "/robots.txt", nil))
+		if robotsRR.Code != http.StatusOK || !strings.Contains(robotsRR.Body.String(), "Disallow: /") {
+			t.Fatalf("private /robots.txt = (%d, %q)", robotsRR.Code, robotsRR.Body.String())
+		}
+
+		for _, path := range []string{
+			"/api/v1/leagues",
+			"/api/v1/leagues/7/teams/42",
+			"/v1/leagues",
+			"/v1/leagues/7/teams/42",
+		} {
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, path, nil))
+			if rr.Code != http.StatusUnauthorized {
+				t.Fatalf("unauthenticated %s status = %d; want 401", path, rr.Code)
+			}
+			if ct := rr.Header().Get("Content-Type"); ct != "application/json" {
+				t.Fatalf("unauthenticated %s Content-Type = %q; want application/json", path, ct)
+			}
+		}
+	})
+
+	t.Run("demo mode bypasses auth, opens API, hides diagnostics, allows robots", func(t *testing.T) {
+		app := newPasscodeTestApp("", true)
+		app.teamByID = &teamByIDStub{}
+		handler := app.routes()
+
+		rootRR := httptest.NewRecorder()
+		handler.ServeHTTP(rootRR, httptest.NewRequest(http.MethodGet, "/", nil))
+		if rootRR.Code != http.StatusSeeOther || rootRR.Header().Get("Location") != "/app/home" {
+			t.Fatalf("demo GET / = (%d, %q); want (303, /app/home)", rootRR.Code, rootRR.Header().Get("Location"))
+		}
+		if got := rootRR.Header().Get("X-Robots-Tag"); got != "" {
+			t.Fatalf("demo mode should omit X-Robots-Tag, got %q", got)
+		}
+
+		robotsRR := httptest.NewRecorder()
+		handler.ServeHTTP(robotsRR, httptest.NewRequest(http.MethodGet, "/robots.txt", nil))
+		if robotsRR.Code != http.StatusOK || !strings.Contains(robotsRR.Body.String(), "Allow: /") {
+			t.Fatalf("demo /robots.txt = (%d, %q)", robotsRR.Code, robotsRR.Body.String())
+		}
+
+		diagRR := httptest.NewRecorder()
+		handler.ServeHTTP(diagRR, httptest.NewRequest(http.MethodGet, "/app/diagnostics/sleeper", nil))
+		if diagRR.Code != http.StatusNotFound {
+			t.Fatalf("demo /app/diagnostics/sleeper status = %d; want 404", diagRR.Code)
+		}
+
+		rulesRR := httptest.NewRecorder()
+		handler.ServeHTTP(rulesRR, httptest.NewRequest(http.MethodGet, "/app/rules", nil))
+		if rulesRR.Code != http.StatusOK {
+			t.Fatalf("demo /app/rules status = %d; want 200", rulesRR.Code)
+		}
+		body := rulesRR.Body.String()
+		if !strings.Contains(body, "Demo Mode") {
+			t.Fatal("demo shell missing Demo Mode banner")
+		}
+		if strings.Contains(body, `action="/logout"`) {
+			t.Fatal("demo shell should omit Logout form")
+		}
+
+		apiRR := httptest.NewRecorder()
+		handler.ServeHTTP(apiRR, httptest.NewRequest(http.MethodGet, "/api/v1/leagues/7/teams/42", nil))
+		if apiRR.Code != http.StatusNotFound {
+			// Stub has LeagueID=0 vs 7, proving auth passed and handler ran.
+			t.Fatalf("demo /api/v1/leagues/7/teams/42 status = %d; want 404 from handler (not 401)", apiRR.Code)
+		}
+	})
 }

@@ -48,16 +48,6 @@ func (app *application) readWeekParam(r *http.Request) (int64, error) {
 	return id, nil
 }
 
-func (app *application) readProviderParam(r *http.Request) (string, error) {
-	params := httprouter.ParamsFromContext(r.Context())
-	provider := params.ByName("provider")
-
-	if provider == "" {
-		return "", errors.New("no provider specified")
-	}
-	return provider, nil
-}
-
 func (app *application) writeJSON(w http.ResponseWriter, status int, data envelope, headers http.Header) error {
 	js, err := json.MarshalIndent(data, "", "\t")
 	if err != nil {
@@ -137,8 +127,9 @@ type sleeperSyncConfig struct {
 type envConfig struct {
 	sleeperLeagueID           string
 	sleeperMainLeagueID       string
-	auth0IssuerURL            string
-	baseCallbackURL           string
+	demoMode                  bool
+	leaguePasscode            string
+	sessionMaxAge             time.Duration
 	port                      int
 	env                       string
 	ownerAliases              map[string]string
@@ -149,9 +140,6 @@ type envConfig struct {
 	dbMaxOpenConns            int
 	dbMaxIdleConns            int
 	dbMaxIdleTime             time.Duration
-	redisAddr                 string
-	redisPassword             string
-	redisDB                   int
 	espnPositionLookupEnabled bool
 	statsCacheTTL             time.Duration
 }
@@ -171,10 +159,6 @@ func loadEnvironmentFrom(getenv func(string) string) (envConfig, error) {
 		log.Println("WARNING: SLEEPER_LEAGUE_ID environment variable not set; live draft time lookup will be skipped")
 	}
 	cfg.sleeperMainLeagueID = strings.TrimSpace(getenv("SLEEPER_MAIN_LEAGUE_ID"))
-	cfg.baseCallbackURL = getenv("BASE_CALLBACK_URL")
-	if cfg.baseCallbackURL == "" {
-		return envConfig{}, errors.New("BASE_CALLBACK_URL environment variable not set")
-	}
 
 	port, err := strconv.Atoi(getenv("PORT"))
 	if err != nil {
@@ -185,6 +169,31 @@ func loadEnvironmentFrom(getenv func(string) string) (envConfig, error) {
 	cfg.env = getenv("ENV")
 	if cfg.env == "" {
 		return envConfig{}, errors.New("ENV environment variable not set")
+	}
+
+	if raw := strings.TrimSpace(getenv("DEMO_MODE")); raw != "" {
+		parsed, err := strconv.ParseBool(raw)
+		if err != nil {
+			return envConfig{}, fmt.Errorf("invalid DEMO_MODE: %w", err)
+		}
+		cfg.demoMode = parsed
+	}
+
+	cfg.leaguePasscode = strings.TrimSpace(getenv("LEAGUE_PASSCODE"))
+	if !cfg.demoMode && cfg.leaguePasscode == "" {
+		return envConfig{}, errors.New("LEAGUE_PASSCODE environment variable must be set when DEMO_MODE is false")
+	}
+
+	cfg.sessionMaxAge = defaultSessionMaxAge
+	if raw := strings.TrimSpace(getenv("SESSION_MAX_AGE")); raw != "" {
+		parsed, err := time.ParseDuration(raw)
+		if err != nil {
+			return envConfig{}, fmt.Errorf("invalid SESSION_MAX_AGE: %w", err)
+		}
+		if parsed <= 0 {
+			return envConfig{}, errors.New("invalid SESSION_MAX_AGE: must be positive")
+		}
+		cfg.sessionMaxAge = parsed
 	}
 
 	ownerAliases, err := parseOwnerAliasesJSON(getenv("OWNER_ALIASES_JSON"))
@@ -222,14 +231,6 @@ func loadEnvironmentFrom(getenv func(string) string) (envConfig, error) {
 	}
 	cfg.dbMaxIdleTime = dbMaxIdleTime
 
-	cfg.redisAddr = getenv("REDIS_ADDR")
-	cfg.redisPassword = getenv("REDIS_PASSWORD")
-	redisDB, err := strconv.Atoi(getenv("REDIS_DB"))
-	if err != nil {
-		return envConfig{}, errors.New("failed to convert REDIS_DB to int")
-	}
-	cfg.redisDB = redisDB
-
 	espnPositionLookupEnabled := true
 	if raw := strings.TrimSpace(getenv("ESPN_POSITION_LOOKUP_ENABLED")); raw != "" {
 		parsed, err := strconv.ParseBool(raw)
@@ -257,29 +258,12 @@ func loadEnvironmentFrom(getenv func(string) string) (envConfig, error) {
 	if err != nil {
 		return envConfig{}, err
 	}
+	if cfg.demoMode && syncCfg.enabled {
+		return envConfig{}, errors.New("SLEEPER_SYNC_ENABLED cannot be enabled when DEMO_MODE=true")
+	}
 	cfg.sleeperSync = syncCfg
 
-	if rawIssuer := strings.TrimSpace(getenv("AUTH0_ISSUER_URL")); rawIssuer != "" {
-		parsed, err := url.Parse(rawIssuer)
-		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
-			return envConfig{}, errors.New("invalid AUTH0_ISSUER_URL: must be a valid http or https URL")
-		}
-		if strings.EqualFold(cfg.env, "production") && parsed.Scheme != "https" {
-			return envConfig{}, errors.New("invalid AUTH0_ISSUER_URL: https scheme is required in production")
-		}
-		cfg.auth0IssuerURL = rawIssuer
-	} else if domain := strings.TrimSpace(getenv("AUTH0_DOMAIN")); domain != "" {
-		cfg.auth0IssuerURL = fmt.Sprintf("https://%s/", domain)
-	} else {
-		cfg.auth0IssuerURL = "https:///"
-	}
-
 	return cfg, nil
-}
-
-func (app *application) invalidAuthenticationTokenResponse(w http.ResponseWriter, r *http.Request) {
-	message := "invalid or missing authentication token"
-	app.errorResponse(w, r, http.StatusUnauthorized, message)
 }
 
 // NewNullString converts a string to sql.NullString

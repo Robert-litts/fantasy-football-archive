@@ -1,333 +1,357 @@
 package main
 
 import (
-	"context"
-	"crypto/rand"
+	"bytes"
+	"crypto/hmac"
+	"crypto/sha256"
 	"crypto/subtle"
-	"encoding/base64"
+	"encoding/hex"
 	"errors"
-	"fmt"
+	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 
-	"github.com/coreos/go-oidc/v3/oidc"
-	"golang.org/x/oauth2"
+	"github.com/Robert-litts/fantasy-football-archive/templates"
 )
 
-type oidcUserClaims struct {
-	Email    string `json:"email"`
-	Sub      string `json:"sub"`
-	Name     string `json:"name"`
-	Nickname string `json:"nickname"`
+const (
+	sessionCookieName         = "ffa_session"
+	sessionCookieVersion      = "v1"
+	defaultSessionMaxAge      = 90 * 24 * time.Hour
+	loginRateLimitMaxFailures = 10
+	loginRateLimitWindow      = 15 * time.Minute
+	loginRateLimitMaxIPs      = 4096
+)
+
+type rateLimitEntry struct {
+	failures []time.Time
 }
 
-type OIDCProvider struct {
-	Provider       *oidc.Provider
-	Config         oauth2.Config
-	Verifier       *oidc.IDTokenVerifier
-	Name           string
-	ClientID       string
-	ClientSecret   string
-	Issuer         string
-	exchangeClaims func(context.Context, string) (oidcUserClaims, error)
+type loginRateLimiter struct {
+	mu          sync.Mutex
+	maxFailures int
+	window      time.Duration
+	maxIPs      int
+	entries     map[string]rateLimitEntry
 }
 
-func (p *OIDCProvider) exchangeAndVerify(ctx context.Context, code string) (oidcUserClaims, error) {
-	if p.exchangeClaims != nil {
-		return p.exchangeClaims(ctx, code)
+func newLoginRateLimiter(maxFailures int, window time.Duration, maxIPs int) *loginRateLimiter {
+	return &loginRateLimiter{
+		maxFailures: maxFailures,
+		window:      window,
+		maxIPs:      maxIPs,
+		entries:     make(map[string]rateLimitEntry),
 	}
+}
 
-	oauth2Token, err := p.Config.Exchange(ctx, code)
-	if err != nil {
-		return oidcUserClaims{}, err
-	}
-
-	rawIDToken, ok := oauth2Token.Extra("id_token").(string)
+func (l *loginRateLimiter) pruneEntry(ip string, cutoff time.Time) []time.Time {
+	entry, ok := l.entries[ip]
 	if !ok {
-		return oidcUserClaims{}, errors.New("no id_token in token response")
+		return nil
 	}
-
-	idToken, err := p.Verifier.Verify(ctx, rawIDToken)
-	if err != nil {
-		return oidcUserClaims{}, err
+	kept := entry.failures[:0]
+	for _, ts := range entry.failures {
+		if ts.After(cutoff) {
+			kept = append(kept, ts)
+		}
 	}
-
-	var claims oidcUserClaims
-	if err := idToken.Claims(&claims); err != nil {
-		return oidcUserClaims{}, err
+	if len(kept) == 0 {
+		delete(l.entries, ip)
+		return nil
 	}
-	return claims, nil
+	entry.failures = kept
+	l.entries[ip] = entry
+	return kept
 }
 
-type AuthManager struct {
-	providers map[string]*OIDCProvider
-	mu        sync.RWMutex
+func (l *loginRateLimiter) allow(ip string, now time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	cutoff := now.Add(-l.window)
+	failures := l.pruneEntry(ip, cutoff)
+	return len(failures) < l.maxFailures
 }
 
-func NewAuthManager() *AuthManager {
-	return &AuthManager{
-		providers: make(map[string]*OIDCProvider),
-		mu:        sync.RWMutex{},
-	}
-}
+func (l *loginRateLimiter) recordFailure(ip string, now time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 
-func dedupeScopes(base, extra []string) []string {
-	seen := make(map[string]struct{}, len(base)+len(extra))
-	out := make([]string, 0, len(base)+len(extra))
-	for _, group := range [][]string{base, extra} {
-		for _, scope := range group {
-			scope = strings.TrimSpace(scope)
-			if scope == "" {
-				continue
+	cutoff := now.Add(-l.window)
+	failures := l.pruneEntry(ip, cutoff)
+	if failures == nil && len(l.entries) >= l.maxIPs {
+		// Sweep expired entries first; if still full, evict the stalest IP.
+		for k := range l.entries {
+			l.pruneEntry(k, cutoff)
+		}
+		if len(l.entries) >= l.maxIPs {
+			var oldestIP string
+			var oldestTime time.Time
+			for k, v := range l.entries {
+				latest := v.failures[len(v.failures)-1]
+				if oldestIP == "" || latest.Before(oldestTime) {
+					oldestIP = k
+					oldestTime = latest
+				}
 			}
-			if _, ok := seen[scope]; ok {
-				continue
+			if oldestIP != "" {
+				delete(l.entries, oldestIP)
 			}
-			seen[scope] = struct{}{}
-			out = append(out, scope)
 		}
 	}
-	return out
+	failures = append(failures, now)
+	l.entries[ip] = rateLimitEntry{failures: failures}
 }
 
-func (am *AuthManager) RegisterProvider(ctx context.Context, config ProviderConfig) error {
-
-	if am == nil {
-		return fmt.Errorf("AuthManager is nil")
-	}
-	if am.providers == nil {
-		am.providers = make(map[string]*OIDCProvider)
-	}
-	am.mu.Lock()
-	defer am.mu.Unlock()
-
-	provider, err := oidc.NewProvider(ctx, config.ExtraConfig["issuer"])
-	if err != nil {
-		return fmt.Errorf("failed to initialize provider: %w", err)
-	}
-
-	oidcConfig := &oidc.Config{
-		ClientID: config.ClientID,
-	}
-
-	// Configure the OAuth2 config
-	oauth2Config := oauth2.Config{
-		ClientID:     config.ClientID,
-		ClientSecret: config.ClientSecret,
-		RedirectURL:  fmt.Sprintf("%s/auth/%s/callback", config.BaseCallbackURL, config.Name),
-		Endpoint:     provider.Endpoint(),
-		Scopes:       dedupeScopes([]string{oidc.ScopeOpenID, "profile", "email"}, config.Scopes),
-	}
-
-	am.providers[config.Name] = &OIDCProvider{
-		Provider:     provider,
-		Config:       oauth2Config,
-		Verifier:     provider.Verifier(oidcConfig),
-		Name:         config.Name,
-		ClientID:     config.ClientID,
-		ClientSecret: config.ClientSecret,
-		Issuer:       config.ExtraConfig["issuer"],
-	}
-
-	return nil
+func (l *loginRateLimiter) reset(ip string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.entries, ip)
 }
 
-func generateState() (string, error) {
-	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	return base64.URLEncoding.EncodeToString(b), nil
-}
-
-func (a *application) HandleAuth(w http.ResponseWriter, r *http.Request) {
-	if a.authManager == nil {
-		a.serverErrorResponse(w, r, errors.New("auth manager is not configured"))
-		return
-	}
-
-	provider, err := a.readProviderParam(r)
-	if err != nil {
-		a.notFoundResponse(w, r)
-		return
-	}
-
-	a.authManager.mu.RLock()
-	p, exists := a.authManager.providers[provider]
-	a.authManager.mu.RUnlock()
-
-	if !exists {
-		a.notFoundResponse(w, r)
-		return
-	}
-
-	state, err := generateState()
-	if err != nil {
-		a.serverErrorResponse(w, r, err)
-		return
-	}
-
-	// Store state in session
-	session, err := a.sessionStore.Get(r, "auth-session")
-	if err != nil {
-		a.logger.Warn("failed to load session during auth initiation", "error", err)
-	}
-	if session == nil {
-		a.serverErrorResponse(w, r, errors.New("failed to initialize session"))
-		return
-	}
-	session.Values["state"] = state
-	if err := session.Save(r, w); err != nil {
-		a.serverErrorResponse(w, r, err)
-		return
-	}
-
-	authURL := p.Config.AuthCodeURL(state)
-	http.Redirect(w, r, authURL, http.StatusTemporaryRedirect)
-}
-
-func (a *application) HandleCallback(w http.ResponseWriter, r *http.Request) {
-	if a.authManager == nil {
-		a.serverErrorResponse(w, r, errors.New("auth manager is not configured"))
-		return
-	}
-
-	provider, err := a.readProviderParam(r)
-	if err != nil {
-		a.notFoundResponse(w, r)
-		return
-	}
-
-	gotState := r.URL.Query().Get("state")
-	code := r.URL.Query().Get("code")
-	a.logger.Info("auth callback received",
-		"provider", provider,
-		"has_state", gotState != "",
-		"has_code", code != "")
-
-	a.authManager.mu.RLock()
-	p, exists := a.authManager.providers[provider]
-	a.authManager.mu.RUnlock()
-
-	if !exists {
-		a.logger.Error("provider not found", "provider", provider)
-		a.notFoundResponse(w, r)
-		return
-	}
-
-	// Verify state using constant-time comparison and enforce single-use.
-	session, err := a.sessionStore.Get(r, "auth-session")
-	if err != nil {
-		a.logger.Warn("failed to load session during auth callback", "error", err)
-	}
-	if session == nil {
-		a.invalidAuthenticationTokenResponse(w, r)
-		return
-	}
-	expectedState, ok := session.Values["state"].(string)
-	if !ok || expectedState == "" || gotState == "" || subtle.ConstantTimeCompare([]byte(gotState), []byte(expectedState)) != 1 {
-		a.invalidAuthenticationTokenResponse(w, r)
-		return
-	}
-	delete(session.Values, "state")
-
-	if code == "" {
-		if saveErr := session.Save(r, w); saveErr != nil {
-			a.logger.Warn("failed to clear used oauth state", "error", saveErr)
-		}
-		a.invalidAuthenticationTokenResponse(w, r)
-		return
-	}
-
-	// Exchange code for token and verify ID token claims.
-	claims, err := p.exchangeAndVerify(r.Context(), code)
-	if err != nil {
-		if saveErr := session.Save(r, w); saveErr != nil {
-			a.logger.Warn("failed to clear used oauth state", "error", saveErr)
-		}
-		a.logger.Error("token exchange failed",
-			"error", err,
-			"provider", provider,
-			"error_type", fmt.Sprintf("%T", err))
-
-		var oauthError *oauth2.RetrieveError
-		if errors.As(err, &oauthError) {
-			a.logger.Error("oauth2 retrieve error details",
-				"status_code", oauthError.Response.StatusCode,
-				"body", string(oauthError.Body))
-		}
-		a.serverErrorResponse(w, r, err)
-		return
-	}
-
-	// Store user info in session
-	session.Values["user_id"] = claims.Sub
-	session.Values["email"] = claims.Email
-	session.Values["name"] = claims.Name
-	session.Values["provider"] = provider
-	session.Values["authenticated"] = true
-	if err := session.Save(r, w); err != nil {
-		a.serverErrorResponse(w, r, err)
-		return
-	}
-
-	http.Redirect(w, r, "/app/home", http.StatusSeeOther)
-}
-
-func (a *application) lookupProviderLogoutConfig(provider string) (issuer, clientID string, ok bool) {
-	if cfg, exists := a.config.auth.providers[provider]; exists {
-		return strings.TrimRight(strings.TrimSpace(cfg.ExtraConfig["issuer"]), "/"), strings.TrimSpace(cfg.ClientID), true
-	}
-	if a.authManager != nil {
-		a.authManager.mu.RLock()
-		p, exists := a.authManager.providers[provider]
-		a.authManager.mu.RUnlock()
-		if exists {
-			return strings.TrimRight(strings.TrimSpace(p.Issuer), "/"), strings.TrimSpace(p.ClientID), true
+func extractClientIP(r *http.Request) string {
+	if raw := strings.TrimSpace(r.Header.Get("X-Real-IP")); raw != "" {
+		if parsed := net.ParseIP(raw); parsed != nil {
+			return parsed.String()
 		}
 	}
-	return "", "", false
+	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
+	if err == nil && host != "" {
+		return host
+	}
+	return strings.TrimSpace(r.RemoteAddr)
 }
 
-func (a *application) HandleLogout(w http.ResponseWriter, r *http.Request) {
-	provider, err := a.readProviderParam(r)
+type passcodeAuth struct {
+	passcodeHash [32]byte
+	signingKey   [32]byte
+	ttl          time.Duration
+	secure       bool
+	now          func() time.Time
+	limiter      *loginRateLimiter
+	crossOrigin  *http.CrossOriginProtection
+}
+
+func newPasscodeAuth(passcode string, ttl time.Duration, secure bool) *passcodeAuth {
+	trimmed := strings.TrimSpace(passcode)
+	if ttl <= 0 {
+		ttl = defaultSessionMaxAge
+	}
+	return &passcodeAuth{
+		passcodeHash: sha256.Sum256([]byte(trimmed)),
+		signingKey:   sha256.Sum256([]byte("ff-archive-passcode-v1:" + trimmed)),
+		ttl:          ttl,
+		secure:       secure,
+		now:          time.Now,
+		limiter:      newLoginRateLimiter(loginRateLimitMaxFailures, loginRateLimitWindow, loginRateLimitMaxIPs),
+		crossOrigin:  http.NewCrossOriginProtection(),
+	}
+}
+
+func (a *passcodeAuth) currentTime() time.Time {
+	if a.now != nil {
+		return a.now()
+	}
+	return time.Now()
+}
+
+func (a *passcodeAuth) verifyPasscode(candidate string) bool {
+	sum := sha256.Sum256([]byte(strings.TrimSpace(candidate)))
+	return subtle.ConstantTimeCompare(sum[:], a.passcodeHash[:]) == 1
+}
+
+func (a *passcodeAuth) sign(payload string) string {
+	mac := hmac.New(sha256.New, a.signingKey[:])
+	mac.Write([]byte(payload))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func (a *passcodeAuth) issueCookie() *http.Cookie {
+	exp := a.currentTime().UTC().Add(a.ttl)
+	payload := sessionCookieVersion + "." + strconv.FormatInt(exp.Unix(), 10)
+	sig := a.sign(payload)
+	return &http.Cookie{
+		Name:     sessionCookieName,
+		Value:    payload + "." + sig,
+		Path:     "/",
+		HttpOnly: true,
+		Secure:   a.secure,
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   int(a.ttl / time.Second),
+		Expires:  exp,
+	}
+}
+
+func (a *passcodeAuth) clearCookie() *http.Cookie {
+	return &http.Cookie{
+		Name:     sessionCookieName,
+		Value:    "",
+		Path:     "/",
+		HttpOnly: true,
+		Secure:   a.secure,
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   -1,
+		Expires:  time.Unix(0, 0),
+	}
+}
+
+func (a *passcodeAuth) isAuthenticated(r *http.Request) bool {
+	if a == nil {
+		return false
+	}
+	cookie, err := r.Cookie(sessionCookieName)
+	if err != nil || cookie.Value == "" {
+		return false
+	}
+	parts := strings.Split(cookie.Value, ".")
+	if len(parts) != 3 || parts[0] != sessionCookieVersion {
+		return false
+	}
+	expUnix, err := strconv.ParseInt(parts[1], 10, 64)
+	if err != nil || expUnix <= a.currentTime().UTC().Unix() {
+		return false
+	}
+	gotSig, err := hex.DecodeString(parts[2])
 	if err != nil {
-		a.notFoundResponse(w, r)
+		return false
+	}
+	payload := parts[0] + "." + parts[1]
+	mac := hmac.New(sha256.New, a.signingKey[:])
+	mac.Write([]byte(payload))
+	wantSig := mac.Sum(nil)
+	return hmac.Equal(gotSig, wantSig)
+}
+
+func sanitizeNextPath(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	if strings.HasPrefix(trimmed, "//") || strings.ContainsAny(trimmed, "\\\r\n") {
+		return ""
+	}
+	if trimmed != "/app" && !strings.HasPrefix(trimmed, "/app/") {
+		return ""
+	}
+	parsed, err := url.Parse(trimmed)
+	if err != nil || parsed.Scheme != "" || parsed.Host != "" {
+		return ""
+	}
+	if parsed.Path != "/app" && !strings.HasPrefix(parsed.Path, "/app/") {
+		return ""
+	}
+	return trimmed
+}
+
+func loginRedirectTarget(r *http.Request) string {
+	if r.Method != http.MethodGet {
+		return "/"
+	}
+	if r.URL.Path == "/app" || r.URL.Path == "/app/home" || strings.HasPrefix(r.URL.Path, "/app/fragments/") {
+		return "/"
+	}
+	safeNext := sanitizeNextPath(r.URL.RequestURI())
+	if safeNext == "" {
+		return "/"
+	}
+	return "/?next=" + url.QueryEscape(safeNext)
+}
+
+func (app *application) renderLoginPage(w http.ResponseWriter, r *http.Request, status int, errorMsg, nextPath string) {
+	var buf bytes.Buffer
+	if err := templates.Login(errorMsg, nextPath).Render(r.Context(), &buf); err != nil {
+		app.serverErrorResponse(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	_, _ = buf.WriteTo(w)
+}
+
+func (app *application) loginHandler(w http.ResponseWriter, r *http.Request) {
+	if app.config.demoMode || app.isAuthenticated(r) {
+		http.Redirect(w, r, "/app/home", http.StatusSeeOther)
+		return
+	}
+	nextPath := sanitizeNextPath(r.URL.Query().Get("next"))
+	app.renderLoginPage(w, r, http.StatusOK, "", nextPath)
+}
+
+func (app *application) handleLoginSubmit(w http.ResponseWriter, r *http.Request) {
+	if app.config.demoMode {
+		http.Redirect(w, r, "/app/home", http.StatusSeeOther)
+		return
+	}
+	if app.auth == nil {
+		app.serverErrorResponse(w, r, errors.New("passcode authentication is not configured"))
+		return
+	}
+	if err := app.auth.crossOrigin.Check(r); err != nil {
+		app.errorResponse(w, r, http.StatusForbidden, "cross-origin request blocked")
 		return
 	}
 
-	issuer, clientID, exists := a.lookupProviderLogoutConfig(provider)
-	if !exists {
-		a.notFoundResponse(w, r)
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	if err := r.ParseForm(); err != nil {
+		app.renderLoginPage(w, r, http.StatusBadRequest, "Invalid login request.", "")
 		return
 	}
 
-	session, err := a.sessionStore.Get(r, "auth-session")
-	if err != nil {
-		a.logger.Warn("failed to load session during logout", "error", err)
+	nextPath := sanitizeNextPath(r.FormValue("next"))
+	passcode := r.FormValue("passcode")
+	ip := extractClientIP(r)
+	now := app.auth.currentTime()
+
+	if !app.auth.limiter.allow(ip, now) {
+		w.Header().Set("Retry-After", strconv.Itoa(int(loginRateLimitWindow/time.Second)))
+		app.renderLoginPage(w, r, http.StatusTooManyRequests, "Too many failed attempts. Please wait a few minutes and try again.", nextPath)
+		return
 	}
-	if session != nil {
-		session.Values = map[interface{}]interface{}{}
-		session.Options.MaxAge = -1
-		if err := session.Save(r, w); err != nil {
-			a.logger.Error("failed to clear session during logout", "error", err)
+
+	if !app.auth.verifyPasscode(passcode) {
+		app.auth.limiter.recordFailure(ip, now)
+		if app.logger != nil {
+			app.logger.Warn("failed league passcode login attempt", "client_ip", ip)
 		}
-	}
-
-	postLogoutRedirectURI := strings.TrimSpace(a.config.auth.baseCallbackURL)
-	if issuer == "" || issuer == "https://" || issuer == "http://" || clientID == "" || postLogoutRedirectURI == "" {
-		http.Redirect(w, r, "/", http.StatusSeeOther)
+		app.renderLoginPage(w, r, http.StatusUnauthorized, "Incorrect league passcode.", nextPath)
 		return
 	}
 
-	logoutURL := fmt.Sprintf(
-		"%s/oidc/logout?client_id=%s&post_logout_redirect_uri=%s",
-		issuer,
-		url.QueryEscape(clientID),
-		url.QueryEscape(postLogoutRedirectURI),
-	)
+	app.auth.limiter.reset(ip)
+	http.SetCookie(w, app.auth.issueCookie())
 
-	http.Redirect(w, r, logoutURL, http.StatusSeeOther)
+	target := "/app/home"
+	if nextPath != "" {
+		target = nextPath
+	}
+	http.Redirect(w, r, target, http.StatusSeeOther)
+}
+
+func (app *application) handleLogout(w http.ResponseWriter, r *http.Request) {
+	if app.config.demoMode {
+		http.Redirect(w, r, "/app/home", http.StatusSeeOther)
+		return
+	}
+	if app.auth != nil {
+		if err := app.auth.crossOrigin.Check(r); err != nil {
+			app.errorResponse(w, r, http.StatusForbidden, "cross-origin request blocked")
+			return
+		}
+		http.SetCookie(w, app.auth.clearCookie())
+	}
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+func (app *application) robotsHandler(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	if app.config.demoMode {
+		_, _ = w.Write([]byte("User-agent: *\nAllow: /\n"))
+		return
+	}
+	_, _ = w.Write([]byte("User-agent: *\nDisallow: /\n"))
 }

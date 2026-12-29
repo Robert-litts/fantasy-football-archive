@@ -66,11 +66,12 @@ async function attachStrictGuards(
 	};
 }
 
-async function loginThroughMockOIDC(page: Page) {
+async function loginWithPasscode(page: Page, passcode = process.env.E2E_PASSCODE || "e2e-league-passcode") {
 	await page.goto("/");
-	await expect(page.getByRole("link", { name: "Login with Auth0" })).toBeVisible();
-	await page.getByRole("link", { name: "Login with Auth0" }).click();
-	await expect(page).toHaveURL(/\/app\/home$/);
+	await expect(page.getByText("Enter the league passcode to continue")).toBeVisible();
+	await page.locator("#passcode").fill(passcode);
+	await page.getByRole("button", { name: "Enter Archive" }).click();
+	await expect(page).toHaveURL(/\/app\//);
 }
 
 async function clickNavAndWaitSettled(page: Page, label: string, urlPattern: RegExp) {
@@ -100,8 +101,15 @@ test("static assets, CSP headers, healthcheck, and readyz", async ({ page, reque
 	expect(readyJson.checks).toEqual({
 		espn_db: "ok",
 		sleeper_db: "ok",
-		redis: "ok",
 	});
+
+	const robots = await request.get("/robots.txt");
+	expect(robots.status()).toBe(200);
+	expect(await robots.text()).toContain("Disallow: /");
+
+	const unauthedAPI = await request.get("/api/v1/leagues");
+	expect(unauthedAPI.status()).toBe(401);
+	expect(unauthedAPI.headers()["content-type"]).toContain("application/json");
 
 	for (const asset of ["/static/js/app.js", "/static/js/htmx.min.js", "/static/css/styles.css"]) {
 		const res = await request.get(asset);
@@ -120,6 +128,7 @@ test("static assets, CSP headers, healthcheck, and readyz", async ({ page, reque
 
 	const loginRes = await page.goto("/");
 	expect(loginRes?.status()).toBe(200);
+	expect(loginRes?.headers()["x-robots-tag"]).toBe("noindex, nofollow");
 	const csp = loginRes?.headers()["content-security-policy"] || "";
 	expect(csp).toContain("script-src 'self'");
 	expect(csp).not.toContain("script-src 'self' 'unsafe-inline'");
@@ -127,31 +136,43 @@ test("static assets, CSP headers, healthcheck, and readyz", async ({ page, reque
 	assertClean();
 });
 
-test("OIDC login, canonical home view, unauthenticated redirect, and logout", async ({ page }) => {
-	const assertClean = await attachStrictGuards(page);
+test("passcode login, wrong passcode alert, deep-link redirect, gated API, and logout", async ({ page }) => {
+	await page.goto("/app/drafts");
+	await expect(page).toHaveURL(/\/\?next=%2Fapp%2Fdrafts$/);
+
+	await page.locator("#passcode").fill("definitely-wrong-passcode");
+	const [wrongResp] = await Promise.all([
+		page.waitForResponse((r) => r.url().endsWith("/login") && r.request().method() === "POST"),
+		page.getByRole("button", { name: "Enter Archive" }).click(),
+	]);
+	expect(wrongResp.status()).toBe(401);
+	await expect(page.getByRole("alert")).toContainText("Incorrect league passcode.");
+
+	await page.locator("#passcode").fill(process.env.E2E_PASSCODE || "e2e-league-passcode");
+	await page.getByRole("button", { name: "Enter Archive" }).click();
+	await expect(page).toHaveURL(/\/app\/drafts$/);
+
+	const authedAPI = await page.request.get("/api/v1/leagues");
+	expect(authedAPI.status()).toBe(200);
+	expect(authedAPI.headers()["content-type"]).toContain("application/json");
 
 	await page.goto("/app/home");
-	await expect(page).toHaveURL(/\/$/);
-
-	await loginThroughMockOIDC(page);
 	await expect(page.getByText("Dem Boys Fantasy Football League")).toBeVisible();
 	for (const season of ["2020", "2021", "2024", "2025"]) {
 		await expect(page.locator("#app-main")).toContainText(season);
 	}
 	await expect(page.locator("#app-main")).not.toContainText("Side League");
 
-	await page.getByRole("link", { name: "Logout" }).click();
+	await page.getByRole("button", { name: "Logout" }).click();
 	await expect(page).toHaveURL(/\/$/);
 
 	await page.goto("/app/home");
 	await expect(page).toHaveURL(/\/$/);
-
-	assertClean();
 });
 
 test("stats tabs switch visibility and active border on HTMX nav and direct reload", async ({ page }) => {
 	const assertClean = await attachStrictGuards(page);
-	await loginThroughMockOIDC(page);
+	await loginWithPasscode(page);
 
 	await clickNavAndWaitSettled(page, "Stats", /\/app\/stats$/);
 	await expect(page.locator("#stats-tabs")).toBeVisible();
@@ -205,7 +226,7 @@ test("stats tabs switch visibility and active border on HTMX nav and direct relo
 
 test("draftboard search, position pills, hide toggle, reset, headshot fallback, and player cross-link", async ({ page }) => {
 	const assertClean = await attachStrictGuards(page, { failHeadshots: true });
-	await loginThroughMockOIDC(page);
+	await loginWithPasscode(page);
 
 	await clickNavAndWaitSettled(page, "Drafts", /\/app\/drafts$/);
 
@@ -245,7 +266,7 @@ test("draftboard search, position pills, hide toggle, reset, headshot fallback, 
 
 test("teams expandable season rosters for ESPN and Sleeper", async ({ page }) => {
 	const assertClean = await attachStrictGuards(page);
-	await loginThroughMockOIDC(page);
+	await loginWithPasscode(page);
 
 	await clickNavAndWaitSettled(page, "Teams", /\/app\/teams$/);
 
@@ -277,7 +298,7 @@ test("teams expandable season rosters for ESPN and Sleeper", async ({ page }) =>
 
 test("matchups week tabs, lineups drawer, and Sleeper playoff bracket", async ({ page }) => {
 	const assertClean = await attachStrictGuards(page);
-	await loginThroughMockOIDC(page);
+	await loginWithPasscode(page);
 
 	await page.goto("/app/matchups?id=sleeper%3A3");
 	await expect(page.locator("#matchups-week-tabs")).toBeVisible();
@@ -303,7 +324,7 @@ test("matchups week tabs, lineups drawer, and Sleeper playoff bracket", async ({
 
 test("players live search, owner diagnostics, and styled HTML 404", async ({ page }) => {
 	const assertClean = await attachStrictGuards(page, { allow404Paths: ["/app/does-not-exist"] });
-	await loginThroughMockOIDC(page);
+	await loginWithPasscode(page);
 
 	await clickNavAndWaitSettled(page, "Players", /\/app\/players$/);
 

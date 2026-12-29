@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/Robert-litts/fantasy-football-archive/internal/sleeperdb"
-	"github.com/gorilla/sessions"
 )
 
 type diagnosticsSyncRunStub struct {
@@ -64,27 +63,7 @@ func (s diagnosticsSleeperStub) ListRosterEntriesByLeagueWeekAndRoster(context.C
 	return nil, nil
 }
 
-// authenticatedTestStore returns a sessions.Store that always reports the user
-// as authenticated. It implements just enough of the interface to drive the
-// requireAuthenticated middleware.
-type authenticatedTestStore struct{}
-
-func (authenticatedTestStore) Get(r *http.Request, name string) (*sessions.Session, error) {
-	session, err := sessions.NewCookieStore([]byte("test-session-key")).Get(r, name)
-	if err != nil {
-		return nil, err
-	}
-	session.Values["authenticated"] = true
-	return session, nil
-}
-
-func (authenticatedTestStore) New(r *http.Request, name string) (*sessions.Session, error) {
-	return sessions.NewCookieStore([]byte("test-session-key")).New(r, name)
-}
-
-func (authenticatedTestStore) Save(r *http.Request, w http.ResponseWriter, s *sessions.Session) error {
-	return sessions.NewCookieStore([]byte("test-session-key")).Save(r, w, s)
-}
+func alwaysAuthenticated(*http.Request) bool { return true }
 
 func newDiagnosticsApp(t *testing.T, stub sleeperQueryStore, authenticated bool) *application {
 	t.Helper()
@@ -93,7 +72,7 @@ func newDiagnosticsApp(t *testing.T, stub sleeperQueryStore, authenticated bool)
 	app.draftTime = NewDraftTimeLookup(nil)
 	app.config.sleeperLeagueID = "league-x"
 	if authenticated {
-		app.sessionStore = authenticatedTestStore{}
+		app.authCheck = alwaysAuthenticated
 	}
 	return app
 }
@@ -115,6 +94,19 @@ func TestSleeperDiagnosticsRouteReturnsServiceUnavailableWhenQueriesNil(t *testi
 	if !strings.Contains(rr.Body.String(), "sleeper database is not configured") {
 		t.Fatalf("response body = %q, want configured message", rr.Body.String())
 	}
+}
+
+func extractAppMain(t *testing.T, body string) string {
+	t.Helper()
+	start := strings.Index(body, `<main id="app-main"`)
+	if start == -1 {
+		t.Fatal("missing <main id=\"app-main\"> in response")
+	}
+	end := strings.Index(body[start:], "</main>")
+	if end == -1 {
+		t.Fatal("missing </main> in response")
+	}
+	return body[start : start+end]
 }
 
 func TestSleeperDiagnosticsRouteRendersHTMLWhenQueriesAvailable(t *testing.T) {
@@ -154,8 +146,9 @@ func TestSleeperDiagnosticsRouteRendersHTMLWhenQueriesAvailable(t *testing.T) {
 	if !strings.Contains(rr.Body.String(), "Background Sync Status") || !strings.Contains(rr.Body.String(), "Background Sync Disabled") {
 		t.Fatalf("expected Background Sync Disabled status on diagnostics page")
 	}
-	if strings.Contains(rr.Body.String(), "<form") || strings.Contains(rr.Body.String(), "<button") {
-		t.Fatalf("diagnostics page must stay strictly read-only with zero forms or buttons")
+	mainBody := extractAppMain(t, rr.Body.String())
+	if strings.Contains(mainBody, "<form") || strings.Contains(mainBody, "<button") {
+		t.Fatalf("diagnostics page content must stay strictly read-only with zero forms or buttons")
 	}
 }
 
@@ -213,8 +206,9 @@ func TestSleeperDiagnosticsRendersSyncRunsDegradedAndHistoryError(t *testing.T) 
 				t.Fatalf("expected body to contain %q", want)
 			}
 		}
-		if strings.Contains(body, "<form") || strings.Contains(body, "<button") {
-			t.Fatal("diagnostics page must not render any form or button")
+		mainBody := extractAppMain(t, body)
+		if strings.Contains(mainBody, "<form") || strings.Contains(mainBody, "<button") {
+			t.Fatal("diagnostics page content must not render any form or button")
 		}
 	})
 

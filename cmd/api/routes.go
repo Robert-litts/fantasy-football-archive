@@ -14,42 +14,41 @@ func (app *application) routes() http.Handler {
 	router.MethodNotAllowed = http.HandlerFunc(app.methodNotAllowedResponse) // 405
 
 	router.HandlerFunc(http.MethodGet, "/", app.loginHandler)
+	router.HandlerFunc(http.MethodPost, "/login", app.handleLoginSubmit)
+	router.HandlerFunc(http.MethodPost, "/logout", app.handleLogout)
+	router.HandlerFunc(http.MethodGet, "/robots.txt", app.robotsHandler)
+
 	staticFS, err := fs.Sub(embed.StaticFiles, "static")
 	if err != nil {
 		app.logger.Error("failed to get static filesystem", "error", err)
 	} else {
 		router.ServeFiles("/static/*filepath", http.FS(staticFS))
 	}
-	//router.ServeFiles("/static/*filepath", http.Dir("./static/"))
 
-	// API routes return JSON for programmatic clients.
+	// Health and readiness probes stay public.
 	router.HandlerFunc(http.MethodGet, "/api/v1/healthcheck", app.healthcheckHandler)
 	router.HandlerFunc(http.MethodGet, "/api/v1/readyz", app.readyzHandler)
-	router.HandlerFunc(http.MethodGet, "/api/v1/leagues", app.listLeaguesHandler)
-	router.HandlerFunc(http.MethodGet, "/api/v1/leagues/:id", app.showLeagueHandler)
-	router.HandlerFunc(http.MethodGet, "/api/v1/leagues/:id/teams", app.apiListLeagueTeamsHandler)
-	router.HandlerFunc(http.MethodGet, "/api/v1/leagues/:id/teams/:teamId", app.showTeamHandler)
-	router.HandlerFunc(http.MethodGet, "/api/v1/leagues/:id/drafts", app.apiListLeagueDraftsHandler)
-	router.HandlerFunc(http.MethodGet, "/api/v1/leagues/:id/matchups", app.apiListLeagueMatchupsHandler)
+	router.HandlerFunc(http.MethodGet, "/v1/healthcheck", app.healthcheckHandler)
+
+	// API routes return JSON; gated on private instances, open in DEMO_MODE.
+	router.HandlerFunc(http.MethodGet, "/api/v1/leagues", app.requireAuthenticatedAPI(app.listLeaguesHandler))
+	router.HandlerFunc(http.MethodGet, "/api/v1/leagues/:id", app.requireAuthenticatedAPI(app.showLeagueHandler))
+	router.HandlerFunc(http.MethodGet, "/api/v1/leagues/:id/teams", app.requireAuthenticatedAPI(app.apiListLeagueTeamsHandler))
+	router.HandlerFunc(http.MethodGet, "/api/v1/leagues/:id/teams/:teamId", app.requireAuthenticatedAPI(app.showTeamHandler))
+	router.HandlerFunc(http.MethodGet, "/api/v1/leagues/:id/drafts", app.requireAuthenticatedAPI(app.apiListLeagueDraftsHandler))
+	router.HandlerFunc(http.MethodGet, "/api/v1/leagues/:id/matchups", app.requireAuthenticatedAPI(app.apiListLeagueMatchupsHandler))
 
 	// Compatibility aliases for the original JSON API routes.
-	router.HandlerFunc(http.MethodGet, "/v1/healthcheck", app.healthcheckHandler)
-	router.HandlerFunc(http.MethodGet, "/v1/leagues", app.listLeaguesHandler)
-	router.HandlerFunc(http.MethodGet, "/v1/leagues/:id", app.showLeagueHandler)
-	router.HandlerFunc(http.MethodGet, "/v1/leagues/:id/teams", app.apiListLeagueTeamsHandler)
-	router.HandlerFunc(http.MethodGet, "/v1/leagues/:id/teams/:teamId", app.showTeamHandler)
-	router.HandlerFunc(http.MethodGet, "/v1/leagues/:id/drafts", app.apiListLeagueDraftsHandler)
-	router.HandlerFunc(http.MethodGet, "/v1/leagues/:id/matchups", app.apiListLeagueMatchupsHandler)
-
-	// Auth routes own browser login, callback, and logout redirects.
-	router.HandlerFunc(http.MethodGet, "/auth/:provider/callback", app.HandleCallback)
-	router.HandlerFunc(http.MethodGet, "/auth/:provider/logout", app.HandleLogout)
-	router.HandlerFunc(http.MethodGet, "/auth/:provider", app.HandleAuth)
+	router.HandlerFunc(http.MethodGet, "/v1/leagues", app.requireAuthenticatedAPI(app.listLeaguesHandler))
+	router.HandlerFunc(http.MethodGet, "/v1/leagues/:id", app.requireAuthenticatedAPI(app.showLeagueHandler))
+	router.HandlerFunc(http.MethodGet, "/v1/leagues/:id/teams", app.requireAuthenticatedAPI(app.apiListLeagueTeamsHandler))
+	router.HandlerFunc(http.MethodGet, "/v1/leagues/:id/teams/:teamId", app.requireAuthenticatedAPI(app.showTeamHandler))
+	router.HandlerFunc(http.MethodGet, "/v1/leagues/:id/drafts", app.requireAuthenticatedAPI(app.apiListLeagueDraftsHandler))
+	router.HandlerFunc(http.MethodGet, "/v1/leagues/:id/matchups", app.requireAuthenticatedAPI(app.apiListLeagueMatchupsHandler))
 
 	// App shell and page routes render user-visible HTML.
 	router.HandlerFunc(http.MethodGet, "/app", app.requireAuthenticated(app.leaguesIndexHandler))
 	router.HandlerFunc(http.MethodGet, "/app/index", app.requireAuthenticated(app.leaguesIndexHandler))
-	router.HandlerFunc(http.MethodGet, "/app/dashboard", app.requireAuthenticated(app.appDashboardPageHandler))
 	router.HandlerFunc(http.MethodGet, "/app/home", app.requireAuthenticated(app.homeHandler))
 	router.HandlerFunc(http.MethodGet, "/app/leagues", app.requireAuthenticated(app.appLeaguesPageHandler))
 	router.HandlerFunc(http.MethodGet, "/app/teams", app.requireAuthenticated(app.teamDisplayHandler))
@@ -64,7 +63,6 @@ func (app *application) routes() http.Handler {
 	router.HandlerFunc(http.MethodGet, "/app/diagnostics/sleeper", app.requireAuthenticated(app.sleeperReportPageHandler))
 
 	// App fragment routes render HTMX partials.
-	router.HandlerFunc(http.MethodGet, "/app/fragments/user-info", app.requireAuthenticated(app.appUserInfoFragmentHandler))
 	router.HandlerFunc(http.MethodGet, "/app/fragments/leagues-table", app.requireAuthenticated(app.appLeaguesTableFragmentHandler))
 	router.HandlerFunc(http.MethodGet, "/app/fragments/teams-table", app.requireAuthenticated(app.appTeamsTableFragmentHandler))
 	router.HandlerFunc(http.MethodGet, "/app/fragments/teams-roster", app.requireAuthenticated(app.appTeamRosterFragmentHandler))

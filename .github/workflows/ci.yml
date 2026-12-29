@@ -270,15 +270,6 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
-      redis:
-        image: redis:7-alpine
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -323,18 +314,8 @@ jobs:
       - name: Build production Docker image
         run: docker build -t fantasy-football-archive:e2e --build-arg VERSION=e2e -f Dockerfile .
 
-      - name: Start mock OIDC server and app container
+      - name: Start app container
         run: |
-          nohup node e2e/mock-oidc.mjs > /tmp/mock-oidc.log 2>&1 &
-          echo $! > /tmp/mock-oidc.pid
-          for i in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:9999/healthz >/dev/null; then
-              break
-            fi
-            sleep 1
-          done
-          curl -fsS http://127.0.0.1:9999/healthz >/dev/null || { cat /tmp/mock-oidc.log; exit 1; }
-
           CFG_DIR=$(mktemp -d)
           chmod 777 "$CFG_DIR"
           echo "$CFG_DIR" > /tmp/e2e-cfg-dir
@@ -342,10 +323,7 @@ jobs:
             -v "$CFG_DIR:/config" \
             -e ENV=test \
             -e PORT=4000 \
-            -e BASE_CALLBACK_URL=http://127.0.0.1:4000 \
-            -e AUTH0_ISSUER_URL=http://127.0.0.1:9999 \
-            -e AUTH0_CLIENT_ID=e2e-client \
-            -e AUTH0_CLIENT_SECRET=e2e-secret \
+            -e LEAGUE_PASSCODE=e2e-league-passcode \
             -e ESPN_DATABASE_URL="postgres://ci:ci@127.0.0.1:5432/fantasy_espn_clone?sslmode=disable" \
             -e SLEEPER_DATABASE_URL="postgres://ci:ci@127.0.0.1:5432/sleeper_archive?sslmode=disable" \
             -e SLEEPER_MAIN_LEAGUE_ID=main-2025 \
@@ -353,9 +331,6 @@ jobs:
             -e DB_MAX_OPEN_CONNS=10 \
             -e DB_MAX_IDLE_CONNS=5 \
             -e DB_MAX_IDLE_TIME=5m \
-            -e REDIS_ADDR=127.0.0.1:6379 \
-            -e REDIS_PASSWORD="" \
-            -e REDIS_DB=0 \
             -e ESPN_POSITION_LOOKUP_ENABLED=false \
             fantasy-football-archive:e2e
 
@@ -367,19 +342,57 @@ jobs:
           done
           echo "app container failed readiness check:"
           docker logs ffa-e2e || true
-          cat /tmp/mock-oidc.log || true
           exit 1
 
       - name: Run Playwright E2E suite
         env:
           E2E_BASE_URL: http://127.0.0.1:4000
+          E2E_PASSCODE: e2e-league-passcode
         run: npm --prefix e2e test
+
+      - name: Smoke check DEMO_MODE container
+        run: |
+          set -euo pipefail
+          CFG_DIR="$(cat /tmp/e2e-cfg-dir)"
+          docker run -d --name ffa-e2e-demo --network host \
+            -v "$CFG_DIR:/config" \
+            -e ENV=test \
+            -e PORT=4001 \
+            -e DEMO_MODE=true \
+            -e ESPN_DATABASE_URL="postgres://ci:ci@127.0.0.1:5432/fantasy_espn_clone?sslmode=disable" \
+            -e SLEEPER_DATABASE_URL="postgres://ci:ci@127.0.0.1:5432/sleeper_archive?sslmode=disable" \
+            -e SLEEPER_MAIN_LEAGUE_ID=main-2025 \
+            -e OWNER_IDENTITIES_FILE=/config/owner-identities.json \
+            -e DB_MAX_OPEN_CONNS=10 \
+            -e DB_MAX_IDLE_CONNS=5 \
+            -e DB_MAX_IDLE_TIME=5m \
+            -e ESPN_POSITION_LOOKUP_ENABLED=false \
+            fantasy-football-archive:e2e
+          trap 'docker rm -f ffa-e2e-demo || true' EXIT
+
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4001/api/v1/readyz >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:4001/api/v1/readyz >/dev/null
+
+          ROOT_CODE="$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:4001/)"
+          test "$ROOT_CODE" -eq 303
+          ROOT_LOC="$(curl -sS -D - -o /dev/null http://127.0.0.1:4001/ | tr -d '\r' | awk 'tolower($1)=="location:"{print $2}')"
+          test "$ROOT_LOC" = "/app/home"
+          curl -fsS http://127.0.0.1:4001/app/home | grep -q "Demo Mode"
+          API_CODE="$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:4001/api/v1/leagues)"
+          test "$API_CODE" -eq 200
+          DIAG_CODE="$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:4001/app/diagnostics/sleeper)"
+          test "$DIAG_CODE" -eq 404
+          curl -fsS http://127.0.0.1:4001/robots.txt | grep -q "Allow: /"
+          echo "DEMO_MODE smoke check OK"
 
       - name: Print container logs on failure
         if: failure()
-        run: |
-          docker logs ffa-e2e || true
-          cat /tmp/mock-oidc.log || true
+        run: docker logs ffa-e2e || true
 
       - name: Upload Playwright report and traces on failure
         if: failure()
@@ -391,13 +404,10 @@ jobs:
             e2e/playwright-report/
           retention-days: 7
 
-      - name: Stop app container and mock OIDC server
+      - name: Stop app container
         if: always()
         run: |
-          docker rm -f ffa-e2e || true
-          if [ -f /tmp/mock-oidc.pid ]; then
-            kill "$(cat /tmp/mock-oidc.pid)" || true
-          fi
+          docker rm -f ffa-e2e ffa-e2e-demo || true
           if [ -f /tmp/e2e-cfg-dir ]; then
             rm -rf "$(cat /tmp/e2e-cfg-dir)" || true
           fi

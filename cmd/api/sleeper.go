@@ -24,6 +24,10 @@ func formatDurationCompact(d time.Duration) string {
 }
 
 func (app *application) sleeperReportPageHandler(w http.ResponseWriter, r *http.Request) {
+	if app.config.demoMode {
+		app.notFoundResponse(w, r)
+		return
+	}
 	reports, ok := app.sleeperReports(w, r)
 	if !ok {
 		return

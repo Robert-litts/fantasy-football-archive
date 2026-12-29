@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/Robert-litts/fantasy-football-archive/internal/archive"
-	"github.com/gorilla/sessions"
 )
 
 // stubDraftTimeLookup is a controllable DraftTimeLookup for tests.
@@ -33,8 +32,7 @@ func newHomeTestApp(t *testing.T, leagueID string) *application {
 			env:             "test",
 			sleeperLeagueID: leagueID,
 		},
-		logger:       slog.New(slog.NewTextHandler(io.Discard, nil)),
-		sessionStore: sessions.NewCookieStore([]byte("test-session-key")),
+		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
 	return app
 }

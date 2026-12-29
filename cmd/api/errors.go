@@ -61,11 +61,11 @@ func (app *application) errorResponse(w http.ResponseWriter, r *http.Request, st
 		}
 		detail := formatErrorMessage(message)
 
-		component := templates.AppShell("", templates.ErrorPage(status, title, detail))
+		component := templates.AppShell("", app.config.demoMode, templates.ErrorPage(status, title, detail))
 		if isAppFragmentRoute(r) {
 			component = templates.ErrorFragment(status, title, detail)
 		} else if isHTMXPartialRequest(r) {
-			component = templates.AppPagePartial("", templates.ErrorPage(status, title, detail))
+			component = templates.AppPagePartial("", app.config.demoMode, templates.ErrorPage(status, title, detail))
 		}
 
 		var buf bytes.Buffer

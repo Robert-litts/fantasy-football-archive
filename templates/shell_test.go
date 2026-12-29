@@ -20,7 +20,7 @@ import (
 
 func TestAppShellNavigationAndFooter(t *testing.T) {
 	var out bytes.Buffer
-	err := AppShell("/app/stats", Rules()).Render(context.Background(), &out)
+	err := AppShell("/app/stats", false, Rules()).Render(context.Background(), &out)
 	if err != nil {
 		t.Fatalf("render AppShell: %v", err)
 	}
@@ -44,7 +44,11 @@ func TestAppShellNavigationAndFooter(t *testing.T) {
 	assertContains(t, html, `hx-target="#app-main"`)
 	assertContains(t, html, `hx-push-url="true"`)
 	assertContains(t, html, `aria-current="page"`)
-	assertContains(t, html, `href="/auth/auth0/logout"`)
+	assertContains(t, html, `action="/logout"`)
+	assertContains(t, html, `>Logout<`)
+	if strings.Contains(html, "Demo Mode") {
+		t.Fatalf("private shell should not show Demo Mode banner")
+	}
 	if strings.Contains(html, `href="/app/dashboard"`) {
 		t.Fatalf("nav should not include /app/dashboard")
 	}
@@ -53,6 +57,16 @@ func TestAppShellNavigationAndFooter(t *testing.T) {
 	}
 	currentYear := strconv.Itoa(time.Now().Year())
 	assertContains(t, html, "© "+currentYear+" Fantasy Football Archive")
+
+	var demoOut bytes.Buffer
+	if err := AppShell("/app/stats", true, Rules()).Render(context.Background(), &demoOut); err != nil {
+		t.Fatalf("render demo AppShell: %v", err)
+	}
+	demoHTML := demoOut.String()
+	assertContains(t, demoHTML, "Demo Mode")
+	if strings.Contains(demoHTML, `action="/logout"`) {
+		t.Fatalf("demo shell should omit Logout form")
+	}
 }
 
 func TestHomeAndRulesRenderCleanFragments(t *testing.T) {
@@ -174,7 +188,7 @@ func TestTemplatesHaveNoInlineScriptsAndLoginHasNoInlineStyle(t *testing.T) {
 	}
 
 	var shellOut bytes.Buffer
-	if err := AppShell("/app/home", Rules()).Render(context.Background(), &shellOut); err != nil {
+	if err := AppShell("/app/home", false, Rules()).Render(context.Background(), &shellOut); err != nil {
 		t.Fatalf("render AppShell: %v", err)
 	}
 	assertOnlyExternalScripts("AppShell", shellOut.String())
@@ -193,13 +207,17 @@ func TestTemplatesHaveNoInlineScriptsAndLoginHasNoInlineStyle(t *testing.T) {
 	assertOnlyExternalScripts("Stats", statsOut.String())
 
 	var loginOut bytes.Buffer
-	if err := Login().Render(context.Background(), &loginOut); err != nil {
+	if err := Login("Incorrect league passcode.", "/app/drafts").Render(context.Background(), &loginOut); err != nil {
 		t.Fatalf("render Login: %v", err)
 	}
 	assertOnlyExternalScripts("Login", loginOut.String())
 	if strings.Contains(strings.ToLower(loginOut.String()), "<style") {
 		t.Fatalf("Login should not contain inline <style> tag")
 	}
+	assertContains(t, loginOut.String(), `action="/login"`)
+	assertContains(t, loginOut.String(), `name="passcode"`)
+	assertContains(t, loginOut.String(), `value="/app/drafts"`)
+	assertContains(t, loginOut.String(), "Incorrect league passcode.")
 
 	var draftsOut bytes.Buffer
 	if err := Drafts(draftsview.PageData{

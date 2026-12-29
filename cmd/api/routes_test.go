@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/Robert-litts/fantasy-football-archive/internal/db"
-	"github.com/gorilla/sessions"
 )
 
 type teamByIDStub struct {
@@ -65,7 +64,6 @@ func TestUnauthenticatedAppRoutesRedirectToLogin(t *testing.T) {
 	tests := []string{
 		"/app",
 		"/app/index",
-		"/app/dashboard",
 		"/app/home",
 		"/app/leagues",
 		"/app/teams",
@@ -78,7 +76,6 @@ func TestUnauthenticatedAppRoutesRedirectToLogin(t *testing.T) {
 		"/app/stats/owners/Alice",
 		"/app/rules",
 		"/app/diagnostics/sleeper",
-		"/app/fragments/user-info",
 		"/app/fragments/leagues-table",
 		"/app/fragments/teams-table",
 		"/app/fragments/teams-roster",
@@ -103,8 +100,13 @@ func TestUnauthenticatedAppRoutesRedirectToLogin(t *testing.T) {
 				t.Fatalf("got status %d; want %d", rr.Code, http.StatusSeeOther)
 			}
 
-			if got := rr.Header().Get("Location"); got != "/" {
-				t.Fatalf("got Location %q; want /", got)
+			got := rr.Header().Get("Location")
+			if path == "/app" || path == "/app/home" || strings.HasPrefix(path, "/app/fragments/") {
+				if got != "/" {
+					t.Fatalf("got Location %q; want /", got)
+				}
+			} else if !strings.HasPrefix(got, "/?next=") {
+				t.Fatalf("got Location %q; want /?next=...", got)
 			}
 		})
 	}
@@ -121,6 +123,7 @@ func TestShowTeamRouteUsesTeamIDParamAndChecksLeague(t *testing.T) {
 				},
 			}
 			app := newTestApplication()
+			app.authCheck = alwaysAuthenticated
 			app.teamByID = stub
 
 			req := httptest.NewRequest(http.MethodGet, prefix+"/leagues/7/teams/42", nil)
@@ -156,6 +159,7 @@ func TestShowTeamRouteUsesTeamIDParamAndChecksLeague(t *testing.T) {
 				},
 			}
 			app := newTestApplication()
+			app.authCheck = alwaysAuthenticated
 			app.teamByID = stub
 
 			req := httptest.NewRequest(http.MethodGet, prefix+"/leagues/99/teams/42", nil)
@@ -174,6 +178,7 @@ func TestShowTeamRouteUsesTeamIDParamAndChecksLeague(t *testing.T) {
 		t.Run(prefix+"/not found returns 404", func(t *testing.T) {
 			stub := &teamByIDStub{err: sql.ErrNoRows}
 			app := newTestApplication()
+			app.authCheck = alwaysAuthenticated
 			app.teamByID = stub
 
 			req := httptest.NewRequest(http.MethodGet, prefix+"/leagues/7/teams/42", nil)
@@ -189,6 +194,7 @@ func TestShowTeamRouteUsesTeamIDParamAndChecksLeague(t *testing.T) {
 		t.Run(prefix+"/invalid params return 404", func(t *testing.T) {
 			stub := &teamByIDStub{}
 			app := newTestApplication()
+			app.authCheck = alwaysAuthenticated
 			app.teamByID = stub
 
 			for _, path := range []string{
@@ -210,10 +216,15 @@ func TestShowTeamRouteUsesTeamIDParamAndChecksLeague(t *testing.T) {
 
 func TestRetiredCompatibilityRoutesReturnNotFound(t *testing.T) {
 	app := newTestApplication()
-	app.sessionStore = authenticatedTestStore{}
+	app.authCheck = alwaysAuthenticated
 
 	retiredPaths := []string{
 		"/login",
+		"/auth/auth0",
+		"/auth/auth0/callback",
+		"/auth/auth0/logout",
+		"/app/dashboard",
+		"/app/fragments/user-info",
 		"/v1/auth/auth0",
 		"/v1/auth/auth0/callback",
 		"/v1/auth/auth0/logout",
@@ -242,11 +253,13 @@ func TestRetiredCompatibilityRoutesReturnNotFound(t *testing.T) {
 
 			app.routes().ServeHTTP(rr, req)
 
-			if rr.Code != http.StatusNotFound {
-				t.Fatalf("got status %d; want %d", rr.Code, http.StatusNotFound)
+			if rr.Code != http.StatusNotFound && rr.Code != http.StatusMethodNotAllowed {
+				t.Fatalf("got status %d; want 404 (or 405 for POST-only /login)", rr.Code)
 			}
-			if got := rr.Header().Get("Content-Type"); got != "application/json" {
-				t.Fatalf("got Content-Type %q; want application/json", got)
+			if !strings.HasPrefix(path, "/app/") {
+				if got := rr.Header().Get("Content-Type"); got != "application/json" {
+					t.Fatalf("got Content-Type %q; want application/json", got)
+				}
 			}
 		})
 	}
@@ -279,6 +292,7 @@ func TestV1JSONAPIAliasesRemainAvailable(t *testing.T) {
 			},
 		}
 		app := newTestApplication()
+		app.authCheck = alwaysAuthenticated
 		app.teamByID = stub
 
 		req := httptest.NewRequest(http.MethodGet, "/v1/leagues/7/teams/42", nil)
@@ -299,6 +313,7 @@ func TestV1JSONAPIAliasesRemainAvailable(t *testing.T) {
 
 	t.Run("/v1/leagues/invalid/drafts ignores HX-Request and returns JSON 404", func(t *testing.T) {
 		app := newTestApplication()
+		app.authCheck = alwaysAuthenticated
 		req := httptest.NewRequest(http.MethodGet, "/v1/leagues/invalid/drafts", nil)
 		req.Header.Set("HX-Request", "true")
 		rr := httptest.NewRecorder()
@@ -310,43 +325,6 @@ func TestV1JSONAPIAliasesRemainAvailable(t *testing.T) {
 		}
 		if got := rr.Header().Get("Content-Type"); got != "application/json" {
 			t.Fatalf("got Content-Type %q; want application/json", got)
-		}
-	})
-}
-
-func TestDashboardAndUserInfoHandleMissingSessionClaims(t *testing.T) {
-	app := newTestApplication()
-	app.sessionStore = authenticatedTestStore{}
-
-	t.Run("/app/dashboard", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodGet, "/app/dashboard", nil)
-		rr := httptest.NewRecorder()
-
-		app.routes().ServeHTTP(rr, req)
-
-		if rr.Code != http.StatusOK {
-			t.Fatalf("got status %d; want %d", rr.Code, http.StatusOK)
-		}
-		body := rr.Body.String()
-		if !strings.Contains(body, "Unknown") {
-			t.Fatalf("got body %q; want Unknown fallback", body)
-		}
-		if !strings.Contains(body, `href="/auth/auth0/logout"`) {
-			t.Fatalf("got body %q; want /auth/auth0/logout", body)
-		}
-	})
-
-	t.Run("/app/fragments/user-info", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodGet, "/app/fragments/user-info", nil)
-		rr := httptest.NewRecorder()
-
-		app.routes().ServeHTTP(rr, req)
-
-		if rr.Code != http.StatusOK {
-			t.Fatalf("got status %d; want %d", rr.Code, http.StatusOK)
-		}
-		if !strings.Contains(rr.Body.String(), "Unknown") {
-			t.Fatalf("got body %q; want Unknown fallback", rr.Body.String())
 		}
 	})
 }
@@ -373,7 +351,6 @@ func newTestApplication() *application {
 		config: config{
 			env: "test",
 		},
-		logger:       slog.New(slog.NewTextHandler(io.Discard, nil)),
-		sessionStore: sessions.NewCookieStore([]byte("test-session-key")),
+		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
 }

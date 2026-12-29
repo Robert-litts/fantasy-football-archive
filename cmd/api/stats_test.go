@@ -267,7 +267,7 @@ func TestOwnerProfileHandlerDirectHTMXAndNotFound(t *testing.T) {
 	}, nil)
 
 	app := newTestApplication()
-	app.sessionStore = authenticatedTestStore{}
+	app.authCheck = alwaysAuthenticated
 	app.statsPageData = func(context.Context) (appstats.PageData, error) {
 		return pageData, nil
 	}
@@ -417,7 +417,7 @@ func TestApplicationStatsCacheAndSeasonLeagueKeys(t *testing.T) {
 	matchupCalls := &atomic.Int32{}
 	app := newTestApplication()
 	app.config.ownerAliases = map[string]string{"u1": "Wally Leecock"}
-	app.sessionStore = authenticatedTestStore{}
+	app.authCheck = alwaysAuthenticated
 	app.archive = archive.New(
 		statsEmptyESPNLeagueStub{},
 		nil,
