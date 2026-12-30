@@ -199,7 +199,11 @@ func (app *application) appPlayersResultsFragmentHandler(w http.ResponseWriter, 
 	opts := playersFilterFromRequest(r)
 	page := idx.Search(opts)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("HX-Replace-Url", playersPageURL(opts))
+	if r.URL.Query().Get("push") == "1" {
+		w.Header().Set("HX-Push-Url", playersPageURL(opts))
+	} else {
+		w.Header().Set("HX-Replace-Url", playersPageURL(opts))
+	}
 	if err := templates.PlayersResults(page).Render(r.Context(), w); err != nil {
 		app.serverErrorResponse(w, r, err)
 	}

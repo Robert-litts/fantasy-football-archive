@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -90,6 +91,16 @@ func (app *application) appMatchupsTableFragmentHandler(w http.ResponseWriter, r
 		return
 	}
 
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if page.SelectedLeagueKey != "" {
+		pushURL := "/app/matchups?id=" + url.QueryEscape(page.SelectedLeagueKey)
+		if page.ActiveView == "bracket" {
+			pushURL += "&view=bracket"
+		} else if page.ActiveWeek > 0 {
+			pushURL += "&week=" + strconv.Itoa(int(page.ActiveWeek))
+		}
+		w.Header().Set("HX-Push-Url", pushURL)
+	}
 	if err := templates.MatchupsContent(page).Render(r.Context(), w); err != nil {
 		app.serverErrorResponse(w, r, err)
 	}
@@ -108,6 +119,10 @@ func (app *application) appMatchupsWeekFragmentHandler(w http.ResponseWriter, r 
 		return
 	}
 
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if page.SelectedLeagueKey != "" {
+		w.Header().Set("HX-Push-Url", "/app/matchups?id="+url.QueryEscape(page.SelectedLeagueKey)+"&week="+strconv.Itoa(int(week)))
+	}
 	if err := templates.WeekTable(page.SelectedWeekRows).Render(r.Context(), w); err != nil {
 		app.serverErrorResponse(w, r, err)
 	}
@@ -121,6 +136,9 @@ func (app *application) appMatchupsBracketFragmentHandler(w http.ResponseWriter,
 	}
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if page.SelectedLeagueKey != "" {
+		w.Header().Set("HX-Push-Url", "/app/matchups?id="+url.QueryEscape(page.SelectedLeagueKey)+"&view=bracket")
+	}
 	if err := templates.PlayoffBrackets(page.Brackets).Render(r.Context(), w); err != nil {
 		app.serverErrorResponse(w, r, err)
 	}

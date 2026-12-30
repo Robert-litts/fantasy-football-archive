@@ -2,10 +2,11 @@ package templates
 
 import (
 	"fmt"
-	"github.com/Robert-litts/fantasy-football-archive/internal/archive"
-	draftsview "github.com/Robert-litts/fantasy-football-archive/internal/draftsview"
 	"strconv"
 	"strings"
+
+	"github.com/Robert-litts/fantasy-football-archive/internal/archive"
+	draftsview "github.com/Robert-litts/fantasy-football-archive/internal/draftsview"
 )
 
 func draftPlayerImageURL(playerEspnID string) string {
@@ -35,19 +36,11 @@ func firstCharacter(value string) string {
 	for _, r := range value {
 		return string(r)
 	}
-
 	return ""
 }
 
 func draftsLeagueSelectionKey(league archive.LeagueSummary) string {
 	return string(league.Provider) + ":" + strconv.FormatInt(league.ID, 10)
-}
-
-func draftRoundGridStyle(teamCount int32) string {
-	if teamCount < 1 {
-		teamCount = 1
-	}
-	return fmt.Sprintf("grid-template-columns: repeat(%d, minmax(13rem, 1fr));", teamCount)
 }
 
 func draftPickForSlot(picks []draftsview.PickRow, round, pick int32) (draftsview.PickRow, bool) {
@@ -78,6 +71,25 @@ func draftCardPositionKey(position string) string {
 	}
 }
 
+func posTagClass(position string) string {
+	switch strings.ToUpper(strings.TrimSpace(position)) {
+	case "QB":
+		return "pos-tag is-qb"
+	case "RB":
+		return "pos-tag is-rb"
+	case "WR":
+		return "pos-tag is-wr"
+	case "TE":
+		return "pos-tag is-te"
+	case "K":
+		return "pos-tag is-k"
+	case "DEF", "DST", "D/ST":
+		return "pos-tag is-dst"
+	default:
+		return "pos-tag"
+	}
+}
+
 func draftHasKeepers(picks []draftsview.PickRow) bool {
 	for _, pick := range picks {
 		if pick.KeeperStatus {
@@ -87,136 +99,65 @@ func draftHasKeepers(picks []draftsview.PickRow) bool {
 	return false
 }
 
-func draftFilterPillActiveClass() string {
-	return "rounded-full border border-amber-300/60 bg-amber-300/15 px-3 py-1.5 text-xs font-bold uppercase tracking-[0.14em] text-amber-100 transition"
-}
-
-func draftFilterPillInactiveClass() string {
-	return "rounded-full border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-bold uppercase tracking-[0.14em] text-slate-300 transition hover:border-slate-500 hover:text-white"
-}
-
-func draftPositionClass(position string) string {
-	base := "min-h-44 rounded-xl border-2 bg-slate-950 p-4 shadow-lg shadow-black/10 transition-colors"
-	switch strings.ToUpper(strings.TrimSpace(position)) {
-	case "QB":
-		return base + " border-rose-400/70 hover:border-rose-300"
-	case "RB":
-		return base + " border-emerald-400/70 hover:border-emerald-300"
-	case "WR":
-		return base + " border-sky-400/70 hover:border-sky-300"
-	case "TE":
-		return base + " border-orange-400/75 hover:border-orange-300"
-	case "K":
-		return base + " border-violet-400/70 hover:border-violet-300"
-	case "DEF", "DST", "D/ST":
-		return base + " border-yellow-300/70 hover:border-yellow-200"
-	default:
-		return base + " border-slate-800 hover:border-amber-300/50"
-	}
-}
-
-func draftPositionAvatarClass(position string) string {
-	return "relative flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full bg-slate-900 ring-1 ring-slate-700"
-}
-
-func draftPositionBadgeClass(position string) string {
-	base := "mt-1 inline-flex rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.16em]"
-	switch strings.ToUpper(strings.TrimSpace(position)) {
-	case "QB":
-		return base + " border-rose-300/30 bg-rose-300/10 text-rose-100"
-	case "RB":
-		return base + " border-emerald-300/30 bg-emerald-300/10 text-emerald-100"
-	case "WR":
-		return base + " border-sky-300/30 bg-sky-300/10 text-sky-100"
-	case "TE":
-		return base + " border-orange-300/35 bg-orange-300/10 text-orange-100"
-	case "K":
-		return base + " border-violet-300/30 bg-violet-300/10 text-violet-100"
-	case "DEF", "DST", "D/ST":
-		return base + " border-yellow-200/30 bg-yellow-200/10 text-yellow-100"
-	default:
-		return base + " border-slate-700 bg-slate-900 text-slate-400"
-	}
-}
-
 templ Drafts(page draftsview.PageData) {
-	<div class="min-h-screen px-4 py-8">
-		<div class="mx-auto max-w-7xl">
-			<div class="rounded-2xl border border-slate-700 bg-slate-950/80 p-6 shadow-2xl shadow-black/20">
-				<div class="mb-6 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-					<div>
-						<p class="text-xs font-semibold uppercase tracking-[0.3em] text-slate-400">Archive view</p>
-						<h1 class="text-3xl font-bold text-white">Fantasy Football Drafts</h1>
-						<p class="mt-2 max-w-3xl text-sm leading-6 text-slate-400">
-							Round-by-round draft history across ESPN and Sleeper, normalized into the same season browser as teams and matchups.
-						</p>
-						<div class="mt-4 flex flex-wrap gap-2">
-							<span class="rounded-full border border-slate-700 bg-slate-900 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.22em] text-slate-300">
-								ESPN 2013-2021
-							</span>
-							<span class="rounded-full border border-slate-700 bg-slate-900 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.22em] text-slate-300">
-								Sleeper 2022-present
-							</span>
-							if page.SleeperAvailable {
-								<span class="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.22em] text-emerald-200">
-									Sleeper archive connected
-								</span>
-							} else {
-								<span class="rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.22em] text-amber-100">
-									Sleeper archive unavailable
-								</span>
-							}
-						</div>
-					</div>
-					<div class="rounded-full border border-slate-700 bg-slate-900 px-4 py-2 text-xs font-semibold uppercase tracking-[0.2em] text-slate-300">
-						{ strconv.Itoa(len(page.Leagues)) } seasons loaded
-					</div>
-				</div>
-				<div id="drafts-content">
-					@DraftContent(page)
-				</div>
-			</div>
+	<div class="page-wrap">
+		<div id="drafts-content">
+			@DraftContent(page)
 		</div>
 	</div>
 }
 
 templ DraftContent(page draftsview.PageData) {
-	<div class="space-y-6">
-		@LeagueDraftSelector(page.Leagues, page.SelectedLeagueKey)
-		if page.SleeperMessage != "" {
-			<div class="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
-				{ page.SleeperMessage }
+	<section class="enamel-sign" aria-label="Season draft board">
+		<div class="sign-top-rule" aria-hidden="true"></div>
+		<div class="sign-head">
+			<div class="sign-head-main">
+				<h1 class="sign-title">Drafts</h1>
+				<p class="sign-desc">
+					Round-by-round draft history across every ESPN and Sleeper season. Scroll once across the board to keep picks aligned by slot.
+				</p>
 			</div>
-		}
-		<div class="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/60 shadow-xl">
-			<div class="border-b border-slate-800 px-5 py-4">
-				<div class="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-					<div>
-						<p class="text-xs font-semibold uppercase tracking-[0.22em] text-slate-500">Season detail</p>
-						if page.SelectedLeague.Name != "" {
-							<h2 class="mt-1 text-2xl font-bold text-white">{ page.SelectedLeague.Name }</h2>
-							<p class="mt-1 text-sm text-slate-400">
-								{ string(page.SelectedLeague.Provider) } · Season { strconv.Itoa(int(page.SelectedLeague.Season)) } · { strconv.Itoa(len(page.Picks)) } picks loaded
-							</p>
-							@SeasonQuickLinks(page.SelectedLeague.Provider, page.SelectedLeague.ID, "drafts")
-						} else {
-							<h2 class="mt-1 text-2xl font-bold text-white">No season selected</h2>
-							<p class="mt-1 text-sm text-slate-400">Choose a league to load draft history.</p>
-						}
-					</div>
-					<div class="rounded-full border border-slate-700 bg-slate-950 px-4 py-2 text-xs font-semibold uppercase tracking-[0.2em] text-slate-300">
-						{ strconv.Itoa(page.MaxRounds) } rounds
-					</div>
-				</div>
+			<div class="sign-colophon-group">
+				if page.SelectedLeague.Name != "" {
+					<p class="sign-colophon">{ pluralize(page.MaxRounds, "round", "rounds") } · { pluralize(len(page.Picks), "pick", "picks") }</p>
+				} else {
+					<p class="sign-colophon">{ pluralize(len(page.Leagues), "season", "seasons") }</p>
+				}
 			</div>
-			@DraftBoard(page)
 		</div>
+		<div class="sign-toolbar">
+			@LeagueDraftSelector(page.Leagues, page.SelectedLeagueKey)
+			if page.SelectedLeague.Name != "" {
+				<div class="sign-toolbar-meta">
+					<span class="provider-lockup text-sm">
+						<span
+							class={
+								"era-dot",
+								templ.KV("is-espn", page.SelectedLeague.Provider != archive.ProviderSleeper),
+								templ.KV("is-sleeper", page.SelectedLeague.Provider == archive.ProviderSleeper),
+							}
+							aria-hidden="true"
+						></span>
+						<span>{ providerTitleLabel(page.SelectedLeague.Provider) } · { page.SelectedLeague.Name }</span>
+					</span>
+					@SeasonQuickLinks(page.SelectedLeague.Provider, page.SelectedLeague.ID, "drafts")
+				</div>
+			}
+		</div>
+	</section>
+	if page.SleeperMessage != "" {
+		<div role="status" class="enamel-notice is-warning mt-4">
+			{ page.SleeperMessage }
+		</div>
+	}
+	<div class="section-block">
+		@DraftBoard(page)
 	</div>
 }
 
 templ LeagueDraftSelector(leagues []archive.LeagueSummary, selectedLeagueKey string) {
-	<div class="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 shadow-inner shadow-black/10">
-		<label for="drafts-league-select" class="block text-xs font-bold uppercase tracking-[0.22em] text-slate-500">Select season</label>
+	<div>
+		<label for="drafts-league-select" class="enamel-label">Season</label>
 		<select
 			id="drafts-league-select"
 			hx-get="/app/fragments/draft-board"
@@ -224,14 +165,14 @@ templ LeagueDraftSelector(leagues []archive.LeagueSummary, selectedLeagueKey str
 			hx-swap="innerHTML"
 			hx-trigger="change"
 			name="id"
-			class="mt-3 w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-sm font-semibold text-slate-100 outline-none transition focus:border-amber-300/50 focus:ring-2 focus:ring-amber-300/20 sm:w-auto"
+			class="enamel-select w-full sm:w-auto"
 		>
 			for _, league := range leagues {
 				<option
 					value={ draftsLeagueSelectionKey(league) }
 					selected?={ draftsLeagueSelectionKey(league) == selectedLeagueKey }
 				>
-					{ strconv.Itoa(int(league.Season)) } · { string(league.Provider) } · { league.Name }
+					{ strconv.Itoa(int(league.Season)) } · { providerTitleLabel(league.Provider) } · { league.Name }
 				</option>
 			}
 		</select>
@@ -239,12 +180,12 @@ templ LeagueDraftSelector(leagues []archive.LeagueSummary, selectedLeagueKey str
 }
 
 templ DraftBoard(page draftsview.PageData) {
-	<div id="draftboard-container" class="p-5">
+	<div id="draftboard-container">
 		if len(page.Picks) > 0 {
-			<div data-draft-filter-root="true" class="space-y-6">
-				<div class="rounded-xl border border-slate-800 bg-slate-950/70 p-4">
-					<div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-						<div class="flex-1 lg:max-w-sm">
+			<div data-draft-filter-root="true">
+				<div class="border-b border-white/15 pb-4 mb-3 space-y-3">
+					<div class="draft-filter-row">
+						<div class="w-full sm:max-w-sm">
 							<label for="draft-filter-search" class="sr-only">Filter picks by player or team</label>
 							<input
 								id="draft-filter-search"
@@ -252,36 +193,23 @@ templ DraftBoard(page draftsview.PageData) {
 								data-draft-search="true"
 								aria-label="Filter picks by player or team"
 								placeholder="Filter by player or team..."
-								class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-sm text-slate-100 placeholder-slate-500 outline-none transition focus:border-amber-300/50 focus:ring-2 focus:ring-amber-300/20"
+								class="enamel-input w-full"
 							/>
 						</div>
 						<div class="flex flex-wrap items-center gap-2">
-							<span
-								data-draft-match-count="true"
-								class="rounded-full border border-slate-700 bg-slate-900 px-3 py-1 text-xs font-semibold text-slate-300"
-							>
+							<span data-draft-match-count="true" class="section-meta">
 								All { strconv.Itoa(len(page.Picks)) } picks
 							</span>
 							<button
 								type="button"
-								data-draft-hide-toggle="true"
-								aria-pressed="false"
-								data-active-class={ draftFilterPillActiveClass() }
-								data-inactive-class={ draftFilterPillInactiveClass() }
-								class={ draftFilterPillInactiveClass() }
-							>
-								Hide non-matching
-							</button>
-							<button
-								type="button"
 								data-draft-reset="true"
-								class="hidden rounded-full border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-300 transition hover:border-amber-300/50 hover:text-amber-100"
+								class="enamel-btn hidden"
 							>
 								Reset
 							</button>
 						</div>
 					</div>
-					<div class="mt-3 flex flex-wrap items-center gap-2">
+					<div class="draft-filter-pills">
 						for _, pill := range []struct {
 							value string
 							label string
@@ -298,53 +226,74 @@ templ DraftBoard(page draftsview.PageData) {
 								type="button"
 								data-draft-pos-pill={ pill.value }
 								aria-pressed={ strconv.FormatBool(pill.value == "ALL") }
-								data-active-class={ draftFilterPillActiveClass() }
-								data-inactive-class={ draftFilterPillInactiveClass() }
-								class={
-									templ.KV(draftFilterPillActiveClass(), pill.value == "ALL"),
-									templ.KV(draftFilterPillInactiveClass(), pill.value != "ALL"),
-								}
+								class="enamel-btn"
 							>
 								{ pill.label }
 							</button>
 						}
+						<span class="draft-filter-sep" aria-hidden="true"></span>
 						if draftHasKeepers(page.Picks) {
 							<button
 								type="button"
 								data-draft-keeper-pill="true"
 								aria-pressed="false"
-								data-active-class={ draftFilterPillActiveClass() }
-								data-inactive-class={ draftFilterPillInactiveClass() }
-								class={ draftFilterPillInactiveClass() }
+								class="enamel-btn"
 							>
 								Keepers
 							</button>
 						}
+						<button
+							type="button"
+							data-draft-hide-toggle="true"
+							aria-pressed="false"
+							class="enamel-btn"
+						>
+							Hide non-matching
+						</button>
 					</div>
 				</div>
-				<div class="space-y-6">
-					for round := 1; round <= page.MaxRounds; round++ {
-						<div data-draft-round="true">
-							<div class="mb-3 flex items-center justify-between">
-								<h3 class="text-sm font-bold uppercase tracking-[0.22em] text-slate-400">Round { strconv.Itoa(round) }</h3>
+				<div data-draft-zero-matches="true" class="enamel-notice hidden my-4">
+					No picks match the current filters.
+				</div>
+				<div class="hscroll-wrap" data-scroll-wrap>
+					<div class="hscroll" data-scroll-track>
+						<div class="draft-board-sheet">
+							<div class="draft-pick-header" aria-hidden="true">
+								<div class="draft-round-gutter">Round</div>
+								for pick := 1; pick <= int(page.TeamCount); pick++ {
+									<div class="draft-pick-head-cell">Pick { strconv.Itoa(pick) }</div>
+								}
 							</div>
-							<div class="overflow-x-auto pb-2">
-								<div class="grid min-w-max gap-3" style={ draftRoundGridStyle(page.TeamCount) }>
-									for pick := 1; pick <= int(page.TeamCount); pick++ {
-										if draftPick, ok := draftPickForSlot(page.Picks, int32(round), int32(pick)); ok {
-											@DraftPickCard(draftPick)
-										} else {
-											<div data-draft-empty-slot="true" class="min-h-44 rounded-xl border border-dashed border-slate-800 bg-slate-950/60"></div>
+							for round := 1; round <= page.MaxRounds; round++ {
+								<div class="draft-round-row" data-draft-round="true">
+									<div class="draft-round-label">
+										<span>Round</span>
+										{ strconv.Itoa(round) }
+									</div>
+									<div class="draft-round-track">
+										for pick := 1; pick <= int(page.TeamCount); pick++ {
+											if draftPick, ok := draftPickForSlot(page.Picks, int32(round), int32(pick)); ok {
+												@DraftPickCard(draftPick)
+											} else {
+												<div
+													data-draft-empty-slot="true"
+													class="draft-empty-slot"
+													aria-label={ "Empty slot, Round " + strconv.Itoa(round) + " Pick " + strconv.Itoa(pick) }
+												>—</div>
+											}
 										}
-									}
+									</div>
 								</div>
-							</div>
+							}
 						</div>
-					}
+					</div>
+					<span class="hscroll-fade-left" aria-hidden="true"></span>
+					<span class="hscroll-fade-right" aria-hidden="true"></span>
+					<div class="hscroll-cue" aria-hidden="true">Scroll board sideways to view all draft slots</div>
 				</div>
 			</div>
 		} else {
-			<div class="rounded-2xl border border-slate-800 bg-slate-950 px-5 py-10 text-center text-sm text-slate-500">
+			<div class="enamel-notice">
 				No draft data found for this season.
 			</div>
 		}
@@ -357,51 +306,45 @@ templ DraftPickCard(draftPick draftsview.PickRow) {
 		data-position={ draftCardPositionKey(draftPick.Position) }
 		data-keeper={ strconv.FormatBool(draftPick.KeeperStatus) }
 		data-search={ strings.ToLower(strings.TrimSpace(draftPick.PlayerName + " " + draftPick.TeamName)) }
-		class={ draftPositionClass(draftPick.Position) }
+		class="draft-pick-card"
 	>
-		<div class="flex h-full flex-col gap-3">
-			<div class="flex items-center justify-between gap-3">
-				<span class="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
-					Pick { strconv.Itoa(int(draftPick.RoundPick)) }
-				</span>
-				<span class="rounded-full border border-slate-700 bg-slate-900 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-300">
-					#{ strconv.Itoa(int(draftPick.OverallPick)) }
-				</span>
+		<div class="flex items-center justify-between gap-2">
+			<span class="text-xs font-semibold ink-muted">
+				Rd { strconv.Itoa(int(draftPick.RoundNum)) }.{ strconv.Itoa(int(draftPick.RoundPick)) }
+			</span>
+			<span class="display-num text-lg font-extrabold text-white">
+				#{ strconv.Itoa(int(draftPick.OverallPick)) }
+			</span>
+		</div>
+		<div class="flex items-center gap-2.5 min-w-0">
+			<div class="avatar-circle is-md">
+				<span aria-hidden="true">{ draftPlayerInitials(draftPick.PlayerName) }</span>
+				if draftPlayerImageURL(draftPick.PlayerESPNID) != "" {
+					<img
+						src={ draftPlayerImageURL(draftPick.PlayerESPNID) }
+						alt={ draftPick.PlayerName + " headshot" }
+						loading="lazy"
+						referrerpolicy="no-referrer"
+						data-fallback-hide="true"
+					/>
+				}
 			</div>
-			<div class="flex items-center gap-3">
-				<div class={ draftPositionAvatarClass(draftPick.Position) }>
-					<span class="text-sm font-semibold tracking-wide text-slate-300">{ draftPlayerInitials(draftPick.PlayerName) }</span>
-					if draftPlayerImageURL(draftPick.PlayerESPNID) != "" {
-						<img
-							src={ draftPlayerImageURL(draftPick.PlayerESPNID) }
-							alt={ draftPick.PlayerName + " headshot" }
-							loading="lazy"
-							referrerpolicy="no-referrer"
-							data-fallback-hide="true"
-							class="absolute inset-0 h-full w-full object-cover"
-						/>
-					}
+			<div class="min-w-0">
+				<div class="truncate text-sm font-bold text-white">
+					@PlayerCareerLink(draftPick.PlayerName, draftPick.PlayerESPNID, "archive-link")
 				</div>
-				<div class="min-w-0">
-					<div class="truncate text-sm font-semibold text-slate-100">
-						@PlayerCareerLink(draftPick.PlayerName, draftPick.PlayerESPNID, "hover:text-amber-200 transition-colors")
-					</div>
-					if draftPick.Position != "" {
-						<div class={ draftPositionBadgeClass(draftPick.Position) }>{ draftPick.Position }</div>
-					}
-				</div>
-			</div>
-			<div class="mt-auto space-y-2 border-t border-slate-800 pt-3">
-				<div class="flex items-center justify-between gap-3 text-xs">
-					<span class="font-semibold uppercase tracking-[0.16em] text-slate-600">Team</span>
-					<span class="truncate text-right font-medium text-slate-300">{ draftPick.TeamName }</span>
-				</div>
-				if draftPick.KeeperStatus {
-					<div class="inline-flex rounded-full border border-amber-300/30 bg-amber-300/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.16em] text-amber-100">
-						Keeper
+				if draftPick.Position != "" {
+					<div class="mt-1">
+						<span class={ posTagClass(draftPick.Position) }>{ draftPick.Position }</span>
 					</div>
 				}
 			</div>
+		</div>
+		<div class="mt-auto border-t border-white/15 pt-2 flex items-center justify-between gap-2">
+			<span class="truncate text-xs ink-muted" title={ draftPick.TeamName }>{ draftPick.TeamName }</span>
+			if draftPick.KeeperStatus {
+				<span class="enamel-tag is-gold shrink-0">Keeper</span>
+			}
 		</div>
 	</div>
 }

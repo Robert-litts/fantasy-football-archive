@@ -11,12 +11,15 @@ import (
 )
 
 func TestWeekTableAndMatchupLineupsPanel(t *testing.T) {
-	t.Run("empty uses colspan 6", func(t *testing.T) {
+	t.Run("empty shows notice without inline style", func(t *testing.T) {
 		var out bytes.Buffer
 		if err := WeekTable(nil).Render(context.Background(), &out); err != nil {
 			t.Fatalf("render WeekTable: %v", err)
 		}
-		assertContains(t, out.String(), `colspan="6"`)
+		assertContains(t, out.String(), "No matchups found for this week.")
+		if strings.Contains(strings.ToLower(out.String()), `style="`) {
+			t.Fatalf("WeekTable must not emit inline style")
+		}
 	})
 
 	t.Run("sleeper row renders lineups button and container", func(t *testing.T) {
@@ -167,11 +170,14 @@ func TestPlayoffBracketsTemplateAndTab(t *testing.T) {
 			t.Fatalf("render PlayoffBrackets toilet bowl: %v", err)
 		}
 		html := out.String()
-		for _, want := range []string{"Toilet Bowl (Losers Bracket)", "Lower-scoring teams advance toward last place.", "Toilet Bowl (Last Place)", "3rd-to-Last", "Advances", "Last Place", "bg-rose-500/10"} {
+		for _, want := range []string{"Toilet Bowl (Losers Bracket)", "Lower-scoring teams advance toward last place.", "Toilet Bowl (Last Place)", "3rd-to-Last", "Advances", "Last Place", "is-toilet-advance"} {
 			assertContains(t, html, want)
 		}
-		if strings.Contains(html, "bg-teal-400/10") {
-			t.Fatalf("toilet bowl should not render teal winner highlight: %s", html)
+		if strings.Contains(html, "is-bracket-winner") {
+			t.Fatalf("toilet bowl should not render standard bracket winner highlight: %s", html)
+		}
+		if strings.Contains(strings.ToLower(html), `style="`) {
+			t.Fatalf("PlayoffBrackets must not emit inline style attributes")
 		}
 	})
 

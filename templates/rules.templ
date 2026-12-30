@@ -1,493 +1,537 @@
 package templates
 
 templ Rules() {
-	<div class="mx-auto max-w-4xl px-4 py-8">
-		<!-- Header -->
-		<div class="text-center mb-12">
-			<h1 class="text-4xl font-bold text-white mb-2">Fantasy Football League Rules</h1>
-			<h2 class="text-2xl text-slate-400 mb-4">League Constitution</h2>
-		</div>
+	<div class="page-wrap">
+		<section class="enamel-sign" aria-label="League Constitution">
+			<div class="sign-top-rule" aria-hidden="true"></div>
+			<div class="sign-head">
+				<div class="sign-head-main">
+					<h1 class="sign-title">Rules</h1>
+					<p class="sign-desc">League Constitution · Dem Boys Fantasy Football League</p>
+				</div>
+			</div>
+			<nav class="sign-toolbar" aria-label="Constitution sections">
+				<div class="sign-jump-nav">
+					<a href="#section-management" class="scoped-link">Management</a>
+					<span class="scoped-sep" aria-hidden="true">·</span>
+					<a href="#section-drafting" class="scoped-link">Drafting</a>
+					<span class="scoped-sep" aria-hidden="true">·</span>
+					<a href="#section-scoring" class="scoped-link">Scoring</a>
+					<span class="scoped-sep" aria-hidden="true">·</span>
+					<a href="#section-postseason" class="scoped-link">Postseason</a>
+					<span class="scoped-sep" aria-hidden="true">·</span>
+					<a href="#section-managers" class="scoped-link">Managers</a>
+					<span class="scoped-sep" aria-hidden="true">·</span>
+					<a href="#section-finances" class="scoped-link">Finances</a>
+				</div>
+			</nav>
+		</section>
 
-		<!-- Rules Content -->
-		<div class="space-y-8">
-			<!-- Section 1: League Management -->
-			<div class="rounded-2xl border border-slate-700 bg-slate-950/80 p-8 shadow-xl">
-				<h3 class="text-2xl font-bold text-white mb-6">Section 1: League Management</h3>
-				<div class="prose max-w-none">
-					<!-- Positional Breakdown -->
-					<div class="mb-6">
-						<h4 class="text-xl font-semibold text-slate-100 mb-3">1.1 App and Rosters</h4>
-						<div class="text-slate-300 leading-relaxed mb-4">
-							All league activities are handled through Sleeper app. Rosters are comprised as follows:
-						</div>
+		<div class="space-y-10 mt-6">
+			<section id="section-management" class="section-block">
+				<div class="section-head">
+					<h2 class="section-title">Section 1: League Management</h2>
+				</div>
+				<div class="rules-prose mt-4">
+					<h3 class="rules-subhead">1.1 Platform and Rosters</h3>
+					<p>All league activities are handled through Sleeper. Starting lineups are comprised as follows:</p>
+					<table class="rules-scoring-table max-w-md mb-6">
+						<thead>
+							<tr>
+								<th scope="col">Slot</th>
+								<th scope="col">Eligibility</th>
+								<th scope="col" class="num-col">Count</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td><span class="pos-tag is-qb">QB</span></td>
+								<td>Quarterback</td>
+								<td class="num-col">1</td>
+							</tr>
+							<tr>
+								<td><span class="pos-tag is-rb">RB</span></td>
+								<td>Running Back</td>
+								<td class="num-col">2</td>
+							</tr>
+							<tr>
+								<td><span class="pos-tag is-wr">WR</span></td>
+								<td>Wide Receiver</td>
+								<td class="num-col">3</td>
+							</tr>
+							<tr>
+								<td><span class="pos-tag is-te">TE</span></td>
+								<td>Tight End</td>
+								<td class="num-col">1</td>
+							</tr>
+							<tr>
+								<td><span class="pos-tag">FLEX</span></td>
+								<td>WR / RB / TE</td>
+								<td class="num-col">1</td>
+							</tr>
+							<tr>
+								<td><span class="pos-tag is-k">K</span></td>
+								<td>Kicker</td>
+								<td class="num-col">1</td>
+							</tr>
+							<tr>
+								<td><span class="pos-tag is-dst">D/ST</span></td>
+								<td>Defense / Special Teams</td>
+								<td class="num-col">1</td>
+							</tr>
+						</tbody>
+					</table>
 
-						<!-- Starting Lineup -->
-						<div class="bg-slate-900/70 border border-slate-700 rounded-lg p-4 mb-4">
-							<h5 class="font-semibold text-slate-100 mb-3">Starting Lineup</h5>
-							<div class="grid grid-cols-2 md:grid-cols-3 gap-3">
-								<div class="bg-slate-950 rounded-md px-3 py-2 text-center border border-rose-500/40">
-									<span class="font-medium text-rose-200">QB</span>
-								</div>
-								<div class="bg-slate-950 rounded-md px-3 py-2 text-center border border-emerald-500/40">
-									<span class="font-medium text-emerald-200">RB</span>
-								</div>
-								<div class="bg-slate-950 rounded-md px-3 py-2 text-center border border-emerald-500/40">
-									<span class="font-medium text-emerald-200">RB</span>
-								</div>
-								<div class="bg-slate-950 rounded-md px-3 py-2 text-center border border-sky-500/40">
-									<span class="font-medium text-sky-200">WR</span>
-								</div>
-								<div class="bg-slate-950 rounded-md px-3 py-2 text-center border border-sky-500/40">
-									<span class="font-medium text-sky-200">WR</span>
-								</div>
-								<div class="bg-slate-950 rounded-md px-3 py-2 text-center border border-sky-500/40">
-									<span class="font-medium text-sky-200">WR</span>
-								</div>
-								<div class="bg-slate-950 rounded-md px-3 py-2 text-center border border-orange-500/40">
-									<span class="font-medium text-orange-200">TE</span>
-								</div>
-								<div class="bg-slate-950 rounded-md px-3 py-2 text-center border border-slate-600">
-									<span class="font-medium text-slate-200">FLEX</span>
-									<div class="text-xs text-slate-400">WR/RB/TE</div>
-								</div>
-								<div class="bg-slate-950 rounded-md px-3 py-2 text-center border border-violet-500/40">
-									<span class="font-medium text-violet-200">K</span>
-								</div>
-								<div class="bg-slate-950 rounded-md px-3 py-2 text-center border border-yellow-400/40">
-									<span class="font-medium text-yellow-200">DEF</span>
-								</div>
-							</div>
-						</div>
-					</div>
+					<h3 class="rules-subhead">1.2 Waiver Wire System</h3>
+					<ul>
+						<li>FAAB waiver wire system.</li>
+						<li>Each team begins the season with $100.</li>
+						<li>$0 bids are allowed.</li>
+						<li>Waivers clear Wednesday at 3:00 AM Eastern.</li>
+						<li>Players remain on waivers for 2 days.</li>
+					</ul>
+				</div>
+			</section>
 
-					<!-- Waiver Wire System -->
-					<div class="mb-6">
-						<h4 class="text-xl font-semibold text-slate-100 mb-3">1.2 Waiver Wire System</h4>
-						<div class="text-slate-300 leading-relaxed">
-							<ul class="list-disc list-inside space-y-2">
-								<li>FAAB Waiver wire system</li>
-								<li>Each team will begin the season with $100</li>
-								<li>$0 bids are allowed</li>
-								<li>Waivers clear Wednesday at 3AM Eastern</li>
-								<li>Players stay on the waivers for 2 days</li>
-							</ul>
+			<section id="section-drafting" class="section-block">
+				<div class="section-head">
+					<h2 class="section-title">Section 2: Drafting</h2>
+				</div>
+				<div class="rules-prose mt-4">
+					<h3 class="rules-subhead">2.1 Keepers</h3>
+					<p>Each team is eligible to keep two players from their previous season's roster, with the following stipulations:</p>
+					<ol>
+						<li>Each team can keep up to two players every year.</li>
+						<li>A keeper's draft position is two rounds earlier than where they were drafted the previous year. For example, a 4th-round pick occupies a 2nd-round slot the following year.</li>
+						<li>Players cannot be kept if they were drafted in the first or second round the previous year.</li>
+						<li>The original draft position is always used to determine keeper rounds. If a drafted player is dropped, claimed, and kept by another team, they retain their original draft position per #2.</li>
+						<li>Undrafted players picked up during the season are treated as 10th-round picks and occupy an 8th-round slot the following year.</li>
+						<li>Players picked up after the regular season cannot be kept.</li>
+						<li>Players picked up during the playoffs (or after statistical elimination) are ineligible to be kept.</li>
+						<li>Keeper picks must be submitted at least 48 hours before draft day and time. No keeper decisions are allowed after that deadline.</li>
+						<li>Extreme or rare circumstances, such as a season-ending injury within the 48-hour window, are reviewed case by case.</li>
+						<li>A keeper can only be kept for 2 consecutive years; after that, they cannot be kept by the same owner.</li>
+					</ol>
+
+					<h3 class="rules-subhead">2.2 Draft Order</h3>
+					<p>
+						The draft order each year uses a snake draft. One league member (excluding the commissioner) determines the draft order each season, rotating annually among all members.
+					</p>
+					<div class="enamel-callout">
+						<div class="sign-top-rule is-gold" aria-hidden="true"></div>
+						<div class="enamel-callout-body">
+							<strong class="ink-gold">2024 Example:</strong> For the 2024 season, one member horrendously failed at this task by randomly assigning each league member a Men's 10km Olympic swimmer, failing to consider that the race took place at 1:30 AM Eastern and several swimmers contracted COVID and did not start or finish. Fortunately, other league members salvaged the error and determined an appropriate draft order.
 						</div>
 					</div>
 				</div>
-			</div>
+			</section>
 
-			<!-- Section 2: Drafting -->
-			<div class="rounded-2xl border border-slate-700 bg-slate-950/80 p-8 shadow-xl">
-				<h3 class="text-2xl font-bold text-white mb-6">Section 2: Drafting</h3>
-				<div class="prose max-w-none">
-					<!-- Keepers -->
-					<div class="mb-6">
-						<h4 class="text-xl font-semibold text-slate-100 mb-3">2.1 Keepers</h4>
-						<div class="text-slate-300 leading-relaxed mb-6">
-							Each team is eligible to keep two players from their team's previous season roster, with the following stipulations:
-						</div>
-						<div class="text-slate-300 leading-relaxed">
-							<ul class="list-disc list-inside space-y-2">
-								<li>Each team can keep up to two players every year</li>
-								<li>A keeper's draft position will be two rounds earlier than where they were drafted the previous year. For example, if a player was drafted in the 4th round the previous year, they will occupy a 2nd round slot in the year they are kept</li>
-								<li>Players cannot be kept if they were drafted in the first or second round the previous year</li>
-								<li>The original draft position is always used to determine keeper draft positions. For example, if a player was originally drafted, then dropped, and subsequently picked up and kept by another team, they will retain their original draft position when determining keeper rounds per #2</li>
-								<li>If a player was undrafted & picked-up during the season, they will be treated as a 10th round pick for keeper purposes, meaning they will occupy an 8th round slot in the following year's draft</li>
-								<li>Players picked up after the regular season cannot be kept</li>
-								<li>Players picked up during the playoffs (or after you were statistically eliminated if you didn't make the playoffs) are ineligible to be kept</li>
-								<li>Keeper picks must be submitted at least 48 hours before draft day and time. No keeper decisions will be allowed after that</li>
-								<li>Extreme or rare circumstances, such as a season-ending injury in the 48-hour period, will be discussed on a case-by-case basis</li>
-								<li>A keeper can only be kept for 2 consecutive years; after that, they cannot be kept by the same owner</li>
-							</ul>
-						</div>
-					</div>
-
-					<!-- Draft Order -->
-					<div class="mb-6">
-						<h4 class="text-xl font-semibold text-slate-100 mb-3">2.2 Draft Order</h4>
-						<div class="text-slate-300 leading-relaxed mb-4">
-							The draft order each year will be a snake draft. Each year, one league member (excluding the commissioner) will be responsible for determining the draft order. This responsibility will rotate annually among all league members, so each member will have a turn to set the draft order.
-						</div>
-						<div class="bg-amber-500/10 border-l-4 border-amber-400 rounded-r-lg p-4">
-							<div class="text-amber-100 italic">
-								<strong>Example:</strong> For the 2024 season, one member horrendously failed at this task by randomly assigning each league member a Men's 10km Olympic swimmer, but failed to take into consideration that the race took place at 1:30AM Eastern and several players would get COVID and not start or finish the race. Fortunately, other members of the league managed to salvage this error and determine an appropriate draft order.
-							</div>
-						</div>
+			<section id="section-scoring" class="section-block">
+				<div class="section-head">
+					<div>
+						<h2 class="section-title">Section 3: Scoring System</h2>
+						<p class="section-sub">The league follows a 0.5 PPR scoring system. Scoring rules never change without a majority league vote.</p>
 					</div>
 				</div>
-			</div>
 
-			<!-- Section 3: Scoring System -->
-			<div class="rounded-2xl border border-slate-700 bg-slate-950/80 p-8 shadow-xl">
-				<h3 class="text-2xl font-bold text-white mb-6">Section 3: Scoring System</h3>
-				<div class="prose max-w-none">
-					<div class="mb-6">
-						<h4 class="text-xl font-semibold text-slate-100 mb-3">3.1 Scoring System</h4>
-						<div class="text-slate-300 leading-relaxed mb-6">
-							The league follows a 0.5 PPR scoring system. The scoring system will never change without a majority league vote.
-						</div>
+				<h3 class="rules-subhead">Offensive Scoring</h3>
+				<div class="rules-table-pair">
+					<table class="rules-scoring-table">
+						<caption>Passing</caption>
+						<thead>
+							<tr>
+								<th scope="col">Stat</th>
+								<th scope="col" class="num-col">Points</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td>Passing Yards</td>
+								<td class="num-col ink-positive">0.04 / yd</td>
+							</tr>
+							<tr>
+								<td>Passing Touchdown</td>
+								<td class="num-col ink-positive">4 pts</td>
+							</tr>
+							<tr>
+								<td>2-Point Conversion</td>
+								<td class="num-col ink-positive">2 pts</td>
+							</tr>
+							<tr>
+								<td>Interception</td>
+								<td class="num-col ink-negative">-2 pts</td>
+							</tr>
+						</tbody>
+					</table>
 
-						<!-- Offensive Scoring -->
-						<div class="mb-6">
-							<h5 class="text-lg font-semibold text-slate-100 mb-4">Offensive Scoring</h5>
-							<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-								<div class="bg-gray-700 rounded-lg p-4 border border-gray-600">
-									<h6 class="font-medium text-blue-300 mb-3">Passing</h6>
-									<div class="space-y-1 text-sm text-gray-300">
-										<div class="flex justify-between">
-											<span>Passing Yards</span>
-											<span class="text-green-300">0.04 per yard</span>
-										</div>
-										<div class="flex justify-between">
-											<span>Passing Touchdown</span>
-											<span class="text-green-300">4 points</span>
-										</div>
-										<div class="flex justify-between">
-											<span>2-Point Conversion</span>
-											<span class="text-green-300">2 points</span>
-										</div>
-										<div class="flex justify-between">
-											<span>Interception</span>
-											<span class="text-red-300">-2 points</span>
-										</div>
-									</div>
-								</div>
+					<table class="rules-scoring-table">
+						<caption>Rushing</caption>
+						<thead>
+							<tr>
+								<th scope="col">Stat</th>
+								<th scope="col" class="num-col">Points</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td>Rushing Yards</td>
+								<td class="num-col ink-positive">0.1 / yd</td>
+							</tr>
+							<tr>
+								<td>Rushing Touchdown</td>
+								<td class="num-col ink-positive">6 pts</td>
+							</tr>
+							<tr>
+								<td>2-Point Conversion</td>
+								<td class="num-col ink-positive">2 pts</td>
+							</tr>
+						</tbody>
+					</table>
 
-								<div class="bg-gray-700 rounded-lg p-4 border border-gray-600">
-									<h6 class="font-medium text-green-300 mb-3">Rushing</h6>
-									<div class="space-y-1 text-sm text-gray-300">
-										<div class="flex justify-between">
-											<span>Rushing Yards</span>
-											<span class="text-green-300">0.1 per yard</span>
-										</div>
-										<div class="flex justify-between">
-											<span>Rushing Touchdown</span>
-											<span class="text-green-300">6 points</span>
-										</div>
-										<div class="flex justify-between">
-											<span>2-Point Conversion</span>
-											<span class="text-green-300">2 points</span>
-										</div>
-									</div>
-								</div>
+					<table class="rules-scoring-table">
+						<caption>Receiving</caption>
+						<thead>
+							<tr>
+								<th scope="col">Stat</th>
+								<th scope="col" class="num-col">Points</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td>Reception</td>
+								<td class="num-col ink-positive">0.5 pts</td>
+							</tr>
+							<tr>
+								<td>Receiving Yards</td>
+								<td class="num-col ink-positive">0.1 / yd</td>
+							</tr>
+							<tr>
+								<td>Receiving Touchdown</td>
+								<td class="num-col ink-positive">6 pts</td>
+							</tr>
+							<tr>
+								<td>2-Point Conversion</td>
+								<td class="num-col ink-positive">2 pts</td>
+							</tr>
+						</tbody>
+					</table>
 
-								<div class="bg-gray-700 rounded-lg p-4 border border-gray-600">
-									<h6 class="font-medium text-purple-300 mb-3">Receiving</h6>
-									<div class="space-y-1 text-sm text-gray-300">
-										<div class="flex justify-between">
-											<span>Reception</span>
-											<span class="text-green-300">0.5 points</span>
-										</div>
-										<div class="flex justify-between">
-											<span>Receiving Yards</span>
-											<span class="text-green-300">0.1 per yard</span>
-										</div>
-										<div class="flex justify-between">
-											<span>Receiving Touchdown</span>
-											<span class="text-green-300">6 points</span>
-										</div>
-										<div class="flex justify-between">
-											<span>2-Point Conversion</span>
-											<span class="text-green-300">2 points</span>
-										</div>
-									</div>
-								</div>
-
-								<div class="bg-gray-700 rounded-lg p-4 border border-gray-600">
-									<h6 class="font-medium text-orange-300 mb-3">Misc Offense</h6>
-									<div class="space-y-1 text-sm text-gray-300">
-										<div class="flex justify-between">
-											<span>Fumble Lost</span>
-											<span class="text-red-300">-2 points</span>
-										</div>
-										<div class="flex justify-between">
-											<span>Fumble Recovery</span>
-											<span class="text-green-300">2 points</span>
-										</div>
-										<div class="flex justify-between">
-											<span>Fumble Recovery TD</span>
-											<span class="text-green-300">6 points</span>
-										</div>
-									</div>
-								</div>
-							</div>
-						</div>
-
-						<!-- Kicking Scoring -->
-						<div class="mb-6">
-							<h5 class="text-lg font-semibold text-slate-100 mb-4">Kicking</h5>
-							<div class="bg-gray-700 rounded-lg p-4 border border-gray-600">
-								<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-									<div>
-										<h6 class="font-medium text-red-300 mb-3">Field Goals</h6>
-										<div class="space-y-1 text-sm text-gray-300">
-											<div class="flex justify-between">
-												<span>0-19 yards</span>
-												<span class="text-green-300">3 points</span>
-											</div>
-											<div class="flex justify-between">
-												<span>20-29 yards</span>
-												<span class="text-green-300">3 points</span>
-											</div>
-											<div class="flex justify-between">
-												<span>30-39 yards</span>
-												<span class="text-green-300">3 points</span>
-											</div>
-											<div class="flex justify-between">
-												<span>40-49 yards</span>
-												<span class="text-green-300">4 points</span>
-											</div>
-											<div class="flex justify-between">
-												<span>50+ yards</span>
-												<span class="text-green-300">5 points</span>
-											</div>
-											<div class="flex justify-between">
-												<span>FG Miss</span>
-												<span class="text-red-300">-1 point</span>
-											</div>
-										</div>
-									</div>
-									<div>
-										<h6 class="font-medium text-red-300 mb-3">Extra Points</h6>
-										<div class="space-y-1 text-sm text-gray-300">
-											<div class="flex justify-between">
-												<span>Extra Point Made</span>
-												<span class="text-green-300">1 point</span>
-											</div>
-											<div class="flex justify-between">
-												<span>Extra Point Miss</span>
-												<span class="text-red-300">-1 point</span>
-											</div>
-										</div>
-									</div>
-								</div>
-							</div>
-						</div>
-
-						<!-- Defensive/ST Scoring -->
-						<div class="mb-6">
-							<h5 class="text-lg font-semibold text-slate-100 mb-4">Defense/Special Teams</h5>
-							<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-								<div class="bg-gray-700 rounded-lg p-4 border border-gray-600">
-									<h6 class="font-medium text-indigo-300 mb-3">Defensive Stats</h6>
-									<div class="space-y-1 text-sm text-gray-300">
-										<div class="flex justify-between">
-											<span>Sack</span>
-											<span class="text-green-300">1 point</span>
-										</div>
-										<div class="flex justify-between">
-											<span>Interception</span>
-											<span class="text-green-300">2 points</span>
-										</div>
-										<div class="flex justify-between">
-											<span>Fumble Recovery</span>
-											<span class="text-green-300">1 point</span>
-										</div>
-										<div class="flex justify-between">
-											<span>Forced Fumble</span>
-											<span class="text-green-300">1 point</span>
-										</div>
-										<div class="flex justify-between">
-											<span>Defensive TD</span>
-											<span class="text-green-300">6 points</span>
-										</div>
-										<div class="flex justify-between">
-											<span>Safety</span>
-											<span class="text-green-300">2 points</span>
-										</div>
-										<div class="flex justify-between">
-											<span>Blocked Kick</span>
-											<span class="text-green-300">4 points</span>
-										</div>
-									</div>
-								</div>
-
-								<div class="bg-gray-700 rounded-lg p-4 border border-gray-600">
-									<h6 class="font-medium text-indigo-300 mb-3">Special Teams</h6>
-									<div class="space-y-1 text-sm text-gray-300">
-										<div class="flex justify-between">
-											<span>ST Touchdown</span>
-											<span class="text-green-300">6 points</span>
-										</div>
-										<div class="flex justify-between">
-											<span>ST Fumble Recovery</span>
-											<span class="text-green-300">1 point</span>
-										</div>
-										<div class="flex justify-between">
-											<span>ST Forced Fumble</span>
-											<span class="text-green-300">1 point</span>
-										</div>
-									</div>
-								</div>
-							</div>
-						</div>
-
-						<!-- Points Allowed -->
-						<div class="mb-6">
-							<h5 class="text-lg font-semibold text-slate-100 mb-4">Points Allowed</h5>
-							<div class="bg-gray-700 rounded-lg p-4 border border-gray-600">
-								<div class="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm text-gray-300">
-									<div class="flex justify-between">
-										<span>0 points</span>
-										<span class="text-green-300">5 pts</span>
-									</div>
-									<div class="flex justify-between">
-										<span>1-6 points</span>
-										<span class="text-green-300">4 pts</span>
-									</div>
-									<div class="flex justify-between">
-										<span>7-13 points</span>
-										<span class="text-green-300">3 pts</span>
-									</div>
-									<div class="flex justify-between">
-										<span>14-20 points</span>
-										<span class="text-green-300">1 pt</span>
-									</div>
-									<div class="flex justify-between">
-										<span>21-27 points</span>
-										<span class="text-yellow-300">0 pts</span>
-									</div>
-									<div class="flex justify-between">
-										<span>28-34 points</span>
-										<span class="text-red-300">-1 pt</span>
-									</div>
-									<div class="flex justify-between">
-										<span>35+ points</span>
-										<span class="text-red-300">-3 pts</span>
-									</div>
-								</div>
-							</div>
-						</div>
-
-						<!-- Yards Allowed -->
-						<div class="mb-6">
-							<h5 class="text-lg font-semibold text-slate-100 mb-4">Yards Allowed</h5>
-							<div class="bg-gray-700 rounded-lg p-4 border border-gray-600">
-								<div class="grid grid-cols-2 md:grid-cols-3 gap-3 text-sm text-gray-300">
-									<div class="flex justify-between">
-										<span>0-100 yards</span>
-										<span class="text-green-300">5 pts</span>
-									</div>
-									<div class="flex justify-between">
-										<span>100-199 yards</span>
-										<span class="text-green-300">3 pts</span>
-									</div>
-									<div class="flex justify-between">
-										<span>200-299 yards</span>
-										<span class="text-green-300">2 pts</span>
-									</div>
-									<div class="flex justify-between">
-										<span>350-399 yards</span>
-										<span class="text-red-300">-1 pt</span>
-									</div>
-									<div class="flex justify-between">
-										<span>400-449 yards</span>
-										<span class="text-red-300">-3 pts</span>
-									</div>
-									<div class="flex justify-between">
-										<span>450-499 yards</span>
-										<span class="text-red-300">-5 pts</span>
-									</div>
-									<div class="flex justify-between">
-										<span>500-549 yards</span>
-										<span class="text-red-300">-6 pts</span>
-									</div>
-									<div class="flex justify-between">
-										<span>550+ yards</span>
-										<span class="text-red-300">-7 pts</span>
-									</div>
-								</div>
-							</div>
-						</div>
-					</div>
+					<table class="rules-scoring-table">
+						<caption>Misc Offense</caption>
+						<thead>
+							<tr>
+								<th scope="col">Stat</th>
+								<th scope="col" class="num-col">Points</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td>Fumble Lost</td>
+								<td class="num-col ink-negative">-2 pts</td>
+							</tr>
+							<tr>
+								<td>Fumble Recovery</td>
+								<td class="num-col ink-positive">2 pts</td>
+							</tr>
+							<tr>
+								<td>Fumble Recovery TD</td>
+								<td class="num-col ink-positive">6 pts</td>
+							</tr>
+						</tbody>
+					</table>
 				</div>
-			</div>
 
-			<!-- Section 4: Postseason -->
-			<div class="rounded-2xl border border-slate-700 bg-slate-950/80 p-8 shadow-xl">
-				<h3 class="text-2xl font-bold text-white mb-6">Section 4: Postseason</h3>
-				<div class="prose max-w-none">
-					<!-- Playoffs -->
-					<div class="mb-6">
-						<h4 class="text-xl font-semibold text-slate-100 mb-3">4.1 Playoffs</h4>
-						<div class="text-slate-300 leading-relaxed">
-							<ul class="list-disc list-inside space-y-2">
-								<li>At the end of the season, 6 teams will make the playoffs</li>
-								<li>Top two regular season teams receive a first-round Bye</li>
-								<li>The first round of playoffs will commence in week 15</li>
-								<li>Each round will last one week</li>
-								<li>Week 18 will not be used</li>
-							</ul>
-						</div>
-					</div>
+				<h3 class="rules-subhead">Kicking</h3>
+				<div class="rules-table-pair">
+					<table class="rules-scoring-table">
+						<caption>Field Goals</caption>
+						<thead>
+							<tr>
+								<th scope="col">Distance</th>
+								<th scope="col" class="num-col">Points</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td>0–19 yards</td>
+								<td class="num-col ink-positive">3 pts</td>
+							</tr>
+							<tr>
+								<td>20–29 yards</td>
+								<td class="num-col ink-positive">3 pts</td>
+							</tr>
+							<tr>
+								<td>30–39 yards</td>
+								<td class="num-col ink-positive">3 pts</td>
+							</tr>
+							<tr>
+								<td>40–49 yards</td>
+								<td class="num-col ink-positive">4 pts</td>
+							</tr>
+							<tr>
+								<td>50+ yards</td>
+								<td class="num-col ink-positive">5 pts</td>
+							</tr>
+							<tr>
+								<td>FG Miss</td>
+								<td class="num-col ink-negative">-1 pt</td>
+							</tr>
+						</tbody>
+					</table>
 
-					<!-- Seeding Tiebreakers -->
-					<div class="mb-6">
-						<h4 class="text-xl font-semibold text-slate-100 mb-3">4.2 Seeding Tiebreakers</h4>
-						<div class="text-slate-300 leading-relaxed mb-4">
-							Tiebreakers are determined per the following rules:
-						</div>
-						<div class="text-slate-300 leading-relaxed">
-							<ol class="list-decimal list-inside space-y-2">
-								<li>Overall Record</li>
-								<li>Points For</li>
-								<li>Higher Points Against</li>
-								<li>Coin Toss</li>
-							</ol>
-						</div>
-					</div>
+					<table class="rules-scoring-table">
+						<caption>Extra Points</caption>
+						<thead>
+							<tr>
+								<th scope="col">Event</th>
+								<th scope="col" class="num-col">Points</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td>Extra Point Made</td>
+								<td class="num-col ink-positive">1 pt</td>
+							</tr>
+							<tr>
+								<td>Extra Point Miss</td>
+								<td class="num-col ink-negative">-1 pt</td>
+							</tr>
+						</tbody>
+					</table>
 				</div>
-			</div>
 
-			<!-- Section 5: Replace Managers -->
-			<div class="rounded-2xl border border-slate-700 bg-slate-950/80 p-8 shadow-xl">
-				<h3 class="text-2xl font-bold text-white mb-6">Section 5: Replace Managers</h3>
-				<div class="prose max-w-none">
-					<!-- Removing Managers -->
-					<div class="mb-6">
-						<h4 class="text-xl font-semibold text-slate-100 mb-3">5.1 Removing Managers</h4>
-						<div class="text-slate-300 leading-relaxed">
-							Short of continuously failing to set a valid lineup, or confirmed collusion, no manager can be removed against their will. Participation, through the league chat, trade offers, and the waiver wire, is strongly encouraged but generally not grounds for removal.
-						</div>
-					</div>
+				<h3 class="rules-subhead">Defense / Special Teams (D/ST)</h3>
+				<div class="rules-table-pair">
+					<table class="rules-scoring-table">
+						<caption>Defensive Stats</caption>
+						<thead>
+							<tr>
+								<th scope="col">Stat</th>
+								<th scope="col" class="num-col">Points</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td>Sack</td>
+								<td class="num-col ink-positive">1 pt</td>
+							</tr>
+							<tr>
+								<td>Interception</td>
+								<td class="num-col ink-positive">2 pts</td>
+							</tr>
+							<tr>
+								<td>Fumble Recovery</td>
+								<td class="num-col ink-positive">1 pt</td>
+							</tr>
+							<tr>
+								<td>Forced Fumble</td>
+								<td class="num-col ink-positive">1 pt</td>
+							</tr>
+							<tr>
+								<td>Defensive TD</td>
+								<td class="num-col ink-positive">6 pts</td>
+							</tr>
+							<tr>
+								<td>Safety</td>
+								<td class="num-col ink-positive">2 pts</td>
+							</tr>
+							<tr>
+								<td>Blocked Kick</td>
+								<td class="num-col ink-positive">4 pts</td>
+							</tr>
+						</tbody>
+					</table>
 
-					<!-- Replacing Managers -->
-					<div class="mb-6">
-						<h4 class="text-xl font-semibold text-slate-100 mb-3">5.2 Replacing Managers</h4>
-						<div class="text-slate-300 leading-relaxed">
-							When a manager needs to be replaced, the commissioner will try to find a suitable candidate with some connection to at least a portion of the existing managers.
-						</div>
-					</div>
+					<table class="rules-scoring-table">
+						<caption>Special Teams</caption>
+						<thead>
+							<tr>
+								<th scope="col">Stat</th>
+								<th scope="col" class="num-col">Points</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td>ST Touchdown</td>
+								<td class="num-col ink-positive">6 pts</td>
+							</tr>
+							<tr>
+								<td>ST Fumble Recovery</td>
+								<td class="num-col ink-positive">1 pt</td>
+							</tr>
+							<tr>
+								<td>ST Forced Fumble</td>
+								<td class="num-col ink-positive">1 pt</td>
+							</tr>
+						</tbody>
+					</table>
 				</div>
-			</div>
 
-			<!-- Section 6: League Finances -->
-			<div class="rounded-2xl border border-slate-700 bg-slate-950/80 p-8 shadow-xl">
-				<h3 class="text-2xl font-bold text-white mb-6">Section 6: League Finances</h3>
-				<div class="prose max-w-none">
-					<!-- League Dues -->
-					<div class="mb-6">
-						<h4 class="text-xl font-semibold text-slate-100 mb-3">6.1 League Dues</h4>
-						<div class="text-slate-300 leading-relaxed">
-							League dues are set at $100. Dues are required before the draft, otherwise your team will be set to auto-draft.
-						</div>
-					</div>
+				<h3 class="rules-subhead">D/ST Points Allowed &amp; Yards Allowed</h3>
+				<div class="rules-table-pair">
+					<table class="rules-scoring-table">
+						<caption>Points Allowed</caption>
+						<thead>
+							<tr>
+								<th scope="col">Range</th>
+								<th scope="col" class="num-col">Points</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td>0 points</td>
+								<td class="num-col ink-positive">5 pts</td>
+							</tr>
+							<tr>
+								<td>1–6 points</td>
+								<td class="num-col ink-positive">4 pts</td>
+							</tr>
+							<tr>
+								<td>7–13 points</td>
+								<td class="num-col ink-positive">3 pts</td>
+							</tr>
+							<tr>
+								<td>14–20 points</td>
+								<td class="num-col ink-positive">1 pt</td>
+							</tr>
+							<tr>
+								<td>21–27 points</td>
+								<td class="num-col ink-gold">0 pts</td>
+							</tr>
+							<tr>
+								<td>28–34 points</td>
+								<td class="num-col ink-negative">-1 pt</td>
+							</tr>
+							<tr>
+								<td>35+ points</td>
+								<td class="num-col ink-negative">-3 pts</td>
+							</tr>
+						</tbody>
+					</table>
 
-					<!-- Payout -->
-					<div class="mb-6">
-						<h4 class="text-xl font-semibold text-slate-100 mb-3">6.2 Payout</h4>
-						<div class="text-slate-300 leading-relaxed mb-4">
-							League payout is structured as follows:
-						</div>
-						<div class="bg-emerald-500/10 border border-emerald-500/30 p-4 rounded-lg">
-							<ul class="list-disc list-inside space-y-2 text-emerald-100">
-								<li><strong>1st place:</strong> $900</li>
-								<li><strong>2nd place:</strong> $100</li>
-							</ul>
-						</div>
-					</div>
+					<table class="rules-scoring-table">
+						<caption>Yards Allowed</caption>
+						<thead>
+							<tr>
+								<th scope="col">Range</th>
+								<th scope="col" class="num-col">Points</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td>0–99 yards</td>
+								<td class="num-col ink-positive">5 pts</td>
+							</tr>
+							<tr>
+								<td>100–199 yards</td>
+								<td class="num-col ink-positive">3 pts</td>
+							</tr>
+							<tr>
+								<td>200–299 yards</td>
+								<td class="num-col ink-positive">2 pts</td>
+							</tr>
+							<tr>
+								<td>300–349 yards</td>
+								<td class="num-col ink-gold">0 pts</td>
+							</tr>
+							<tr>
+								<td>350–399 yards</td>
+								<td class="num-col ink-negative">-1 pt</td>
+							</tr>
+							<tr>
+								<td>400–449 yards</td>
+								<td class="num-col ink-negative">-3 pts</td>
+							</tr>
+							<tr>
+								<td>450–499 yards</td>
+								<td class="num-col ink-negative">-5 pts</td>
+							</tr>
+							<tr>
+								<td>500–549 yards</td>
+								<td class="num-col ink-negative">-6 pts</td>
+							</tr>
+							<tr>
+								<td>550+ yards</td>
+								<td class="num-col ink-negative">-7 pts</td>
+							</tr>
+						</tbody>
+					</table>
 				</div>
-			</div>
+			</section>
+
+			<section id="section-postseason" class="section-block">
+				<div class="section-head">
+					<h2 class="section-title">Section 4: Postseason</h2>
+				</div>
+				<div class="rules-prose mt-4">
+					<h3 class="rules-subhead">4.1 Playoffs</h3>
+					<ul>
+						<li>At the end of the season, 6 teams make the playoffs.</li>
+						<li>Top two regular season teams receive a first-round bye.</li>
+						<li>The first round of playoffs starts in Week 15.</li>
+						<li>Each round lasts one week.</li>
+						<li>Week 18 is not used.</li>
+					</ul>
+
+					<h3 class="rules-subhead">4.2 Seeding Tiebreakers</h3>
+					<p>Tiebreakers are determined in the following order:</p>
+					<ol>
+						<li>Overall Record</li>
+						<li>Points For</li>
+						<li>Higher Points Against</li>
+						<li>Coin Toss</li>
+					</ol>
+				</div>
+			</section>
+
+			<section id="section-managers" class="section-block">
+				<div class="section-head">
+					<h2 class="section-title">Section 5: Replace Managers</h2>
+				</div>
+				<div class="rules-prose mt-4">
+					<h3 class="rules-subhead">5.1 Removing Managers</h3>
+					<p>
+						Short of continuously failing to set a valid lineup, or confirmed collusion, no manager can be removed against their will. Participation through league chat, trade offers, and the waiver wire is strongly encouraged, but not generally grounds for removal.
+					</p>
+
+					<h3 class="rules-subhead">5.2 Replacing Managers</h3>
+					<p>
+						When a manager needs to be replaced, the commissioner will try to find a suitable candidate with a connection to at least a portion of existing managers.
+					</p>
+				</div>
+			</section>
+
+			<section id="section-finances" class="section-block">
+				<div class="section-head">
+					<h2 class="section-title">Section 6: League Finances</h2>
+				</div>
+				<div class="rules-prose mt-4">
+					<h3 class="rules-subhead">6.1 League Dues</h3>
+					<p>
+						League dues are set at $100 and are required before the draft; otherwise your team will be set to auto-draft.
+					</p>
+
+					<h3 class="rules-subhead">6.2 Payout</h3>
+					<table class="rules-scoring-table max-w-sm mt-2">
+						<thead>
+							<tr>
+								<th scope="col">Finish</th>
+								<th scope="col" class="num-col">Payout</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td>1st place</td>
+								<td class="num-col ink-gold">$900</td>
+							</tr>
+							<tr>
+								<td>2nd place</td>
+								<td class="num-col">$100</td>
+							</tr>
+						</tbody>
+					</table>
+				</div>
+			</section>
 		</div>
 	</div>
 }

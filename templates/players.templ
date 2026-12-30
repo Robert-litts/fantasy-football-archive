@@ -8,7 +8,7 @@ import (
 	"github.com/Robert-litts/fantasy-football-archive/internal/playersview"
 )
 
-func playersResultsURL(playerKey, query, pos string) string {
+func playersResultsURL(playerKey, query, pos string, push bool) string {
 	v := url.Values{}
 	if playerKey != "" {
 		v.Set("player", playerKey)
@@ -18,6 +18,9 @@ func playersResultsURL(playerKey, query, pos string) string {
 	}
 	if pos != "" {
 		v.Set("pos", pos)
+	}
+	if push {
+		v.Set("push", "1")
 	}
 	if encoded := v.Encode(); encoded != "" {
 		return "/app/fragments/players-results?" + encoded
@@ -56,218 +59,223 @@ func playersPageLinkURL(playerKey, query, pos string) string {
 	return "/app/players"
 }
 
+func playersColophon(page playersview.PageData) string {
+	base := pluralize(page.TotalPlayers, "player", "players") + " · " + pluralize(page.TotalDraftPicks, "pick", "picks")
+	if page.FirstSeason > 0 && page.LastSeason > 0 {
+		return base + " · " + strconv.Itoa(int(page.FirstSeason)) + "–" + strconv.Itoa(int(page.LastSeason))
+	}
+	return base
+}
+
 templ Players(page playersview.PageData) {
-	<div class="min-h-screen px-4 py-8">
-		<div class="mx-auto max-w-7xl">
-			<div class="rounded-2xl border border-slate-700 bg-slate-950/80 p-6 shadow-2xl shadow-black/20">
-				<div class="mb-6 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-					<div>
-						<p class="text-xs font-semibold uppercase tracking-[0.3em] text-slate-400">Archive view</p>
-						<h1 class="text-3xl font-bold text-white">Player Career Search</h1>
-						<p class="mt-2 max-w-3xl text-sm leading-6 text-slate-400">
-							Cross-season draft history and end-of-season roster appearances across ESPN and Sleeper, linked by ESPN player ID.
-						</p>
-						<div class="mt-4 flex flex-wrap gap-2">
-							<span class="rounded-full border border-slate-700 bg-slate-900 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.22em] text-slate-300">
-								{ strconv.Itoa(page.TotalPlayers) } players
-							</span>
-							<span class="rounded-full border border-slate-700 bg-slate-900 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.22em] text-slate-300">
-								{ strconv.Itoa(page.TotalDraftPicks) } draft picks
-							</span>
-							if page.FirstSeason > 0 && page.LastSeason > 0 {
-								<span class="rounded-full border border-slate-700 bg-slate-900 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.22em] text-slate-300">
-									{ strconv.Itoa(int(page.FirstSeason)) }-{ strconv.Itoa(int(page.LastSeason)) }
-								</span>
-							}
-							if page.SleeperAvailable {
-								<span class="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.22em] text-emerald-200">
-									Sleeper archive connected
-								</span>
-							} else {
-								<span class="rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.22em] text-amber-100">
-									Sleeper archive unavailable
-								</span>
-							}
-						</div>
-					</div>
+	<div class="page-wrap">
+		<section class="enamel-sign" aria-label="Player search">
+			<div class="sign-top-rule" aria-hidden="true"></div>
+			<div class="sign-head">
+				<div class="sign-head-main">
+					<h1 class="sign-title">Players</h1>
+					<p class="sign-desc">
+						Cross-season draft history and end-of-season roster appearances across ESPN and Sleeper, linked by ESPN player ID.
+					</p>
 				</div>
-				if page.SleeperMessage != "" {
-					<div class="mb-6 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
-						{ page.SleeperMessage }
-					</div>
-				}
-				<div class="mb-6 rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
-					<div class="flex flex-col gap-3 sm:flex-row sm:items-end">
-						<div class="flex-1">
-							<label for="players-search-input" class="block text-xs font-bold uppercase tracking-[0.22em] text-slate-500">Search player, owner, team, or NFL club</label>
-							<input
-								id="players-search-input"
-								name="q"
-								type="search"
-								value={ page.Query }
-								data-players-filter="true"
-								hx-get="/app/fragments/players-results"
-								hx-trigger="input changed delay:250ms, search"
-								hx-target="#players-results"
-								hx-swap="innerHTML"
-								hx-include="[data-players-filter]"
-								placeholder="e.g. Ja'Marr Chase, Drake Maye, CIN, or owner name..."
-								class="mt-2 w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-2.5 text-sm text-slate-100 placeholder-slate-500 outline-none transition focus:border-amber-300/50 focus:ring-2 focus:ring-amber-300/20"
-							/>
-						</div>
-						<div class="sm:w-44">
-							<label for="players-pos-select" class="block text-xs font-bold uppercase tracking-[0.22em] text-slate-500">Position</label>
-							<select
-								id="players-pos-select"
-								name="pos"
-								data-players-filter="true"
-								hx-get="/app/fragments/players-results"
-								hx-trigger="change"
-								hx-target="#players-results"
-								hx-swap="innerHTML"
-								hx-include="[data-players-filter]"
-								class="mt-2 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm font-semibold text-slate-100 outline-none transition focus:border-amber-300/50 focus:ring-2 focus:ring-amber-300/20"
-							>
-								<option value="" selected?={ page.Position == "" }>All positions</option>
-								for _, pos := range []string{"QB", "RB", "WR", "TE", "K", "D/ST"} {
-									<option value={ pos } selected?={ page.Position == pos }>{ pos }</option>
-								}
-							</select>
-						</div>
-					</div>
-				</div>
-				<div id="players-results">
-					@PlayersResults(page)
+				<div class="sign-colophon-group">
+					<p class="sign-colophon">{ playersColophon(page) }</p>
 				</div>
 			</div>
+			<div class="sign-toolbar">
+				<div class="w-full sm:flex-1 sm:max-w-lg">
+					<label for="players-search-input" class="enamel-label">Search player, owner, team, or NFL club</label>
+					<input
+						id="players-search-input"
+						name="q"
+						type="search"
+						value={ page.Query }
+						data-players-filter="true"
+						hx-get="/app/fragments/players-results"
+						hx-trigger="input changed delay:250ms, search"
+						hx-target="#players-results"
+						hx-swap="innerHTML"
+						hx-include="[data-players-filter]"
+						placeholder="Ja'Marr Chase, Drake Maye, CIN, or owner..."
+						class="enamel-input w-full"
+					/>
+				</div>
+				<div class="w-full sm:w-44">
+					<label for="players-pos-select" class="enamel-label">Position</label>
+					<select
+						id="players-pos-select"
+						name="pos"
+						data-players-filter="true"
+						hx-get="/app/fragments/players-results"
+						hx-trigger="change"
+						hx-target="#players-results"
+						hx-swap="innerHTML"
+						hx-include="[data-players-filter]"
+						class="enamel-select w-full"
+					>
+						<option value="" selected?={ page.Position == "" }>All positions</option>
+						for _, pos := range []string{"QB", "RB", "WR", "TE", "K", "D/ST"} {
+							<option value={ pos } selected?={ page.Position == pos }>{ pos }</option>
+						}
+					</select>
+				</div>
+				if page.Query != "" || page.Position != "" {
+					<a
+						href="/app/players"
+						hx-get="/app/players"
+						hx-target="#app-main"
+						hx-swap="innerHTML"
+						hx-push-url="true"
+						class="enamel-btn self-end"
+					>
+						Clear
+					</a>
+				}
+			</div>
+		</section>
+		if page.SleeperMessage != "" {
+			<div role="status" class="enamel-notice is-warning mt-4">
+				{ page.SleeperMessage }
+			</div>
+		}
+		<div id="players-results" class="section-block">
+			@PlayersResults(page)
 		</div>
 	</div>
 }
 
 templ PlayersResults(page playersview.PageData) {
-	<div class="space-y-6">
+	<div class="space-y-8">
 		if page.SelectedPlayer != nil {
 			@playerCareerDetail(*page.SelectedPlayer, page.Query, page.Position)
 		}
-		<div class="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/60 shadow-xl">
-			<div class="flex flex-col gap-2 border-b border-slate-800 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-				<h2 class="text-sm font-bold uppercase tracking-[0.22em] text-slate-300">Matching Players</h2>
-				<p class="text-xs text-slate-400">
+		<section aria-label="Matching players">
+			<div class="section-head">
+				<h2 class="section-title">Matching Players</h2>
+				<p class="section-meta">
 					if page.TotalMatches > len(page.Results) {
-						Showing { strconv.Itoa(len(page.Results)) } of { strconv.Itoa(page.TotalMatches) } players — refine your search to narrow results
+						Showing { strconv.Itoa(len(page.Results)) } of { strconv.Itoa(page.TotalMatches) } players
 					} else {
-						{ strconv.Itoa(page.TotalMatches) } players found
+						{ pluralize(page.TotalMatches, "player", "players") } found
 					}
 				</p>
 			</div>
-			<div class="overflow-x-auto">
-				<table class="min-w-full divide-y divide-slate-800 bg-slate-950">
-					<thead class="bg-slate-900/80">
-						<tr>
-							<th class="px-5 py-3 text-left text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">Player</th>
-							<th class="px-5 py-3 text-left text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">Pos</th>
-							<th class="px-5 py-3 text-left text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">Seasons</th>
-							<th class="px-5 py-3 text-left text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">Drafted</th>
-							<th class="px-5 py-3 text-left text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">Best / Avg Pick</th>
-							<th class="px-5 py-3 text-left text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">Most Drafted By</th>
-						</tr>
-					</thead>
-					<tbody class="divide-y divide-slate-800 bg-slate-950">
-						for _, player := range page.Results {
-							<tr class={
-								"transition-colors hover:bg-slate-900/70",
-								templ.KV("bg-amber-300/5", page.SelectedKey == player.Key),
-							}>
-								<td class="px-5 py-3.5 text-sm">
-									<div class="flex items-center gap-3">
-										<div class="relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-slate-900 ring-1 ring-slate-700">
-											<span class="text-xs font-semibold text-slate-300">{ draftPlayerInitials(player.Name) }</span>
-											if draftPlayerImageURL(player.ESPNID) != "" {
-												<img
-													src={ draftPlayerImageURL(player.ESPNID) }
-													alt={ player.Name + " headshot" }
-													loading="lazy"
-													referrerpolicy="no-referrer"
-													data-fallback-hide="true"
-													class="absolute inset-0 h-full w-full object-cover"
-												/>
-											}
-										</div>
-										<div class="min-w-0">
-											<a
-												href={ templ.SafeURL(playersPageLinkURL(player.Key, page.Query, page.Position)) }
-												hx-get={ playersResultsURL(player.Key, page.Query, page.Position) }
-												hx-target="#players-results"
-												hx-swap="innerHTML"
-												class="font-semibold text-white transition-colors hover:text-amber-200"
-											>
-												{ player.Name }
-											</a>
-											<div class="mt-0.5 flex flex-wrap gap-1.5 text-[11px] text-slate-500">
-												if player.NFLTeam != "" {
-													<span>{ player.NFLTeam }</span>
-												}
-												for _, prov := range player.Providers {
-													<span class="uppercase">{ string(prov) }</span>
+			<div class="hscroll-wrap" data-scroll-wrap>
+				<div class="hscroll" data-scroll-track>
+					<table class="ledger-table is-compact">
+						<thead>
+							<tr>
+								<th scope="col">Player</th>
+								<th scope="col">Pos</th>
+								<th scope="col" class="num-col">Seasons</th>
+								<th scope="col" class="num-col">Drafted</th>
+								<th scope="col" class="num-col">Best / Avg Pick</th>
+								<th scope="col">Most Drafted By</th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, player := range page.Results {
+								<tr class={ templ.KV("is-selected-row", page.SelectedKey == player.Key) }>
+									<td>
+										<div class="flex items-center gap-3">
+											<div class="avatar-circle is-sm">
+												<span aria-hidden="true">{ draftPlayerInitials(player.Name) }</span>
+												if draftPlayerImageURL(player.ESPNID) != "" {
+													<img
+														src={ draftPlayerImageURL(player.ESPNID) }
+														alt={ player.Name + " headshot" }
+														loading="lazy"
+														referrerpolicy="no-referrer"
+														data-fallback-hide="true"
+													/>
 												}
 											</div>
+											<div class="min-w-0">
+												<a
+													href={ templ.SafeURL(playersPageLinkURL(player.Key, page.Query, page.Position)) }
+													hx-get={ playersResultsURL(player.Key, page.Query, page.Position, true) }
+													hx-target="#players-results"
+													hx-swap="innerHTML"
+													class="archive-link"
+												>
+													{ player.Name }
+												</a>
+												<div class="mt-0.5 flex flex-wrap gap-1.5 text-xs ink-muted">
+													if player.NFLTeam != "" {
+														<span>{ player.NFLTeam }</span>
+													}
+													for _, prov := range player.Providers {
+														<span>{ providerTitleLabel(prov) }</span>
+													}
+												</div>
+											</div>
 										</div>
-									</div>
-								</td>
-								<td class="whitespace-nowrap px-5 py-3.5 text-sm">
-									if player.Position != "" {
-										<span class={ lineupPositionBadgeClass(player.Position) }>{ player.Position }</span>
-									} else {
-										<span class="text-slate-600">—</span>
-									}
-								</td>
-								<td class="whitespace-nowrap px-5 py-3.5 text-sm text-slate-300">
-									if player.FirstSeason > 0 && player.LastSeason > player.FirstSeason {
-										{ strconv.Itoa(int(player.FirstSeason)) }-{ strconv.Itoa(int(player.LastSeason)) }
-									} else if player.FirstSeason > 0 {
-										{ strconv.Itoa(int(player.FirstSeason)) }
-									} else {
-										<span class="text-slate-600">—</span>
-									}
-								</td>
-								<td class="whitespace-nowrap px-5 py-3.5 text-sm font-semibold text-slate-200">{ strconv.Itoa(player.TimesDrafted) }x</td>
-								<td class="whitespace-nowrap px-5 py-3.5 text-sm text-slate-300">
-									if player.HighestPick > 0 {
-										<span>#{ strconv.Itoa(int(player.HighestPick)) } / avg { fmt.Sprintf("%.1f", player.AveragePick) }</span>
-									} else {
-										<span class="text-slate-600">undrafted</span>
-									}
-								</td>
-								<td class="whitespace-nowrap px-5 py-3.5 text-sm text-slate-300">
-									if player.MostFrequentOwner != "" {
-										@OwnerProfileLink(player.MostFrequentOwner, "hover:text-amber-200 transition-colors")
-										<span class="ml-1 text-xs text-slate-500">({ strconv.Itoa(player.MostFrequentOwnerCount) }x)</span>
-									} else {
-										<span class="text-slate-600">—</span>
-									}
-								</td>
-							</tr>
-						}
-						if len(page.Results) == 0 {
-							<tr>
-								<td colspan="6" class="px-5 py-10 text-center text-sm text-slate-500">
-									No players matched your search filters.
-								</td>
-							</tr>
-						}
-					</tbody>
-				</table>
+									</td>
+									<td class="whitespace-nowrap">
+										if player.Position != "" {
+											<span class={ posTagClass(player.Position) }>{ player.Position }</span>
+										} else {
+											<span class="ink-subtle">—</span>
+										}
+									</td>
+									<td class="num-col">
+										if player.FirstSeason > 0 && player.LastSeason > player.FirstSeason {
+											{ strconv.Itoa(int(player.FirstSeason)) }–{ strconv.Itoa(int(player.LastSeason)) }
+										} else if player.FirstSeason > 0 {
+											{ strconv.Itoa(int(player.FirstSeason)) }
+										} else {
+											<span class="ink-subtle">—</span>
+										}
+									</td>
+									<td class="num-col">
+										if player.TimesDrafted > 0 {
+											<span class="font-semibold text-white">{ strconv.Itoa(player.TimesDrafted) }x</span>
+										} else {
+											<span class="ink-subtle">—</span>
+										}
+									</td>
+									<td class="num-col">
+										if player.HighestPick > 0 {
+											<span>#{ strconv.Itoa(int(player.HighestPick)) } / avg { fmt.Sprintf("%.1f", player.AveragePick) }</span>
+										} else {
+											<span class="ink-subtle">Undrafted</span>
+										}
+									</td>
+									<td class="whitespace-nowrap">
+										if player.MostFrequentOwner != "" {
+											@OwnerProfileLink(player.MostFrequentOwner, "archive-link")
+											<span class="ml-1 text-xs ink-muted">({ strconv.Itoa(player.MostFrequentOwnerCount) }x)</span>
+										} else {
+											<span class="ink-subtle">—</span>
+										}
+									</td>
+								</tr>
+							}
+							if len(page.Results) == 0 {
+								<tr>
+									<td colspan="6" class="py-10 text-center ink-muted">
+										No players matched your search filters.
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+				<span class="hscroll-fade-left" aria-hidden="true"></span>
+				<span class="hscroll-fade-right" aria-hidden="true"></span>
+				<div class="hscroll-cue" aria-hidden="true">Scroll table sideways to view all columns</div>
 			</div>
-		</div>
+		</section>
 	</div>
 }
 
 templ playerCareerDetail(player playersview.PlayerCareer, query, pos string) {
-	<div class="rounded-2xl border border-amber-300/30 bg-slate-900/80 p-5 shadow-xl">
-		<div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-			<div class="flex items-center gap-4">
-				<div class="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full bg-slate-950 ring-2 ring-amber-300/30">
-					<span class="text-lg font-bold text-slate-300">{ draftPlayerInitials(player.Name) }</span>
+	<section class="enamel-sign" aria-label="Player Career">
+		<div class="sign-top-rule is-gold" aria-hidden="true"></div>
+		<div class="sign-head">
+			<div class="flex items-center gap-4 min-w-0">
+				<div class="avatar-circle is-lg">
+					<span aria-hidden="true">{ draftPlayerInitials(player.Name) }</span>
 					if draftPlayerImageURL(player.ESPNID) != "" {
 						<img
 							src={ draftPlayerImageURL(player.ESPNID) }
@@ -275,158 +283,173 @@ templ playerCareerDetail(player playersview.PlayerCareer, query, pos string) {
 							loading="lazy"
 							referrerpolicy="no-referrer"
 							data-fallback-hide="true"
-							class="absolute inset-0 h-full w-full object-cover"
 						/>
 					}
 				</div>
-				<div>
-					<p class="text-[11px] font-bold uppercase tracking-[0.22em] text-amber-300">Player Career</p>
-					<h2 class="mt-0.5 text-2xl font-bold text-white">{ player.Name }</h2>
-					<div class="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-slate-400">
+				<div class="min-w-0">
+					<h2 class="sign-title">{ player.Name }</h2>
+					<p class="mt-1 text-xs ink-muted">Player Career</p>
+					<div class="mt-2 flex flex-wrap items-center gap-2">
 						if player.Position != "" {
-							<span class={ lineupPositionBadgeClass(player.Position) }>{ player.Position }</span>
+							<span class={ posTagClass(player.Position) }>{ player.Position }</span>
 						}
 						if player.NFLTeam != "" {
-							<span class="rounded-full border border-slate-700 bg-slate-950 px-2.5 py-0.5 font-semibold text-slate-300">{ player.NFLTeam }</span>
+							<span class="enamel-tag">{ player.NFLTeam }</span>
 						}
 						for _, prov := range player.Providers {
-							<span class="rounded-full border border-slate-700 bg-slate-950 px-2.5 py-0.5 font-semibold uppercase text-slate-300">{ string(prov) }</span>
+							<span class="enamel-tag">{ providerTitleLabel(prov) }</span>
 						}
 					</div>
 				</div>
 			</div>
 			<a
 				href={ templ.SafeURL(playersCloseDetailURL(query, pos)) }
-				hx-get={ playersResultsURL("", query, pos) }
+				hx-get={ playersResultsURL("", query, pos, true) }
 				hx-target="#players-results"
 				hx-swap="innerHTML"
-				class="rounded-full border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-semibold text-slate-300 transition hover:border-slate-500 hover:text-white"
+				class="enamel-btn self-start sm:self-auto shrink-0"
 			>
 				Close
 			</a>
 		</div>
-		<div class="mt-5 grid gap-3 sm:grid-cols-4">
-			<div class="rounded-xl border border-slate-800 bg-slate-950 p-3">
-				<p class="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">Times Drafted</p>
-				<p class="mt-1 text-xl font-bold text-white">{ strconv.Itoa(player.TimesDrafted) }</p>
+		<div class="kpi-strip">
+			<div class="kpi-cell">
+				<p class="kpi-label">Times Drafted</p>
+				<p class="kpi-value">{ strconv.Itoa(player.TimesDrafted) }</p>
 			</div>
-			<div class="rounded-xl border border-slate-800 bg-slate-950 p-3">
-				<p class="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">Seasons Active</p>
-				<p class="mt-1 text-xl font-bold text-white">{ strconv.Itoa(player.SeasonsActive) }</p>
+			<div class="kpi-cell">
+				<p class="kpi-label">Seasons Active</p>
+				<p class="kpi-value">{ strconv.Itoa(player.SeasonsActive) }</p>
 			</div>
-			<div class="rounded-xl border border-slate-800 bg-slate-950 p-3">
-				<p class="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">Best / Avg Pick</p>
-				<p class="mt-1 text-xl font-bold text-white">
+			<div class="kpi-cell">
+				<p class="kpi-label">Best / Avg Pick</p>
+				<p class="kpi-value">
 					if player.HighestPick > 0 {
-						#{ strconv.Itoa(int(player.HighestPick)) } <span class="text-sm font-medium text-slate-400">({ fmt.Sprintf("%.1f", player.AveragePick) })</span>
+						#{ strconv.Itoa(int(player.HighestPick)) }
 					} else {
-						<span class="text-base text-slate-500">—</span>
+						—
 					}
 				</p>
+				if player.HighestPick > 0 {
+					<p class="kpi-sub">avg { fmt.Sprintf("%.1f", player.AveragePick) }</p>
+				}
 			</div>
-			<div class="rounded-xl border border-slate-800 bg-slate-950 p-3">
-				<p class="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">Most Drafted By</p>
-				<p class="mt-1 truncate text-base font-bold text-white">
+			<div class="kpi-cell">
+				<p class="kpi-label">Most Drafted By</p>
+				<div class="mt-1 text-sm font-bold text-white">
 					if player.MostFrequentOwner != "" {
-						@OwnerProfileLink(player.MostFrequentOwner, "hover:text-amber-200 transition-colors")
+						@OwnerProfileLink(player.MostFrequentOwner, "archive-link")
+						if player.MostFrequentOwnerCount > 0 {
+							<span class="ml-1 text-xs ink-muted">({ strconv.Itoa(player.MostFrequentOwnerCount) }x)</span>
+						}
 					} else {
-						<span class="text-slate-500">—</span>
+						<span class="ink-subtle">—</span>
 					}
-				</p>
+				</div>
 			</div>
 		</div>
 		if len(player.Drafts) > 0 {
-			<div class="mt-5">
-				<h3 class="mb-2 text-xs font-bold uppercase tracking-[0.2em] text-slate-400">Draft History</h3>
-				<div class="overflow-x-auto rounded-xl border border-slate-800">
-					<table class="min-w-full divide-y divide-slate-800 bg-slate-950 text-sm">
-						<thead class="bg-slate-900/80 text-xs uppercase tracking-[0.16em] text-slate-400">
-							<tr>
-								<th class="px-4 py-2.5 text-left">Season</th>
-								<th class="px-4 py-2.5 text-left">Round / Pick</th>
-								<th class="px-4 py-2.5 text-left">Owner</th>
-								<th class="px-4 py-2.5 text-left">Team</th>
-								<th class="px-4 py-2.5 text-right">Board</th>
-							</tr>
-						</thead>
-						<tbody class="divide-y divide-slate-800">
-							for _, d := range player.Drafts {
+			<div class="p-4 sm:p-5 border-t border-white/15">
+				<h3 class="mb-2 text-xs font-bold uppercase tracking-wider ink-muted">Draft History</h3>
+				<div class="hscroll-wrap" data-scroll-wrap>
+					<div class="hscroll" data-scroll-track>
+						<table class="ledger-table is-compact">
+							<thead>
 								<tr>
-									<td class="whitespace-nowrap px-4 py-2.5 text-slate-200">
-										{ strconv.Itoa(int(d.Season)) } <span class="text-xs uppercase text-slate-500">{ string(d.Provider) }</span>
-									</td>
-									<td class="whitespace-nowrap px-4 py-2.5 text-slate-300">
-										Rd { strconv.Itoa(int(d.RoundNum)) }.{ strconv.Itoa(int(d.RoundPick)) } <span class="text-xs text-slate-500">(#{ strconv.Itoa(int(d.OverallPick)) })</span>
-										if d.KeeperStatus {
-											<span class="ml-1.5 rounded-full border border-amber-300/30 bg-amber-300/10 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-100">Keeper</span>
-										}
-									</td>
-									<td class="whitespace-nowrap px-4 py-2.5 text-slate-200">
-										@OwnerProfileLink(d.Owner, "hover:text-amber-200 transition-colors")
-									</td>
-									<td class="px-4 py-2.5 text-slate-400">{ d.TeamName }</td>
-									<td class="whitespace-nowrap px-4 py-2.5 text-right">
-										<a
-											href={ templ.SafeURL(leagueDraftsURL(archiveLeagueKey(d.Provider, d.LeagueID))) }
-											hx-get={ leagueDraftsURL(archiveLeagueKey(d.Provider, d.LeagueID)) }
-											hx-target="#app-main"
-											hx-swap="innerHTML"
-											hx-push-url="true"
-											class="text-xs font-semibold text-amber-200 hover:text-amber-100"
-										>
-											View Draft
-										</a>
-									</td>
+									<th scope="col">Season</th>
+									<th scope="col">Round / Pick</th>
+									<th scope="col">Owner</th>
+									<th scope="col">Team</th>
+									<th scope="col" class="num-col">Board</th>
 								</tr>
-							}
-						</tbody>
-					</table>
+							</thead>
+							<tbody>
+								for _, d := range player.Drafts {
+									<tr>
+										<td class="whitespace-nowrap">
+											<span class="display-num text-lg font-extrabold text-white">{ strconv.Itoa(int(d.Season)) }</span>
+											<span class="ml-1.5 text-xs ink-muted">{ providerTitleLabel(d.Provider) }</span>
+										</td>
+										<td class="whitespace-nowrap tabular-nums">
+											Rd { strconv.Itoa(int(d.RoundNum)) }.{ strconv.Itoa(int(d.RoundPick)) } <span class="text-xs ink-muted">(#{ strconv.Itoa(int(d.OverallPick)) })</span>
+											if d.KeeperStatus {
+												<span class="enamel-tag is-gold ml-1.5">Keeper</span>
+											}
+										</td>
+										<td class="whitespace-nowrap">
+											@OwnerProfileLink(d.Owner, "archive-link")
+										</td>
+										<td class="ink-muted">{ d.TeamName }</td>
+										<td class="num-col">
+											<a
+												href={ templ.SafeURL(leagueDraftsURL(archiveLeagueKey(d.Provider, d.LeagueID))) }
+												hx-get={ leagueDraftsURL(archiveLeagueKey(d.Provider, d.LeagueID)) }
+												hx-target="#app-main"
+												hx-swap="innerHTML"
+												hx-push-url="true"
+												class="archive-link text-xs"
+											>
+												View Draft
+											</a>
+										</td>
+									</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+					<span class="hscroll-fade-left" aria-hidden="true"></span>
+					<span class="hscroll-fade-right" aria-hidden="true"></span>
 				</div>
 			</div>
 		}
 		if len(player.Rosters) > 0 {
-			<div class="mt-5">
-				<h3 class="mb-2 text-xs font-bold uppercase tracking-[0.2em] text-slate-400">End-of-Season Rosters</h3>
-				<div class="overflow-x-auto rounded-xl border border-slate-800">
-					<table class="min-w-full divide-y divide-slate-800 bg-slate-950 text-sm">
-						<thead class="bg-slate-900/80 text-xs uppercase tracking-[0.16em] text-slate-400">
-							<tr>
-								<th class="px-4 py-2.5 text-left">Season</th>
-								<th class="px-4 py-2.5 text-left">Owner</th>
-								<th class="px-4 py-2.5 text-left">Team</th>
-								<th class="px-4 py-2.5 text-left">Slot</th>
-								<th class="px-4 py-2.5 text-right">Season</th>
-							</tr>
-						</thead>
-						<tbody class="divide-y divide-slate-800">
-							for _, r := range player.Rosters {
+			<div class="p-4 sm:p-5 border-t border-white/15">
+				<h3 class="mb-2 text-xs font-bold uppercase tracking-wider ink-muted">End-of-Season Rosters</h3>
+				<div class="hscroll-wrap" data-scroll-wrap>
+					<div class="hscroll" data-scroll-track>
+						<table class="ledger-table is-compact">
+							<thead>
 								<tr>
-									<td class="whitespace-nowrap px-4 py-2.5 text-slate-200">
-										{ strconv.Itoa(int(r.Season)) } <span class="text-xs uppercase text-slate-500">{ string(r.Provider) }</span>
-									</td>
-									<td class="whitespace-nowrap px-4 py-2.5 text-slate-200">
-										@OwnerProfileLink(r.Owner, "hover:text-amber-200 transition-colors")
-									</td>
-									<td class="px-4 py-2.5 text-slate-400">{ r.TeamName }</td>
-									<td class="whitespace-nowrap px-4 py-2.5 text-xs uppercase text-slate-400">{ r.RosterSlot }</td>
-									<td class="whitespace-nowrap px-4 py-2.5 text-right">
-										<a
-											href={ templ.SafeURL(leagueTeamsURL(archiveLeagueKey(r.Provider, r.LeagueID))) }
-											hx-get={ leagueTeamsURL(archiveLeagueKey(r.Provider, r.LeagueID)) }
-											hx-target="#app-main"
-											hx-swap="innerHTML"
-											hx-push-url="true"
-											class="text-xs font-semibold text-amber-200 hover:text-amber-100"
-										>
-											View Teams
-										</a>
-									</td>
+									<th scope="col">Season</th>
+									<th scope="col">Owner</th>
+									<th scope="col">Team</th>
+									<th scope="col">Slot</th>
+									<th scope="col" class="num-col">Link</th>
 								</tr>
-							}
-						</tbody>
-					</table>
+							</thead>
+							<tbody>
+								for _, r := range player.Rosters {
+									<tr>
+										<td class="whitespace-nowrap">
+											<span class="display-num text-lg font-extrabold text-white">{ strconv.Itoa(int(r.Season)) }</span>
+											<span class="ml-1.5 text-xs ink-muted">{ providerTitleLabel(r.Provider) }</span>
+										</td>
+										<td class="whitespace-nowrap">
+											@OwnerProfileLink(r.Owner, "archive-link")
+										</td>
+										<td class="ink-muted">{ r.TeamName }</td>
+										<td class="whitespace-nowrap text-xs uppercase ink-muted">{ r.RosterSlot }</td>
+										<td class="num-col">
+											<a
+												href={ templ.SafeURL(leagueTeamsURL(archiveLeagueKey(r.Provider, r.LeagueID))) }
+												hx-get={ leagueTeamsURL(archiveLeagueKey(r.Provider, r.LeagueID)) }
+												hx-target="#app-main"
+												hx-swap="innerHTML"
+												hx-push-url="true"
+												class="archive-link text-xs"
+											>
+												View Teams
+											</a>
+										</td>
+									</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+					<span class="hscroll-fade-left" aria-hidden="true"></span>
+					<span class="hscroll-fade-right" aria-hidden="true"></span>
 				</div>
 			</div>
 		}
-	</div>
+	</section>
 }

@@ -8,46 +8,48 @@ templ Login(errorMsg string, nextPath string) {
 			<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
 			<title>Fantasy Football Archive</title>
 			<link rel="stylesheet" href="/static/css/styles.css"/>
-			<script src="/static/js/htmx.min.js"></script>
 		</head>
-		<body class="bg-gray-900 text-white min-h-screen flex flex-col items-center justify-center px-4 py-8">
+		<body class="app-body auth-shell antialiased">
 			<img
 				src="/static/images/league-does-not-exist.png"
-				alt="Fantasy Football Banner"
-				class="w-full max-w-2xl h-auto rounded-xl shadow-2xl mb-6 border border-slate-700"
+				alt="ESPN Fantasy Football screenshot reading: The League you are looking for does not exist."
+				class="auth-banner"
 			/>
-			<div class="max-w-md w-full bg-gray-800 border border-slate-700 rounded-xl shadow-2xl p-8">
-				<h1 class="text-2xl font-bold text-white text-center mb-2">Fantasy Football Archive</h1>
-				<p class="text-slate-300 text-center text-sm mb-6">Enter the league passcode to continue</p>
-				if errorMsg != "" {
-					<div role="alert" class="mb-5 rounded-lg border border-red-500/60 bg-red-950/60 px-4 py-3 text-sm text-red-200">
-						{ errorMsg }
+			<main class="enamel-sign auth-sign">
+				<div class="sign-top-rule" aria-hidden="true"></div>
+				<div class="auth-sign-body">
+					<div class="auth-brand-row">
+						<span class="db-badge" aria-hidden="true">DB</span>
+						<span class="brand-name">Dem Boys Archive</span>
 					</div>
-				}
-				<form method="post" action="/login" class="space-y-4">
-					if nextPath != "" {
-						<input type="hidden" name="next" value={ nextPath }/>
+					<h1 class="sign-title text-center">Fantasy Football Archive</h1>
+					<p class="sign-desc text-center mb-6">Enter the league passcode to continue</p>
+					if errorMsg != "" {
+						<div role="alert" class="enamel-notice is-error mb-5">
+							{ errorMsg }
+						</div>
 					}
-					<div>
-						<label for="passcode" class="block text-sm font-medium text-slate-200 mb-2">League Passcode</label>
-						<input
-							id="passcode"
-							name="passcode"
-							type="password"
-							autocomplete="current-password"
-							required
-							autofocus
-							class="w-full rounded-lg border border-slate-600 bg-gray-900 px-4 py-2.5 text-white placeholder-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/40"
-						/>
-					</div>
-					<button
-						type="submit"
-						class="w-full rounded-lg bg-blue-600 px-6 py-2.5 font-semibold text-white hover:bg-blue-700 transition-colors cursor-pointer"
-					>
-						Enter Archive
-					</button>
-				</form>
-			</div>
+					<form method="post" action="/login" class="space-y-4">
+						if nextPath != "" {
+							<input type="hidden" name="next" value={ nextPath }/>
+						}
+						<div>
+							<label for="passcode" class="enamel-label">League Passcode</label>
+							<input
+								id="passcode"
+								name="passcode"
+								type="password"
+								autocomplete="current-password"
+								required
+								class="enamel-input w-full"
+							/>
+						</div>
+						<button type="submit" class="enamel-btn-primary w-full">
+							Enter Archive
+						</button>
+					</form>
+				</div>
+			</main>
 		</body>
 	</html>
 }

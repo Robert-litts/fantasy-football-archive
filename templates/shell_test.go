@@ -114,6 +114,14 @@ func TestHomeAndRulesRenderCleanFragments(t *testing.T) {
 		}
 		assertContains(t, html, "League Constitution")
 		assertContains(t, html, "Men's 10km Olympic swimmer")
+		assertContains(t, html, "0–99 yards")
+		assertContains(t, html, "300–349 yards")
+		if strings.Contains(html, "0-100 yards") {
+			t.Fatalf("Rules should not contain overlapping 0-100 yards range")
+		}
+		if strings.Contains(html, "border-l-4") {
+			t.Fatalf("Rules should not contain border-l-4 side-tab box")
+		}
 	})
 }
 
@@ -168,6 +176,24 @@ func TestSleeperDiagnosticsTemplateRendersReportsAndEmptyState(t *testing.T) {
 		assertContains(t, html, "missing")
 		assertContains(t, html, "Pre-draft")
 		assertContains(t, html, "none")
+	})
+
+	t.Run("identities file shows basename only", func(t *testing.T) {
+		var out bytes.Buffer
+		err := SleeperDiagnostics(diagnosticsview.SleeperDiagnosticsPage{
+			OwnerIdentities: diagnosticsview.OwnerIdentityReport{
+				IdentitiesFile: "/var/lib/deep/host/path/owner-identities.json",
+				AliasCount:     4,
+			},
+		}).Render(context.Background(), &out)
+		if err != nil {
+			t.Fatalf("render SleeperDiagnostics identities: %v", err)
+		}
+		html := out.String()
+		assertContains(t, html, "owner-identities.json")
+		if strings.Contains(html, "/var/lib/deep/host/path") {
+			t.Fatalf("SleeperDiagnostics must not expose full host filesystem path: %s", html)
+		}
 	})
 
 	t.Run("empty", func(t *testing.T) {
@@ -327,16 +353,68 @@ func TestTemplatesHaveNoInlineScriptsAndLoginHasNoInlineStyle(t *testing.T) {
 		}
 	}
 
+	var bracketsOut bytes.Buffer
+	if err := PlayoffBrackets(matchupsview.PlayoffBracketsData{
+		Available: true,
+		Winners: []matchupsview.BracketRound{
+			{RoundNum: 1, Label: "Finals", Matchups: []matchupsview.BracketMatchupCard{{MatchupID: 1, Slot1TeamName: "Alpha", Slot2TeamName: "Beta", IsChampionship: true}}},
+		},
+	}).Render(context.Background(), &bracketsOut); err != nil {
+		t.Fatalf("render PlayoffBrackets: %v", err)
+	}
+	assertOnlyExternalScripts("PlayoffBrackets", bracketsOut.String())
+
+	var leaguesOut bytes.Buffer
+	if err := Leagues(archive.LeagueList{}).Render(context.Background(), &leaguesOut); err != nil {
+		t.Fatalf("render Leagues: %v", err)
+	}
+	var teamsOut bytes.Buffer
+	if err := Teams(teamsview.PageData{}).Render(context.Background(), &teamsOut); err != nil {
+		t.Fatalf("render Teams: %v", err)
+	}
+	var ownerOut bytes.Buffer
+	if err := OwnerProfile(appstats.OwnerProfile{Owner: "Alice"}, appstats.PageData{}).Render(context.Background(), &ownerOut); err != nil {
+		t.Fatalf("render OwnerProfile: %v", err)
+	}
+	var rulesOut bytes.Buffer
+	if err := Rules().Render(context.Background(), &rulesOut); err != nil {
+		t.Fatalf("render Rules: %v", err)
+	}
+	var errPageOut bytes.Buffer
+	if err := ErrorPage(404, "Not Found", "the requested resource could not be found").Render(context.Background(), &errPageOut); err != nil {
+		t.Fatalf("render ErrorPage: %v", err)
+	}
+	assertContains(t, errPageOut.String(), "The requested resource could not be found.")
+	if strings.Contains(errPageOut.String(), ">Sign In<") {
+		t.Fatalf("404 ErrorPage should not show Sign In button")
+	}
+	var errFragOut bytes.Buffer
+	if err := ErrorFragment(400, "Bad Request", "invalid id").Render(context.Background(), &errFragOut); err != nil {
+		t.Fatalf("render ErrorFragment: %v", err)
+	}
+	var diagOut bytes.Buffer
+	if err := SleeperDiagnostics(diagnosticsview.SleeperDiagnosticsPage{}).Render(context.Background(), &diagOut); err != nil {
+		t.Fatalf("render SleeperDiagnostics: %v", err)
+	}
+
 	for _, tc := range []struct {
 		name string
 		html string
 	}{
 		{name: "AppShell", html: shellOut.String()},
+		{name: "Leagues", html: leaguesOut.String()},
 		{name: "Matchups", html: matchupsOut.String()},
+		{name: "PlayoffBrackets", html: bracketsOut.String()},
+		{name: "Teams", html: teamsOut.String()},
 		{name: "Stats", html: statsOut.String()},
+		{name: "OwnerProfile", html: ownerOut.String()},
 		{name: "Login", html: loginOut.String()},
 		{name: "Drafts", html: draftsOut.String()},
 		{name: "Players", html: playersOut.String()},
+		{name: "Rules", html: rulesOut.String()},
+		{name: "ErrorPage", html: errPageOut.String()},
+		{name: "ErrorFragment", html: errFragOut.String()},
+		{name: "SleeperDiagnostics", html: diagOut.String()},
 		{name: "Home", html: homeHTML},
 		{name: "SeasonResults", html: resultsHTML},
 	} {
@@ -346,13 +424,11 @@ func TestTemplatesHaveNoInlineScriptsAndLoginHasNoInlineStyle(t *testing.T) {
 				t.Fatalf("%s contains inline event handler %s", tc.name, attr)
 			}
 		}
-		if tc.name == "Home" || tc.name == "SeasonResults" {
-			if strings.Contains(lower, "<style") {
-				t.Fatalf("%s should not contain inline <style> tag", tc.name)
-			}
-			if strings.Contains(lower, `style="`) {
-				t.Fatalf("%s should not contain inline style attribute", tc.name)
-			}
+		if strings.Contains(lower, "<style") {
+			t.Fatalf("%s should not contain inline <style> tag", tc.name)
+		}
+		if strings.Contains(lower, `style="`) {
+			t.Fatalf("%s should not contain inline style attribute", tc.name)
 		}
 	}
 }
