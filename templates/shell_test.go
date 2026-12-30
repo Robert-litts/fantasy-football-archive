@@ -115,7 +115,10 @@ func TestHomeAndRulesRenderCleanFragments(t *testing.T) {
 		assertContains(t, html, "League Constitution")
 		assertContains(t, html, "Men's 10km Olympic swimmer")
 		assertContains(t, html, "0–99 yards")
-		assertContains(t, html, "300–349 yards")
+		assertContains(t, html, "350–399 yards")
+		if strings.Contains(html, "300–349 yards") {
+			t.Fatalf("Rules should not contain unconfigured 300–349 yards row")
+		}
 		if strings.Contains(html, "0-100 yards") {
 			t.Fatalf("Rules should not contain overlapping 0-100 yards range")
 		}
