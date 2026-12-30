@@ -943,3 +943,130 @@ func TestOwnerFallbackResolutionAcrossSeasonsAndAliases(t *testing.T) {
 		requireOwnerTotal(t, page.OwnerTotals, "999000111222333444")
 	})
 }
+
+func TestDualOwnerTeamCreditsBothCoOwnersWithoutDuplicatingLeagueRecords(t *testing.T) {
+	seasons := []SeasonInput{
+		{
+			Year: 2019,
+			Teams: []TeamInput{
+				{
+					Owner:         "Robert Litts, Nate Geraci",
+					Wins:          11,
+					Losses:        2,
+					FinalStanding: 1,
+					PointsFor:     PointsFromWhole(1650),
+					PointsAgainst: PointsFromWhole(1400),
+				},
+				{
+					Owner:         "Opponent A",
+					Wins:          8,
+					Losses:        5,
+					FinalStanding: 2,
+					PointsFor:     PointsFromWhole(1450),
+					PointsAgainst: PointsFromWhole(1500),
+				},
+			},
+			Matchups: []MatchupInput{
+				{
+					Week:               16,
+					HomePresent:        true,
+					AwayPresent:        true,
+					HomeOwner:          "Robert Litts, Nate Geraci",
+					HomeTeamName:       "The Lord Is My Shepard",
+					HomeScore:          PointsFromWhole(150),
+					AwayOwner:          "Opponent A",
+					AwayTeamName:       "Opp Squad",
+					AwayScore:          PointsFromWhole(120),
+					IsPlayoff:          true,
+					IsChampionship:     true,
+					ChampionshipWinner: MatchupWinnerHome,
+					MatchupType:        "WINNERS_BRACKET",
+				},
+			},
+		},
+		{
+			Year: 2020,
+			Teams: []TeamInput{
+				{Owner: "Robert Litts", Wins: 8, Losses: 5, FinalStanding: 2, PointsFor: PointsFromWhole(1500), PointsAgainst: PointsFromWhole(1450)},
+				{Owner: "Nathanael Geraci", Wins: 7, Losses: 6, FinalStanding: 3, PointsFor: PointsFromWhole(1420), PointsAgainst: PointsFromWhole(1430)},
+			},
+		},
+	}
+
+	aliases := map[string]string{
+		"Robert Litts, Nate Geraci": "Robert Litts, Nate Geraci",
+		"Nate Geraci":               "Nathanael Geraci",
+	}
+
+	page := BuildPageDataFromSeasons(seasons, aliases)
+	if !page.HasCoOwnedSeasons {
+		t.Fatal("expected HasCoOwnedSeasons=true")
+	}
+	for _, banned := range []string{"Robert Litts, Nate Geraci", "Robert Litts, Nathanael Geraci", "Nate Geraci"} {
+		if _, ok := findOwnerTotal(page.OwnerTotals, banned); ok {
+			t.Fatalf("unexpected combined/unaliased owner %q in OwnerTotals: %#v", banned, page.OwnerTotals)
+		}
+		if _, ok := findPlayoffOwnerTotal(page.PlayoffOwnerTotals, banned); ok {
+			t.Fatalf("unexpected combined/unaliased owner %q in PlayoffOwnerTotals: %#v", banned, page.PlayoffOwnerTotals)
+		}
+		for _, h := range page.HeadToHeadOwners {
+			if h == banned {
+				t.Fatalf("unexpected combined/unaliased owner %q in HeadToHeadOwners: %#v", banned, page.HeadToHeadOwners)
+			}
+		}
+	}
+
+	rob := requireOwnerTotal(t, page.OwnerTotals, "Robert Litts")
+	nate := requireOwnerTotal(t, page.OwnerTotals, "Nathanael Geraci")
+	if rob.Seasons != 2 || rob.Titles != 1 || rob.PlayoffAppearances != 1 || rob.Wins != 19 {
+		t.Fatalf("Robert Litts total = %#v; want 2 seasons, 1 title, 1 playoff app, 19 wins", rob)
+	}
+	if nate.Seasons != 2 || nate.Titles != 1 || nate.PlayoffAppearances != 1 || nate.Wins != 18 {
+		t.Fatalf("Nathanael Geraci total = %#v; want 2 seasons, 1 title, 1 playoff app, 18 wins", nate)
+	}
+	robPO := requirePlayoffOwnerTotal(t, page.PlayoffOwnerTotals, "Robert Litts")
+	natePO := requirePlayoffOwnerTotal(t, page.PlayoffOwnerTotals, "Nathanael Geraci")
+	if robPO.FinalsAppearances != 1 || robPO.Wins != 1 || robPO.Titles != 1 {
+		t.Fatalf("Robert Litts playoff = %#v; want 1 finals, 1 win, 1 title", robPO)
+	}
+	if natePO.FinalsAppearances != 1 || natePO.Wins != 1 || natePO.Titles != 1 {
+		t.Fatalf("Nathanael Geraci playoff = %#v; want 1 finals, 1 win, 1 title", natePO)
+	}
+
+	robProf, ok := page.FindOwnerProfile("Robert Litts")
+	if !ok || robProf.BestWeek == nil || robProf.BestWeek.Value != 150 || robProf.BiggestWin == nil || robProf.BiggestWin.Value != 30 {
+		t.Fatalf("Robert Litts profile records = %+v", robProf)
+	}
+	if len(robProf.Seasons) != 2 || robProf.Seasons[1].Year != 2019 || !reflect.DeepEqual(robProf.Seasons[1].CoOwners, []string{"Nathanael Geraci"}) {
+		t.Fatalf("Robert Litts 2019 CoOwners = %#v", robProf.Seasons)
+	}
+	if len(robProf.HeadToHead) != 1 || robProf.HeadToHead[0].Opponent != "Opponent A" || robProf.HeadToHead[0].PlayoffWins != 1 {
+		t.Fatalf("Robert Litts H2H = %#v", robProf.HeadToHead)
+	}
+
+	nateProf, ok := page.FindOwnerProfile("Nate Geraci")
+	if !ok || nateProf.Owner != "Nathanael Geraci" {
+		t.Fatalf("FindOwnerProfile(Nate Geraci) = (%q, %v); want Nathanael Geraci", nateProf.Owner, ok)
+	}
+	if len(nateProf.Seasons) != 2 || nateProf.Seasons[1].Year != 2019 || !reflect.DeepEqual(nateProf.Seasons[1].CoOwners, []string{"Robert Litts"}) {
+		t.Fatalf("Nathanael Geraci 2019 CoOwners = %#v", nateProf.Seasons)
+	}
+
+	oppProf, ok := page.FindOwnerProfile("Opponent A")
+	if !ok || len(oppProf.HeadToHead) != 2 {
+		t.Fatalf("Opponent A H2H = %#v; want 2 individual entries (Robert, Nathanael)", oppProf.HeadToHead)
+	}
+
+	if len(page.Champions) != 1 || page.Champions[0].Owner != "Robert Litts, Nathanael Geraci" {
+		t.Fatalf("Champions = %#v; want single 2019 entry with both names", page.Champions)
+	}
+	count2019 := 0
+	for _, s := range page.BestRegularSeasons {
+		if s.Year == 2019 && s.FinalStanding == 1 {
+			count2019++
+		}
+	}
+	if count2019 != 1 {
+		t.Fatalf("2019 champion count in BestRegularSeasons = %d; want 1", count2019)
+	}
+}

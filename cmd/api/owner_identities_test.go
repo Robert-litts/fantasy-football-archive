@@ -405,3 +405,38 @@ func TestBuildOwnerIdentityDiagnostics(t *testing.T) {
 		t.Fatal("expected warning when ESPN lister is nil")
 	}
 }
+
+func TestOwnerIdentitiesSplitCoOwnedESPNTeams(t *testing.T) {
+	espn := ownerIdentityESPNStub{
+		leagues: []db.GetAllLeaguesRow{{ID: 1, Year: 2019}},
+		teams: map[int32][]db.GetTeamsByLeagueYearRow{
+			1: {{Owners: "Robert Litts, Nathanael Geraci"}},
+		},
+	}
+	sleeper := ownerIdentitySleeperStub{
+		reports: []sleeperdb.ListLeagueReportsRow{
+			{LeagueID: 10, Season: 2024, CanonicalLeagueID: "main-2025"},
+		},
+		teams: map[int64][]sleeperdb.Team{
+			10: {{OwnerID: "owner-rob", DisplayName: sqlNullString("RobSleeper")}},
+		},
+	}
+
+	starter, err := buildStarterOwnerIdentities(context.Background(), espn, nil)
+	if err != nil {
+		t.Fatalf("buildStarterOwnerIdentities: %v", err)
+	}
+	if starter.Owners == nil || len(*starter.Owners) != 2 {
+		t.Fatalf("starter owners = %+v; want 2 individual entries", starter.Owners)
+	}
+
+	report := buildOwnerIdentityDiagnostics(context.Background(), espn, sleeper, "main-2025", map[string]string{
+		"owner-rob": "Robert Litts",
+	}, "")
+	if report.MergedCount != 1 || report.MergedOwners[0].CanonicalName != "Robert Litts" {
+		t.Fatalf("MergedOwners = %+v; want [Robert Litts]", report.MergedOwners)
+	}
+	if len(report.UnmergedESPN) != 1 || report.UnmergedESPN[0].RawName != "Nathanael Geraci" {
+		t.Fatalf("UnmergedESPN = %+v; want [Nathanael Geraci]", report.UnmergedESPN)
+	}
+}

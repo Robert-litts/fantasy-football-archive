@@ -251,6 +251,11 @@ test("stats tabs switch visibility, sync URL, and persist across reload", async 
 	await expect(page).toHaveURL(/\/app\/stats\/owners\//);
 	await expect(page.locator("#app-main")).toContainText("Owner career profile");
 
+	await page.goto("/app/stats/owners/Alex%20Carter");
+	await expect(page.locator("#app-main")).toContainText("Co-owned w/");
+	await expect(page.locator("#app-main")).toContainText("Drew Foster");
+	await expect(page.locator(".kpi-cell", { hasText: "Titles" }).locator(".kpi-value")).toHaveText("1");
+
 	assertClean();
 });
 

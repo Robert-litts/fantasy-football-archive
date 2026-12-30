@@ -209,6 +209,22 @@ func TestBuildTrophyLeadersSameSeasonAlphabeticalTieBreak(t *testing.T) {
 	}
 }
 
+func TestBuildTrophyLeadersCreditsBothCoOwnersIndividually(t *testing.T) {
+	got := buildTrophyLeaders([]archive.SeasonResult{
+		{Season: 2019, ChampionOwner: "Robert Litts, Nathanael Geraci", Champion: "The Lord Is My Shepard"},
+		{Season: 2020, ChampionOwner: "Robert Litts", Champion: "Rob Squad"},
+	})
+	if len(got) != 2 {
+		t.Fatalf("len(leaders) = %d; want 2 (%+v)", len(got), got)
+	}
+	if got[0].Label != "Robert Litts" || got[0].Wins != 2 || got[0].YearsLabel != "'19, '20" || !got[0].Linkable {
+		t.Fatalf("leader[0] = %+v; want Robert Litts 2 ('19, '20)", got[0])
+	}
+	if got[1].Label != "Nathanael Geraci" || got[1].Wins != 1 || got[1].YearsLabel != "'19" || !got[1].Linkable {
+		t.Fatalf("leader[1] = %+v; want Nathanael Geraci 1 ('19)", got[1])
+	}
+}
+
 func TestBuildHomeTimelineViewAscendingInputSelectsNewest(t *testing.T) {
 	asc := []archive.SeasonResult{
 		{Provider: archive.ProviderESPN, LeagueID: 8, Season: 2020, Champion: "E20"},

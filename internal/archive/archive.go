@@ -915,6 +915,27 @@ func (s *Service) normalizeOwner(owner string) string {
 	if owner == "" {
 		return ""
 	}
+	if strings.Contains(owner, ",") {
+		parts := strings.Split(owner, ",")
+		out := make([]string, 0, len(parts))
+		seen := make(map[string]bool, len(parts))
+		for _, part := range parts {
+			normalized := strings.Join(strings.Fields(strings.TrimSpace(part)), " ")
+			if normalized == "" {
+				continue
+			}
+			if canonical, ok := s.ownerAliases[normalized]; ok {
+				normalized = strings.Join(strings.Fields(strings.TrimSpace(canonical)), " ")
+			}
+			key := strings.ToLower(normalized)
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			out = append(out, normalized)
+		}
+		return strings.Join(out, ", ")
+	}
 	normalized := strings.Join(strings.Fields(strings.TrimSpace(owner)), " ")
 	if canonical, ok := s.ownerAliases[normalized]; ok {
 		return canonical

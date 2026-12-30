@@ -448,8 +448,20 @@ func finalizePlayer(p *PlayerCareer) {
 			countedPicks++
 		}
 		if d.Owner != "" {
-			ownerCounts[d.Owner]++
-			searchParts = append(searchParts, d.Owner)
+			seen := make(map[string]bool)
+			for _, part := range strings.Split(d.Owner, ",") {
+				owner := strings.Join(strings.Fields(strings.TrimSpace(part)), " ")
+				if owner == "" {
+					continue
+				}
+				key := strings.ToLower(owner)
+				if seen[key] {
+					continue
+				}
+				seen[key] = true
+				ownerCounts[owner]++
+				searchParts = append(searchParts, owner)
+			}
 		}
 		if d.TeamName != "" {
 			searchParts = append(searchParts, d.TeamName)
@@ -461,7 +473,11 @@ func finalizePlayer(p *PlayerCareer) {
 			seasons[r.Season] = true
 		}
 		if r.Owner != "" {
-			searchParts = append(searchParts, r.Owner)
+			for _, part := range strings.Split(r.Owner, ",") {
+				if owner := strings.Join(strings.Fields(strings.TrimSpace(part)), " "); owner != "" {
+					searchParts = append(searchParts, owner)
+				}
+			}
 		}
 		if r.TeamName != "" {
 			searchParts = append(searchParts, r.TeamName)

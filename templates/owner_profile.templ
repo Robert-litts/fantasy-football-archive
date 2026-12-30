@@ -228,6 +228,12 @@ templ OwnerProfile(profile appstats.OwnerProfile, pageData appstats.PageData) {
 												</span>
 											}
 										</div>
+										if len(season.CoOwners) > 0 {
+											<div class="mt-1 text-xs ink-muted">
+												<span>Co-owned w/ </span>
+												@OwnerProfileLink(strings.Join(season.CoOwners, ", "), "archive-link-muted")
+											</div>
+										}
 										if key, ok := pageData.SeasonLeagueKeys[season.Year]; ok && key != "" {
 											{{ prov, lid := parseSeasonLeagueKey(key) }}
 											@SeasonQuickLinksCompact(prov, lid)

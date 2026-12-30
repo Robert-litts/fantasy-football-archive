@@ -634,6 +634,28 @@ func verifySeedFixtures(
 		t.Fatalf("seed stats = (seasons=%d, champs=%d, warnings=%d); want (4, 4, 0)",
 			fullStats.SeasonCount, len(fullStats.Champions), len(fullStats.Warnings))
 	}
+	if !fullStats.HasCoOwnedSeasons {
+		t.Fatal("expected seed fullStats.HasCoOwnedSeasons=true")
+	}
+	for _, o := range fullStats.OwnerTotals {
+		if o.Owner == "Alex Carter, Drew Foster" {
+			t.Fatalf("combined co-owner entry leaked into OwnerTotals: %+v", fullStats.OwnerTotals)
+		}
+	}
+	for _, coOwner := range []string{"Alex Carter", "Drew Foster"} {
+		found := false
+		for _, o := range fullStats.OwnerTotals {
+			if o.Owner == coOwner {
+				found = true
+				if o.Titles != 1 {
+					t.Fatalf("co-owner %s Titles = %d; want 1", coOwner, o.Titles)
+				}
+			}
+		}
+		if !found {
+			t.Fatalf("missing co-owner %s in OwnerTotals: %+v", coOwner, fullStats.OwnerTotals)
+		}
+	}
 
 	sleeperOnlyArchive := archive.New(liveEmptyESPNLeagueStub{}, nil, sQueries, sQueries, nil, app.config.sleeperMainLeagueID)
 	sleeperStats, err := buildStatsPageData(ctx, sleeperOnlyArchive, nil, sQueries, sQueries, sQueries, nil)

@@ -121,6 +121,40 @@ func TestPlayersFragmentSetsHXReplaceURL(t *testing.T) {
 	}
 }
 
+func TestBuildPlayersIndexCreditsCoOwnersIndividually(t *testing.T) {
+	idx, err := buildPlayersIndex(
+		context.Background(),
+		teamsArchiveStub{
+			leagueList: archive.LeagueList{
+				Leagues: []archive.LeagueSummary{
+					{Provider: archive.ProviderESPN, ID: 1, Season: 2019, Name: "ESPN 2019"},
+					{Provider: archive.ProviderESPN, ID: 2, Season: 2020, Name: "ESPN 2020"},
+				},
+			},
+		},
+		playersESPNStub{
+			drafts: []db.ListAllDraftHistoryRow{
+				{LeagueID: 1, Year: 2019, TeamID: 10, TeamName: "The Lord Is My Shepard", Owners: "Robert Litts, Nate Geraci", PlayerEspnID: 4362628, PlayerName: "Ja'Marr Chase", OverallPick: 5, RoundNum: 1, RoundPick: 5},
+				{LeagueID: 2, Year: 2020, TeamID: 11, TeamName: "Nate Solo", Owners: "Nate Geraci", PlayerEspnID: 4362628, PlayerName: "Ja'Marr Chase", OverallPick: 4, RoundNum: 1, RoundPick: 4},
+			},
+		},
+		nil,
+		map[string]string{
+			"Nate Geraci": "Nathanael Geraci",
+		},
+	)
+	if err != nil {
+		t.Fatalf("buildPlayersIndex: %v", err)
+	}
+	page := idx.Search(playersview.FilterOptions{Query: "Nathanael", SelectedKey: "espn:4362628"})
+	if page.SelectedPlayer == nil {
+		t.Fatalf("expected Nathanael search to match co-owned draft pick: %+v", page)
+	}
+	if page.SelectedPlayer.MostFrequentOwner != "Nathanael Geraci" || page.SelectedPlayer.MostFrequentOwnerCount != 2 {
+		t.Fatalf("MostFrequentOwner = (%q, %d); want (Nathanael Geraci, 2)", page.SelectedPlayer.MostFrequentOwner, page.SelectedPlayer.MostFrequentOwnerCount)
+	}
+}
+
 type playersArchiveESPNStub struct {
 	leagues []db.League
 }
