@@ -2,258 +2,274 @@ package templates
 
 import (
 	"strconv"
+	"strings"
 
+	"github.com/Robert-litts/fantasy-football-archive/internal/archive"
 	appstats "github.com/Robert-litts/fantasy-football-archive/internal/stats"
 )
 
+func parseSeasonLeagueKey(key string) (archive.Provider, int64) {
+	parts := strings.SplitN(strings.TrimSpace(key), ":", 2)
+	if len(parts) != 2 {
+		return "", 0
+	}
+	id, err := strconv.ParseInt(parts[1], 10, 64)
+	if err != nil || id <= 0 {
+		return "", 0
+	}
+	return archive.Provider(parts[0]), id
+}
+
+func formatSignedDiff(diff appstats.Points) string {
+	if diff > 0 {
+		return "+" + diff.String()
+	}
+	return diff.String()
+}
+
 templ OwnerProfile(profile appstats.OwnerProfile, pageData appstats.PageData) {
-	<div class="min-h-screen px-4 py-8 bg-gray-900 text-white">
-		<div class="max-w-7xl mx-auto space-y-8">
-			<div>
-				<a
-					href="/app/stats"
-					hx-get="/app/stats"
-					hx-target="#app-main"
-					hx-swap="innerHTML"
-					hx-push-url="true"
-					class="inline-flex items-center gap-2 rounded-full border border-slate-700 bg-slate-900 px-4 py-2 text-xs font-semibold uppercase tracking-[0.18em] text-slate-300 transition hover:border-amber-300/50 hover:text-amber-200"
-				>
-					← Back to stats
-				</a>
+	<div class="page-wrap space-y-6">
+		<div>
+			<a
+				href="/app/stats"
+				hx-get="/app/stats"
+				hx-target="#app-main"
+				hx-swap="innerHTML"
+				hx-push-url="true"
+				class="archive-link inline-flex items-center gap-1.5 text-sm min-h-[44px]"
+			>
+				← Back to stats
+			</a>
+		</div>
+
+		if pageData.SleeperMessage != "" {
+			<div role="status" class="enamel-notice is-warning">
+				<p class="text-xs font-bold uppercase tracking-wider">
+					if pageData.SleeperAvailable {
+						Sleeper archive status
+					} else {
+						Sleeper archive unavailable
+					}
+				</p>
+				<p class="mt-1">{ pageData.SleeperMessage }</p>
 			</div>
+		}
 
-			if pageData.SleeperMessage != "" {
-				<div role="status" class="rounded-2xl border border-amber-500/30 bg-amber-500/10 px-5 py-4 text-amber-100">
-					<div class="text-xs font-bold uppercase tracking-[0.22em]">
-						if pageData.SleeperAvailable {
-							Sleeper archive status
-						} else {
-							Sleeper archive unavailable
-						}
-					</div>
-					<div class="mt-1 text-sm">{ pageData.SleeperMessage }</div>
+		<section class="enamel-sign" aria-label="Owner career profile">
+			<div class="sign-top-rule" aria-hidden="true"></div>
+			<div class="sign-head">
+				<div class="sign-head-main">
+					<h1 class="sign-title">{ profile.Owner }</h1>
+					<p class="sign-desc">
+						Owner career profile · Rank #{ strconv.Itoa(profile.Summary.Rank) } all-time · { pluralize(profile.Summary.Seasons, "season", "seasons") } · { profile.Summary.PointsFor.String() } PF · { profile.Summary.PointsAgainst.String() } PA · { statsNumber(profile.Summary.AveragePointsFor) } avg PF/season
+					</p>
 				</div>
-			}
-
-			<div class="rounded-3xl border border-gray-700 bg-gradient-to-br from-gray-800 via-gray-900 to-gray-950 p-8 shadow-2xl">
-				<div class="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
-					<div class="space-y-2">
-						<p class="text-xs font-semibold uppercase tracking-[0.3em] text-amber-300">Owner career profile</p>
-						<h1 class="text-4xl font-black tracking-tight text-white">{ profile.Owner }</h1>
-						<p class="text-sm text-gray-300">
-							Rank #{ strconv.Itoa(profile.Summary.Rank) } all-time · { strconv.Itoa(profile.Summary.Seasons) } seasons · { profile.Summary.PointsFor.String() } PF · { profile.Summary.PointsAgainst.String() } PA · { statsNumber(profile.Summary.AveragePointsFor) } avg PF/season
-						</p>
-					</div>
-					<div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
-						<div class="rounded-2xl border border-gray-700 bg-gray-800/70 px-4 py-3 text-center">
-							<div class="text-xs uppercase tracking-wide text-gray-400">Record</div>
-							<div class="mt-1 text-xl font-bold text-white">{ statsRecordLine(profile.Summary.Wins, profile.Summary.Losses, profile.Summary.Ties) }</div>
-						</div>
-						<div class="rounded-2xl border border-gray-700 bg-gray-800/70 px-4 py-3 text-center">
-							<div class="text-xs uppercase tracking-wide text-gray-400">Win %</div>
-							<div class="mt-1 text-xl font-bold text-white">{ statsPct(profile.Summary.WinPct) }</div>
-						</div>
-						<div class="rounded-2xl border border-amber-400/30 bg-amber-500/10 px-4 py-3 text-center">
-							<div class="text-xs uppercase tracking-wide text-amber-200/80">Titles</div>
-							<div class="mt-1 text-xl font-bold text-amber-200">{ strconv.Itoa(profile.Summary.Titles) }</div>
-						</div>
-						<div class="rounded-2xl border border-gray-700 bg-gray-800/70 px-4 py-3 text-center">
-							<div class="text-xs uppercase tracking-wide text-gray-400">Playoffs</div>
-							<div class="mt-1 text-xl font-bold text-white">
-								{ strconv.Itoa(profile.Summary.PlayoffAppearances) }
-								if profile.HasPlayoffs {
-									<span class="block text-xs font-normal text-gray-400">({ statsPlayoffRecordLine(profile.Playoffs.Wins, profile.Playoffs.Losses) })</span>
-								}
-							</div>
-						</div>
-					</div>
+			</div>
+			<div class="kpi-strip">
+				<div class="kpi-cell">
+					<p class="kpi-label">Record</p>
+					<p class="kpi-value">{ statsRecordLine(profile.Summary.Wins, profile.Summary.Losses, profile.Summary.Ties) }</p>
 				</div>
-
-				if profile.FavoriteOpponent != nil || profile.Nemesis != nil {
-					<div class="mt-6 flex flex-wrap gap-3">
+				<div class="kpi-cell">
+					<p class="kpi-label">Win %</p>
+					<p class="kpi-value">{ statsPct(profile.Summary.WinPct) }</p>
+				</div>
+				<div class="kpi-cell">
+					<p class="kpi-label">Titles</p>
+					<p class="kpi-value ink-gold">{ strconv.Itoa(profile.Summary.Titles) }</p>
+				</div>
+				<div class="kpi-cell">
+					<p class="kpi-label">Playoffs</p>
+					<p class="kpi-value">{ strconv.Itoa(profile.Summary.PlayoffAppearances) }</p>
+					if profile.HasPlayoffs {
+						<p class="kpi-sub">({ statsPlayoffRecordLine(profile.Playoffs.Wins, profile.Playoffs.Losses) })</p>
+					}
+				</div>
+			</div>
+			if profile.FavoriteOpponent != nil || profile.Nemesis != nil {
+				<div class="sign-toolbar">
+					<div class="sign-toolbar-meta text-sm">
 						if profile.FavoriteOpponent != nil {
-							<div class="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-xs text-emerald-100">
-								<span class="font-bold uppercase tracking-[0.16em]">Favorite opponent:</span>
-								<a
-									href={ templ.SafeURL(ownerProfileURL(profile.FavoriteOpponent.Opponent)) }
-									hx-get={ ownerProfileURL(profile.FavoriteOpponent.Opponent) }
-									hx-target="#app-main"
-									hx-swap="innerHTML"
-									hx-push-url="true"
-									class="ml-1.5 font-semibold underline hover:text-white"
-								>{ profile.FavoriteOpponent.Opponent }</a>
-								<span class="ml-1.5">({ statsH2HRecord(*profile.FavoriteOpponent) })</span>
-							</div>
+							<span class="whitespace-nowrap">
+								<span class="ink-muted">Favorite opponent: </span>
+								@OwnerProfileLink(profile.FavoriteOpponent.Opponent, "archive-link")
+								<span class="ml-1 ink-positive whitespace-nowrap tabular-nums">({ statsH2HRecord(*profile.FavoriteOpponent) })</span>
+							</span>
 						}
 						if profile.Nemesis != nil {
-							<div class="rounded-full border border-rose-500/30 bg-rose-500/10 px-4 py-2 text-xs text-rose-100">
-								<span class="font-bold uppercase tracking-[0.16em]">Nemesis:</span>
-								<a
-									href={ templ.SafeURL(ownerProfileURL(profile.Nemesis.Opponent)) }
-									hx-get={ ownerProfileURL(profile.Nemesis.Opponent) }
-									hx-target="#app-main"
-									hx-swap="innerHTML"
-									hx-push-url="true"
-									class="ml-1.5 font-semibold underline hover:text-white"
-								>{ profile.Nemesis.Opponent }</a>
-								<span class="ml-1.5">({ statsH2HRecord(*profile.Nemesis) })</span>
-							</div>
+							<span class="whitespace-nowrap">
+								<span class="ink-muted">Nemesis: </span>
+								@OwnerProfileLink(profile.Nemesis.Opponent, "archive-link")
+								<span class="ml-1 ink-negative whitespace-nowrap tabular-nums">({ statsH2HRecord(*profile.Nemesis) })</span>
+							</span>
 						}
 					</div>
-				}
-			</div>
-
-			if profile.BestWeek != nil || profile.WorstWeek != nil || profile.BiggestWin != nil || profile.ClosestWin != nil {
-				<div class="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-					if profile.BestWeek != nil {
-						@StatsHighlightCard(*profile.BestWeek)
-					}
-					if profile.WorstWeek != nil {
-						@StatsHighlightCard(*profile.WorstWeek)
-					}
-					if profile.BiggestWin != nil {
-						@StatsHighlightCard(*profile.BiggestWin)
-					}
-					if profile.ClosestWin != nil {
-						@StatsHighlightCard(*profile.ClosestWin)
-					}
 				</div>
 			}
+		</section>
 
-			<div class="overflow-hidden rounded-3xl border border-gray-700 bg-gray-800/80 shadow-xl">
-				<div class="border-b border-gray-700 px-6 py-5">
-					<h2 class="text-2xl font-bold text-white">Head-to-head vs all opponents</h2>
-					<p class="mt-1 text-sm text-gray-400">Regular season and winners-bracket playoff matchups combined.</p>
+		if profile.BestWeek != nil || profile.WorstWeek != nil || profile.BiggestWin != nil || profile.ClosestWin != nil {
+			<div class="superlatives-grid is-four">
+				if profile.BestWeek != nil {
+					@StatsHighlightCardEx(*profile.BestWeek, false)
+				}
+				if profile.WorstWeek != nil {
+					@StatsHighlightCardEx(*profile.WorstWeek, false)
+				}
+				if profile.BiggestWin != nil {
+					@StatsHighlightCardEx(*profile.BiggestWin, false)
+				}
+				if profile.ClosestWin != nil {
+					@StatsHighlightCardEx(*profile.ClosestWin, false)
+				}
+			</div>
+		}
+
+		<section class="section-block" aria-label="Head-to-head vs all opponents">
+			<div class="section-head">
+				<div>
+					<h2 class="section-title">Head-to-head vs all opponents</h2>
+					<p class="section-sub">Regular season and winners-bracket playoff matchups combined.</p>
 				</div>
-				<div class="overflow-x-auto">
-					<table class="min-w-full divide-y divide-gray-700">
-						<thead class="bg-gray-900/80">
+			</div>
+			<div class="hscroll-wrap" data-scroll-wrap>
+				<div class="hscroll" data-scroll-track>
+					<table class="ledger-table is-compact">
+						<thead>
 							<tr>
-								<th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-400">Opponent</th>
-								<th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-400">Record</th>
-								<th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-400">Playoffs</th>
-								<th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-400">Win %</th>
-								<th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-400">PF</th>
-								<th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-400">PA</th>
-								<th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-400">Diff</th>
+								<th scope="col">Opponent</th>
+								<th scope="col" class="num-col">Record</th>
+								<th scope="col" class="num-col">Playoffs</th>
+								<th scope="col" class="num-col">Win %</th>
+								<th scope="col" class="num-col">PF</th>
+								<th scope="col" class="num-col">PA</th>
+								<th scope="col" class="num-col">Diff</th>
 							</tr>
 						</thead>
-						<tbody class="divide-y divide-gray-700 bg-gray-800/60">
+						<tbody>
 							for _, cell := range profile.HeadToHead {
-								<tr class="transition-colors hover:bg-gray-700/40">
-									<td class="px-4 py-3 text-sm font-semibold text-white">
-										<a
-											href={ templ.SafeURL(ownerProfileURL(cell.Opponent)) }
-											hx-get={ ownerProfileURL(cell.Opponent) }
-											hx-target="#app-main"
-											hx-swap="innerHTML"
-											hx-push-url="true"
-											class="hover:text-amber-300 transition-colors"
-										>{ cell.Opponent }</a>
+								<tr>
+									<td class="whitespace-nowrap">
+										@OwnerProfileLink(cell.Opponent, "archive-link")
 									</td>
-									<td class="px-4 py-3 text-sm text-gray-200">{ statsH2HRecord(cell) }</td>
-									<td class="px-4 py-3 text-sm text-gray-300">
+									<td class="num-col">{ statsH2HRecord(cell) }</td>
+									<td class="num-col ink-muted">
 										if cell.PlayoffWins + cell.PlayoffLosses > 0 {
 											{ statsPlayoffRecordLine(cell.PlayoffWins, cell.PlayoffLosses) }
 										} else {
 											—
 										}
 									</td>
-									<td class="px-4 py-3 text-sm text-gray-300">{ statsPct(cell.WinPct) }</td>
-									<td class="px-4 py-3 text-sm text-gray-300">{ cell.PointsFor.String() }</td>
-									<td class="px-4 py-3 text-sm text-gray-300">{ cell.PointsAgainst.String() }</td>
+									<td class="num-col">{ statsPct(cell.WinPct) }</td>
+									<td class="num-col">{ cell.PointsFor.String() }</td>
+									<td class="num-col ink-muted">{ cell.PointsAgainst.String() }</td>
 									<td class={
-										"px-4 py-3 text-sm font-medium",
-										templ.KV("text-emerald-300", cell.PointsFor > cell.PointsAgainst),
-										templ.KV("text-rose-300", cell.PointsFor < cell.PointsAgainst),
-										templ.KV("text-gray-300", cell.PointsFor == cell.PointsAgainst),
+										"num-col font-semibold",
+										templ.KV("ink-positive", cell.PointsFor > cell.PointsAgainst),
+										templ.KV("ink-negative", cell.PointsFor < cell.PointsAgainst),
+										templ.KV("ink-muted", cell.PointsFor == cell.PointsAgainst),
 									}>
-										{ (cell.PointsFor - cell.PointsAgainst).String() }
+										{ formatSignedDiff(cell.PointsFor - cell.PointsAgainst) }
 									</td>
 								</tr>
 							}
 							if len(profile.HeadToHead) == 0 {
 								<tr>
-									<td colspan="7" class="px-4 py-8 text-center text-sm text-gray-400">No head-to-head opponents recorded yet.</td>
+									<td colspan="7" class="py-8 text-center ink-muted">No head-to-head opponents recorded yet.</td>
 								</tr>
 							}
 						</tbody>
 					</table>
 				</div>
+				<span class="hscroll-fade-left" aria-hidden="true"></span>
+				<span class="hscroll-fade-right" aria-hidden="true"></span>
+				<div class="hscroll-cue" aria-hidden="true">Scroll table sideways to view all columns</div>
 			</div>
+		</section>
 
-			<div class="overflow-hidden rounded-3xl border border-gray-700 bg-gray-800/80 shadow-xl">
-				<div class="border-b border-gray-700 px-6 py-5">
-					<h2 class="text-2xl font-bold text-white">Season-by-season history</h2>
-					<p class="mt-1 text-sm text-gray-400">Complete archive of every season played, newest first.</p>
+		<section class="section-block" aria-label="Season-by-season history">
+			<div class="section-head">
+				<div>
+					<h2 class="section-title">Season-by-season history</h2>
+					<p class="section-sub">Complete archive of every season played, newest first.</p>
 				</div>
-				<div class="overflow-x-auto">
-					<table class="min-w-full divide-y divide-gray-700">
-						<thead class="bg-gray-900/80">
+			</div>
+			<div class="hscroll-wrap" data-scroll-wrap>
+				<div class="hscroll" data-scroll-track>
+					<table class="ledger-table is-compact owner-seasons-table">
+						<thead>
 							<tr>
-								<th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-400">Season</th>
-								<th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-400">Record</th>
-								<th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-400">Win %</th>
-								<th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-400">PF</th>
-								<th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-400">PA</th>
-								<th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-400">Finish</th>
+								<th scope="col">Season</th>
+								<th scope="col" class="num-col">Record</th>
+								<th scope="col" class="num-col">Win %</th>
+								<th scope="col" class="num-col">PF</th>
+								<th scope="col" class="num-col">PA</th>
+								<th scope="col" class="num-col">Finish</th>
 							</tr>
 						</thead>
-						<tbody class="divide-y divide-gray-700 bg-gray-800/60">
+						<tbody>
 							for _, season := range profile.Seasons {
-								<tr class="transition-colors hover:bg-gray-700/40">
-									<td class="px-4 py-3 text-sm font-semibold text-white">
-										<div>{ strconv.Itoa(season.Year) }</div>
+								<tr>
+									<td class="owner-season-cell-season">
+										<div class="flex flex-wrap items-center gap-2.5">
+											<span class="display-num text-xl font-extrabold text-white">{ strconv.Itoa(season.Year) }</span>
+											if key, ok := pageData.SeasonLeagueKeys[season.Year]; ok && key != "" {
+												{{ prov, _ := parseSeasonLeagueKey(key) }}
+												<span class="provider-lockup text-xs">
+													<span
+														class={
+															"era-dot",
+															templ.KV("is-espn", prov != archive.ProviderSleeper),
+															templ.KV("is-sleeper", prov == archive.ProviderSleeper),
+														}
+														aria-hidden="true"
+													></span>
+													<span>{ providerTitleLabel(prov) }</span>
+												</span>
+											}
+										</div>
 										if key, ok := pageData.SeasonLeagueKeys[season.Year]; ok && key != "" {
-											<div class="mt-1 flex flex-wrap gap-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
-												<a
-													href={ templ.SafeURL(leagueTeamsURL(key)) }
-													hx-get={ leagueTeamsURL(key) }
-													hx-target="#app-main"
-													hx-swap="innerHTML"
-													hx-push-url="true"
-													class="hover:text-amber-300 transition-colors"
-												>Teams</a>
-												<a
-													href={ templ.SafeURL(leagueMatchupsURL(key)) }
-													hx-get={ leagueMatchupsURL(key) }
-													hx-target="#app-main"
-													hx-swap="innerHTML"
-													hx-push-url="true"
-													class="hover:text-amber-300 transition-colors"
-												>Matchups</a>
-												<a
-													href={ templ.SafeURL(leagueDraftsURL(key)) }
-													hx-get={ leagueDraftsURL(key) }
-													hx-target="#app-main"
-													hx-swap="innerHTML"
-													hx-push-url="true"
-													class="hover:text-amber-300 transition-colors"
-												>Draft</a>
-											</div>
+											{{ prov, lid := parseSeasonLeagueKey(key) }}
+											@SeasonQuickLinksCompact(prov, lid)
 										}
 									</td>
-									<td class="px-4 py-3 text-sm text-gray-300">{ statsRecordLine(season.Wins, season.Losses, season.Ties) }</td>
-									<td class="px-4 py-3 text-sm text-gray-300">{ statsPct(season.WinPct) }</td>
-									<td class="px-4 py-3 text-sm text-gray-300">{ season.PointsFor.String() }</td>
-									<td class="px-4 py-3 text-sm text-gray-300">{ season.PointsAgainst.String() }</td>
-									<td class="px-4 py-3 text-sm text-gray-300">
-										{ strconv.Itoa(season.FinalStanding) }
+									<td class="num-col owner-season-cell-record">
+										<span class="mobile-cell-label">Record</span>
+										<span>{ statsRecordLine(season.Wins, season.Losses, season.Ties) }</span>
+									</td>
+									<td class="num-col owner-season-cell-winpct">
+										<span class="mobile-cell-label">Win %</span>
+										<span>{ statsPct(season.WinPct) }</span>
+									</td>
+									<td class="num-col owner-season-cell-pf">
+										<span class="mobile-cell-label">PF</span>
+										<span>{ season.PointsFor.String() }</span>
+									</td>
+									<td class="num-col ink-muted owner-season-cell-pa">
+										<span class="mobile-cell-label">PA</span>
+										<span>{ season.PointsAgainst.String() }</span>
+									</td>
+									<td class="num-col owner-season-cell-finish">
+										<span class="mobile-cell-label">Finish</span>
+										<span>{ strconv.Itoa(season.FinalStanding) }</span>
 										if season.FinalStanding == 1 {
-											<span class="ml-2 rounded-full border border-amber-300/40 bg-amber-300/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.16em] text-amber-200">Champion</span>
+											<span class="enamel-tag is-gold ml-2">Champion</span>
 										}
 									</td>
 								</tr>
 							}
 							if len(profile.Seasons) == 0 {
-								<tr>
-									<td colspan="6" class="px-4 py-8 text-center text-sm text-gray-400">No seasons recorded.</td>
+								<tr class="is-empty-row">
+									<td colspan="6" class="py-8 text-center ink-muted">No seasons recorded.</td>
 								</tr>
 							}
 						</tbody>
 					</table>
 				</div>
+				<span class="hscroll-fade-left" aria-hidden="true"></span>
+				<span class="hscroll-fade-right" aria-hidden="true"></span>
+				<div class="hscroll-cue" aria-hidden="true">Scroll table sideways to view all columns</div>
 			</div>
-		</div>
+		</section>
 	</div>
 }

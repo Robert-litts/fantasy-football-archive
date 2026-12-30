@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -127,6 +128,10 @@ func (app *application) appDraftBoardFragmentHandler(w http.ResponseWriter, r *h
 		return
 	}
 
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if page.SelectedLeagueKey != "" {
+		w.Header().Set("HX-Push-Url", "/app/drafts?id="+url.QueryEscape(page.SelectedLeagueKey))
+	}
 	if err := templates.DraftContent(page).Render(r.Context(), w); err != nil {
 		app.serverErrorResponse(w, r, err)
 	}

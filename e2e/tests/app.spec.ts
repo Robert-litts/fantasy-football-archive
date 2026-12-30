@@ -134,7 +134,7 @@ test("static assets, CSP headers, healthcheck, and readyz", async ({ page, reque
 	expect(appJs).toContain("initHomeTimeline");
 
 	const css = await (await request.get("/static/css/styles.css")).text();
-	for (const cls of [".bg-gray-800", ".border-blue-500", ".grayscale", ".hidden", ".opacity-20", ".season-node", ".enamel-sign"]) {
+	for (const cls of [".enamel-sign", ".underline-tab", ".hscroll-wrap", ".grayscale", ".hidden", ".opacity-20", ".season-node", ".htmx-progress"]) {
 		expect(css, `styles.css must contain ${cls}`).toContain(cls);
 	}
 
@@ -182,52 +182,70 @@ test("passcode login, wrong passcode alert, deep-link redirect, gated API, and l
 	await expect(page).toHaveURL(/\/$/);
 });
 
-test("stats tabs switch visibility and active border on HTMX nav and direct reload", async ({ page }) => {
+test("stats tabs switch visibility, sync URL, and persist across reload", async ({ page }) => {
 	const assertClean = await attachStrictGuards(page);
 	await loginWithPasscode(page);
 
 	await clickNavAndWaitSettled(page, "Records", /\/app\/stats$/);
 	await expect(page.locator("#stats-tabs")).toBeVisible();
+	await expect(page).toHaveTitle(/Records/);
 
-	const verifyTabs = async () => {
-		const overviewPanel = page.locator('[data-stats-tab-panel="overview"]');
-		const regularPanel = page.locator('[data-stats-tab-panel="regular-season"]');
-		const playoffsPanel = page.locator('[data-stats-tab-panel="playoffs"]');
-		const h2hPanel = page.locator('[data-stats-tab-panel="head-to-head"]');
+	const ownerTotalsOverflow = await page.locator('section[aria-label="All-time owner totals"] [data-scroll-track]').evaluate((el) => ({
+		scrollWidth: el.scrollWidth,
+		clientWidth: el.clientWidth,
+	}));
+	expect(ownerTotalsOverflow.scrollWidth, "All-time owner totals should not overflow on 1280px").toBeLessThanOrEqual(ownerTotalsOverflow.clientWidth);
 
-		await expect(overviewPanel).toBeVisible();
-		await expect(regularPanel).toBeHidden();
-		await expect(playoffsPanel).toBeHidden();
-		await expect(h2hPanel).toBeHidden();
+	const overviewBtn = page.locator('[data-stats-tab-button="overview"]');
+	const regularBtn = page.locator('[data-stats-tab-button="regular-season"]');
+	const playoffsBtn = page.locator('[data-stats-tab-button="playoffs"]');
+	const h2hBtn = page.locator('[data-stats-tab-button="head-to-head"]');
 
-		const regularBtn = page.locator('[data-stats-tab-button="regular-season"]');
-		await regularBtn.click();
-		await expect(regularBtn).toHaveAttribute("aria-selected", "true");
-		await expect(regularBtn).toHaveClass(/border-blue-500/);
-		await expect(regularBtn).not.toHaveClass(/border-transparent/);
-		await expect(overviewPanel).toBeHidden();
-		await expect(regularPanel).toBeVisible();
+	const overviewPanel = page.locator('[data-stats-tab-panel="overview"]');
+	const regularPanel = page.locator('[data-stats-tab-panel="regular-season"]');
+	const playoffsPanel = page.locator('[data-stats-tab-panel="playoffs"]');
+	const h2hPanel = page.locator('[data-stats-tab-panel="head-to-head"]');
 
-		const playoffsBtn = page.locator('[data-stats-tab-button="playoffs"]');
-		await playoffsBtn.click();
-		await expect(playoffsBtn).toHaveAttribute("aria-selected", "true");
-		await expect(playoffsBtn).toHaveClass(/border-blue-500/);
-		await expect(regularPanel).toBeHidden();
-		await expect(playoffsPanel).toBeVisible();
+	await expect(overviewPanel).toBeVisible();
+	await expect(overviewBtn).toHaveAttribute("aria-selected", "true");
+	await expect(regularPanel).toBeHidden();
+	await expect(playoffsPanel).toBeHidden();
+	await expect(h2hPanel).toBeHidden();
 
-		const h2hBtn = page.locator('[data-stats-tab-button="head-to-head"]');
-		await h2hBtn.click();
-		await expect(h2hBtn).toHaveAttribute("aria-selected", "true");
-		await expect(playoffsPanel).toBeHidden();
-		await expect(h2hPanel).toBeVisible();
-	};
+	await regularBtn.click();
+	await expect(regularBtn).toHaveAttribute("aria-selected", "true");
+	await expect(overviewBtn).toHaveAttribute("aria-selected", "false");
+	await expect(page).toHaveURL(/tab=regular-season/);
+	await expect(overviewPanel).toBeHidden();
+	await expect(regularPanel).toBeVisible();
 
-	await verifyTabs();
+	await playoffsBtn.click();
+	await expect(playoffsBtn).toHaveAttribute("aria-selected", "true");
+	await expect(regularBtn).toHaveAttribute("aria-selected", "false");
+	await expect(page).toHaveURL(/tab=playoffs/);
+	await expect(regularPanel).toBeHidden();
+	await expect(playoffsPanel).toBeVisible();
 
+	await h2hBtn.click();
+	await expect(h2hBtn).toHaveAttribute("aria-selected", "true");
+	await expect(playoffsBtn).toHaveAttribute("aria-selected", "false");
+	await expect(page).toHaveURL(/tab=head-to-head/);
+	await expect(playoffsPanel).toBeHidden();
+	await expect(h2hPanel).toBeVisible();
+
+	// Reload keeps selected tab from ?tab= URL parameter.
 	await page.reload();
 	await expect(page.locator("#stats-tabs")).toBeVisible();
-	await verifyTabs();
+	await expect(h2hBtn).toHaveAttribute("aria-selected", "true");
+	await expect(h2hPanel).toBeVisible();
+	await expect(overviewBtn).toHaveAttribute("aria-selected", "false");
 
+	await overviewBtn.click();
+	await expect(overviewBtn).toHaveAttribute("aria-selected", "true");
+	await expect(page).toHaveURL(/tab=overview/);
+	await expect(overviewPanel).toBeVisible();
+
+	await h2hBtn.click();
 	const firstOwnerLink = page.locator('[data-stats-tab-panel="head-to-head"] a[href^="/app/stats/owners/"]').first();
 	await firstOwnerLink.click();
 	await expect(page).toHaveURL(/\/app\/stats\/owners\//);
@@ -244,6 +262,8 @@ test("draftboard search, position pills, hide toggle, reset, headshot fallback, 
 
 	await page.locator("#drafts-league-select").selectOption("sleeper:3");
 	await expect(page.locator("[data-draft-match-count]")).toContainText("All 6 picks");
+	await expect(page).toHaveURL(/\/app\/drafts\?id=sleeper%3A3/);
+	await expect(page.locator("[style]")).toHaveCount(0);
 
 	// Capture-phase error listener removes broken headshots without throwing console/page errors.
 	await expect.poll(async () => page.locator('img[data-fallback-hide="true"]').count()).toBe(0);
@@ -294,6 +314,7 @@ test("teams expandable season rosters for ESPN and Sleeper", async ({ page }) =>
 
 	await page.locator("#league-select").selectOption("sleeper:3");
 	await expect(page.locator("#teams-dashboard")).toContainText("Archive Dynasty");
+	await expect(page).toHaveURL(/\/app\/teams\?id=sleeper%3A3/);
 
 	await page.getByRole("button", { name: "Roster" }).first().click();
 	const sleeperRoster = page.locator("[data-roster-slot]").first();
@@ -317,6 +338,36 @@ test("matchups week tabs, lineups drawer, and Sleeper playoff bracket", async ({
 
 	await page.locator('#matchups-week-tabs [data-week-label="Week 17"]').click();
 	await expect(page.locator("#matchups-active-week-label")).toHaveText("Week 17");
+	await expect(page).toHaveURL(/week=17/);
+
+	const tabRequests: string[] = [];
+	const onTabRequest = (req: { url: () => string }) => {
+		if (req.url().includes("/app/fragments/matchups-")) {
+			tabRequests.push(req.url());
+		}
+	};
+	page.on("request", onTabRequest);
+	const week17Tab = page.locator('#matchups-week-tabs [data-week-label="Week 17"]');
+	await week17Tab.focus();
+	await page.keyboard.press("ArrowRight");
+	const bracketTab = page.locator('#matchups-week-tabs [data-week-label="Playoff Bracket"]');
+	await expect(bracketTab).toBeFocused();
+	await page.waitForTimeout(150);
+	expect(tabRequests, "ArrowRight on network-backed week tabs must not fire HTMX request").toEqual([]);
+	page.off("request", onTabRequest);
+
+	const bracketResp = page.waitForResponse((res) => res.url().includes("/app/fragments/matchups-bracket") && res.status() === 200);
+	await page.keyboard.press("Enter");
+	await bracketResp;
+	await expect(page.locator("#matchups-active-week-label")).toHaveText("Playoff Bracket");
+	await expect(page).toHaveURL(/view=bracket/);
+	await expect(page.locator("#week-table-container [style]")).toHaveCount(0);
+	await expect(page.locator("#week-table-container")).toContainText("Toilet Bowl (Losers Bracket)");
+	await expect(page.locator("#week-table-container")).toContainText("Toilet Bowl (Last Place)");
+
+	await page.locator('#matchups-week-tabs [data-week-label="Week 17"]').click();
+	await expect(page.locator("#matchups-active-week-label")).toHaveText("Week 17");
+	await expect(page).toHaveURL(/week=17/);
 
 	await page.getByRole("button", { name: "Lineups" }).first().click();
 	const lineupSlot = page.locator("[data-lineup-slot]").first();
@@ -326,11 +377,6 @@ test("matchups week tabs, lineups drawer, and Sleeper playoff bracket", async ({
 	await lineupSlot.getByRole("button", { name: "Hide" }).click();
 	await expect(lineupSlot).toBeEmpty();
 
-	await page.locator('#matchups-week-tabs [data-week-label="Playoff Bracket"]').click();
-	await expect(page.locator("#matchups-active-week-label")).toHaveText("Playoff Bracket");
-	await expect(page.locator("#week-table-container")).toContainText("Toilet Bowl (Losers Bracket)");
-	await expect(page.locator("#week-table-container")).toContainText("Toilet Bowl (Last Place)");
-
 	assertClean();
 });
 
@@ -339,17 +385,36 @@ test("players live search, owner diagnostics, and styled HTML 404", async ({ pag
 	await loginWithPasscode(page);
 
 	await clickNavAndWaitSettled(page, "Players", /\/app\/players$/);
+	await expect(page).toHaveTitle(/Players/);
+	await expect(page.locator("#players-clear-link")).toBeHidden();
 
 	const posFilterResp = page.waitForResponse(
 		(res) => res.url().includes("/app/fragments/players-results") && res.url().includes("pos=WR") && res.status() === 200,
 	);
 	await page.locator("#players-pos-select").selectOption("WR");
 	await posFilterResp;
+	await expect(page.locator("#players-clear-link")).toBeVisible();
 
+	const searchFilterResp = page.waitForResponse(
+		(res) => res.url().includes("/app/fragments/players-results") && res.url().includes("q=Chase") && res.status() === 200,
+	);
 	await page.locator("#players-search-input").fill("Chase");
+	await searchFilterResp;
 	await expect(page.locator("#players-results")).toContainText("Ja'Marr Chase");
 	await expect(page).toHaveURL(/pos=WR/);
 	await expect(page).toHaveURL(/q=Chase/);
+
+	await page.locator("#players-results").getByRole("link", { name: "Ja'Marr Chase" }).click();
+	await expect(page.locator("#players-results")).toContainText("Player Career");
+	await expect(page).toHaveURL(/player=espn%3A4362628/);
+
+	const keepCardResp = page.waitForResponse(
+		(res) => res.url().includes("/app/fragments/players-results") && res.url().includes("pos=WR") && res.url().includes("player=espn%3A4362628") && res.status() === 200,
+	);
+	await page.locator("#players-search-input").fill("Ja'Marr");
+	await keepCardResp;
+	await expect(page.locator("#players-results")).toContainText("Player Career");
+	await expect(page).toHaveURL(/player=espn%3A4362628/);
 
 	await page.goto("/app/diagnostics/sleeper");
 	await expect(page.locator("#app-main")).toContainText("Side League");
@@ -420,6 +485,80 @@ test("home timeline switches season box score via clicks, steppers, keyboard, UR
 	await page.locator("[data-notice-reset]").click();
 	await expect(page.locator("[data-season-notice]")).toBeHidden();
 	await expect(page).toHaveURL(/season=2025/);
+
+	assertClean();
+});
+
+test("mobile 390px has zero document overflow across routes and keeps Lineups/Roster visible", async ({ page }) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	const assertClean = await attachStrictGuards(page, { allow404Paths: ["/app/does-not-exist"] });
+	await loginWithPasscode(page);
+
+	for (const route of [
+		"/app/home",
+		"/app/leagues",
+		"/app/drafts?id=sleeper%3A3",
+		"/app/matchups?id=sleeper%3A3&week=17",
+		"/app/matchups?id=sleeper%3A3&view=bracket",
+		"/app/stats",
+		"/app/stats?tab=head-to-head",
+		"/app/teams?id=sleeper%3A3",
+		"/app/players",
+		"/app/rules",
+		"/app/diagnostics/sleeper",
+	]) {
+		await page.goto(route);
+		const overflow = await page.evaluate(() => ({
+			scrollWidth: document.documentElement.scrollWidth,
+			clientWidth: document.documentElement.clientWidth,
+		}));
+		expect(overflow.scrollWidth, `${route} mobile scrollWidth`).toBeLessThanOrEqual(overflow.clientWidth);
+	}
+
+	await page.goto("/app/leagues");
+	const firstChamp = page.locator(".leagues-cell-champion").first();
+	const firstChampBox = await firstChamp.boundingBox();
+	expect(firstChampBox, "Seasons champion visible on 390px").not.toBeNull();
+	expect((firstChampBox?.x ?? 999) + (firstChampBox?.width ?? 999)).toBeLessThanOrEqual(390);
+	const firstLeagueRow = await page.locator(".leagues-table tbody tr").first().boundingBox();
+	expect(firstLeagueRow?.height ?? 999, "Seasons mobile row stays compact").toBeLessThan(200);
+
+	await page.goto("/app/matchups?id=sleeper%3A3&week=17");
+	const lineupsBox = await page.getByRole("button", { name: /Lineups/i }).first().boundingBox();
+	expect(lineupsBox, "Lineups button visible on mobile").not.toBeNull();
+	expect((lineupsBox?.x ?? 999) + (lineupsBox?.width ?? 999)).toBeLessThanOrEqual(390);
+	await expect.poll(async () => {
+		const box = await page.locator('#matchups-week-tabs [aria-selected="true"]').boundingBox();
+		return !!box && box.x >= 0 && box.x + box.width <= 390;
+	}, { message: "Active week tab visible on mobile" }).toBe(true);
+
+	await page.goto("/app/matchups?id=sleeper%3A3&view=bracket");
+	await expect.poll(async () => {
+		const box = await page.locator('#matchups-week-tabs [aria-selected="true"]').boundingBox();
+		return !!box && box.x >= 0 && box.x + box.width <= 390;
+	}, { message: "Active bracket tab visible on mobile" }).toBe(true);
+
+	await page.goto("/app/teams?id=sleeper%3A3");
+	const rosterBox = await page.getByRole("button", { name: /Roster/i }).first().boundingBox();
+	expect(rosterBox, "Roster button visible on mobile").not.toBeNull();
+	expect((rosterBox?.x ?? 999) + (rosterBox?.width ?? 999)).toBeLessThanOrEqual(390);
+	const paBox = await page.locator(".standings-cell-pa").first().boundingBox();
+	expect(paBox, "PA visible on mobile Teams").not.toBeNull();
+	expect((paBox?.x ?? 999) + (paBox?.width ?? 999)).toBeLessThanOrEqual(390);
+
+	await page.goto("/app/stats?tab=head-to-head");
+	const stickyBox = await page.locator('[data-stats-tab-panel="head-to-head"] th.sticky-col').first().boundingBox();
+	expect(stickyBox, "H2H sticky col present").not.toBeNull();
+	expect(stickyBox?.width ?? 0, "H2H sticky col does not collapse vertically on mobile").toBeGreaterThanOrEqual(90);
+	expect(stickyBox?.width ?? 999, "H2H sticky col stays narrow on mobile").toBeLessThanOrEqual(135);
+
+	await page.locator('[data-stats-tab-panel="head-to-head"] a[href^="/app/stats/owners/"]').first().click();
+	await expect(page.locator("#app-main")).toContainText("Owner career profile");
+	const finishBox = await page.locator(".owner-season-cell-finish").first().boundingBox();
+	expect(finishBox, "Owner Profile Finish visible on mobile").not.toBeNull();
+	expect((finishBox?.x ?? 999) + (finishBox?.width ?? 999)).toBeLessThanOrEqual(390);
+	await expect(page.locator(".owner-season-cell-season").first()).toContainText(/ESPN|Sleeper/);
+	await expect(page.locator(".owner-seasons-table").locator("xpath=ancestor::div[@data-scroll-wrap][1]")).toHaveAttribute("data-can-scroll", "false");
 
 	assertClean();
 });

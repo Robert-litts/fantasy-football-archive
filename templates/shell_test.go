@@ -114,6 +114,17 @@ func TestHomeAndRulesRenderCleanFragments(t *testing.T) {
 		}
 		assertContains(t, html, "League Constitution")
 		assertContains(t, html, "Men's 10km Olympic swimmer")
+		assertContains(t, html, "0–99 yards")
+		assertContains(t, html, "350–399 yards")
+		if strings.Contains(html, "300–349 yards") {
+			t.Fatalf("Rules should not contain unconfigured 300–349 yards row")
+		}
+		if strings.Contains(html, "0-100 yards") {
+			t.Fatalf("Rules should not contain overlapping 0-100 yards range")
+		}
+		if strings.Contains(html, "border-l-4") {
+			t.Fatalf("Rules should not contain border-l-4 side-tab box")
+		}
 	})
 }
 
@@ -168,6 +179,24 @@ func TestSleeperDiagnosticsTemplateRendersReportsAndEmptyState(t *testing.T) {
 		assertContains(t, html, "missing")
 		assertContains(t, html, "Pre-draft")
 		assertContains(t, html, "none")
+	})
+
+	t.Run("identities file shows basename only", func(t *testing.T) {
+		var out bytes.Buffer
+		err := SleeperDiagnostics(diagnosticsview.SleeperDiagnosticsPage{
+			OwnerIdentities: diagnosticsview.OwnerIdentityReport{
+				IdentitiesFile: "/var/lib/deep/host/path/owner-identities.json",
+				AliasCount:     4,
+			},
+		}).Render(context.Background(), &out)
+		if err != nil {
+			t.Fatalf("render SleeperDiagnostics identities: %v", err)
+		}
+		html := out.String()
+		assertContains(t, html, "owner-identities.json")
+		if strings.Contains(html, "/var/lib/deep/host/path") {
+			t.Fatalf("SleeperDiagnostics must not expose full host filesystem path: %s", html)
+		}
 	})
 
 	t.Run("empty", func(t *testing.T) {
@@ -327,16 +356,68 @@ func TestTemplatesHaveNoInlineScriptsAndLoginHasNoInlineStyle(t *testing.T) {
 		}
 	}
 
+	var bracketsOut bytes.Buffer
+	if err := PlayoffBrackets(matchupsview.PlayoffBracketsData{
+		Available: true,
+		Winners: []matchupsview.BracketRound{
+			{RoundNum: 1, Label: "Finals", Matchups: []matchupsview.BracketMatchupCard{{MatchupID: 1, Slot1TeamName: "Alpha", Slot2TeamName: "Beta", IsChampionship: true}}},
+		},
+	}).Render(context.Background(), &bracketsOut); err != nil {
+		t.Fatalf("render PlayoffBrackets: %v", err)
+	}
+	assertOnlyExternalScripts("PlayoffBrackets", bracketsOut.String())
+
+	var leaguesOut bytes.Buffer
+	if err := Leagues(archive.LeagueList{}).Render(context.Background(), &leaguesOut); err != nil {
+		t.Fatalf("render Leagues: %v", err)
+	}
+	var teamsOut bytes.Buffer
+	if err := Teams(teamsview.PageData{}).Render(context.Background(), &teamsOut); err != nil {
+		t.Fatalf("render Teams: %v", err)
+	}
+	var ownerOut bytes.Buffer
+	if err := OwnerProfile(appstats.OwnerProfile{Owner: "Alice"}, appstats.PageData{}).Render(context.Background(), &ownerOut); err != nil {
+		t.Fatalf("render OwnerProfile: %v", err)
+	}
+	var rulesOut bytes.Buffer
+	if err := Rules().Render(context.Background(), &rulesOut); err != nil {
+		t.Fatalf("render Rules: %v", err)
+	}
+	var errPageOut bytes.Buffer
+	if err := ErrorPage(404, "Not Found", "the requested resource could not be found").Render(context.Background(), &errPageOut); err != nil {
+		t.Fatalf("render ErrorPage: %v", err)
+	}
+	assertContains(t, errPageOut.String(), "The requested resource could not be found.")
+	if strings.Contains(errPageOut.String(), ">Sign In<") {
+		t.Fatalf("404 ErrorPage should not show Sign In button")
+	}
+	var errFragOut bytes.Buffer
+	if err := ErrorFragment(400, "Bad Request", "invalid id").Render(context.Background(), &errFragOut); err != nil {
+		t.Fatalf("render ErrorFragment: %v", err)
+	}
+	var diagOut bytes.Buffer
+	if err := SleeperDiagnostics(diagnosticsview.SleeperDiagnosticsPage{}).Render(context.Background(), &diagOut); err != nil {
+		t.Fatalf("render SleeperDiagnostics: %v", err)
+	}
+
 	for _, tc := range []struct {
 		name string
 		html string
 	}{
 		{name: "AppShell", html: shellOut.String()},
+		{name: "Leagues", html: leaguesOut.String()},
 		{name: "Matchups", html: matchupsOut.String()},
+		{name: "PlayoffBrackets", html: bracketsOut.String()},
+		{name: "Teams", html: teamsOut.String()},
 		{name: "Stats", html: statsOut.String()},
+		{name: "OwnerProfile", html: ownerOut.String()},
 		{name: "Login", html: loginOut.String()},
 		{name: "Drafts", html: draftsOut.String()},
 		{name: "Players", html: playersOut.String()},
+		{name: "Rules", html: rulesOut.String()},
+		{name: "ErrorPage", html: errPageOut.String()},
+		{name: "ErrorFragment", html: errFragOut.String()},
+		{name: "SleeperDiagnostics", html: diagOut.String()},
 		{name: "Home", html: homeHTML},
 		{name: "SeasonResults", html: resultsHTML},
 	} {
@@ -346,13 +427,11 @@ func TestTemplatesHaveNoInlineScriptsAndLoginHasNoInlineStyle(t *testing.T) {
 				t.Fatalf("%s contains inline event handler %s", tc.name, attr)
 			}
 		}
-		if tc.name == "Home" || tc.name == "SeasonResults" {
-			if strings.Contains(lower, "<style") {
-				t.Fatalf("%s should not contain inline <style> tag", tc.name)
-			}
-			if strings.Contains(lower, `style="`) {
-				t.Fatalf("%s should not contain inline style attribute", tc.name)
-			}
+		if strings.Contains(lower, "<style") {
+			t.Fatalf("%s should not contain inline <style> tag", tc.name)
+		}
+		if strings.Contains(lower, `style="`) {
+			t.Fatalf("%s should not contain inline style attribute", tc.name)
 		}
 	}
 }
@@ -505,5 +584,129 @@ func TestArchiveCrossLinksAcrossTemplates(t *testing.T) {
 		for _, want := range []string{`/app/teams?id=espn%3A9`, `/app/matchups?id=espn%3A9`} {
 			assertContains(t, draftsOut.String(), want)
 		}
+	})
+}
+
+func TestCritiqueP1TemplateFixes(t *testing.T) {
+	t.Run("AppShell includes route live region", func(t *testing.T) {
+		var out bytes.Buffer
+		if err := AppShell("/app/home", false, Rules()).Render(context.Background(), &out); err != nil {
+			t.Fatalf("render AppShell: %v", err)
+		}
+		assertContains(t, out.String(), `id="route-live-region"`)
+		assertContains(t, out.String(), `aria-live="polite"`)
+	})
+
+	t.Run("OwnerProfile renders explicit platform label in season history", func(t *testing.T) {
+		var out bytes.Buffer
+		profile := appstats.OwnerProfile{
+			Owner: "Alice",
+			Seasons: []appstats.SeasonRecord{
+				{Year: 2025, Wins: 10, Losses: 4, FinalStanding: 1, PointsFor: 150000, PointsAgainst: 130000},
+				{Year: 2021, Wins: 8, Losses: 6, FinalStanding: 3, PointsFor: 140000, PointsAgainst: 135000},
+			},
+		}
+		page := appstats.PageData{
+			SeasonLeagueKeys: map[int]string{
+				2025: "sleeper:3",
+				2021: "espn:7",
+			},
+		}
+		if err := OwnerProfile(profile, page).Render(context.Background(), &out); err != nil {
+			t.Fatalf("render OwnerProfile: %v", err)
+		}
+		html := out.String()
+		assertContains(t, html, "owner-seasons-table")
+		assertContains(t, html, `>Sleeper</span>`)
+		assertContains(t, html, `>ESPN</span>`)
+	})
+
+	t.Run("Players renders reactive clear link and preserves selected player input", func(t *testing.T) {
+		var emptyOut bytes.Buffer
+		if err := Players(playersview.PageData{}).Render(context.Background(), &emptyOut); err != nil {
+			t.Fatalf("render Players empty: %v", err)
+		}
+		emptyHTML := emptyOut.String()
+		assertContains(t, emptyHTML, `id="players-clear-link"`)
+		assertContains(t, emptyHTML, `class="enamel-btn self-end hidden"`)
+		if strings.Contains(emptyHTML, `name="player"`) {
+			t.Fatalf("empty Players should not emit hidden player input")
+		}
+
+		var selectedOut bytes.Buffer
+		if err := Players(playersview.PageData{
+			Query:       "Chase",
+			SelectedKey: "espn:4362628",
+		}).Render(context.Background(), &selectedOut); err != nil {
+			t.Fatalf("render Players selected: %v", err)
+		}
+		selectedHTML := selectedOut.String()
+		assertContains(t, selectedHTML, `id="players-clear-link"`)
+		if strings.Contains(selectedHTML, `class="enamel-btn self-end hidden"`) {
+			t.Fatalf("filtered Players clear link should not start hidden")
+		}
+		assertContains(t, selectedHTML, `<input type="hidden" name="player" value="espn:4362628" data-players-filter="true"`)
+	})
+
+	t.Run("SleeperDiagnostics keeps empty notices outside table and unwraps errors", func(t *testing.T) {
+		var emptyRunsOut bytes.Buffer
+		if err := SleeperDiagnostics(diagnosticsview.SleeperDiagnosticsPage{
+			SyncStatus: diagnosticsview.SleeperSyncStatus{HistoryAvailable: true},
+		}).Render(context.Background(), &emptyRunsOut); err != nil {
+			t.Fatalf("render SleeperDiagnostics empty runs: %v", err)
+		}
+		emptyHTML := emptyRunsOut.String()
+		assertContains(t, emptyHTML, `<div class="enamel-notice mt-4">No Sleeper archive leagues found.</div>`)
+		assertContains(t, emptyHTML, `<div class="enamel-notice mt-4">`)
+		assertContains(t, emptyHTML, "No background sync runs recorded yet.")
+		if strings.Contains(emptyHTML, `colspan="10"`) || strings.Contains(emptyHTML, `colspan="8"`) {
+			t.Fatalf("empty SleeperDiagnostics reports and sync runs should render outside tables")
+		}
+		if strings.Contains(strings.ToLower(emptyHTML), "<form") || strings.Contains(strings.ToLower(emptyHTML), "<button") {
+			t.Fatalf("SleeperDiagnostics must stay strictly read-only without forms or buttons")
+		}
+
+		var errRunOut bytes.Buffer
+		if err := SleeperDiagnostics(diagnosticsview.SleeperDiagnosticsPage{
+			SyncStatus: diagnosticsview.SleeperSyncStatus{
+				HistoryAvailable: true,
+				RecentRuns: []sleeperdb.SleeperSyncRun{
+					{Mode: "scheduled", Status: "failed", ErrorMessage: "upstream timeout reading matchups week 17 for league 123456"},
+				},
+			},
+		}).Render(context.Background(), &errRunOut); err != nil {
+			t.Fatalf("render SleeperDiagnostics error run: %v", err)
+		}
+		errHTML := errRunOut.String()
+		assertContains(t, errHTML, "upstream timeout reading matchups week 17 for league 123456")
+		assertContains(t, errHTML, "whitespace-normal break-words")
+		if strings.Contains(errHTML, "max-w-xs truncate") {
+			t.Fatalf("SleeperDiagnostics error message cell must not truncate")
+		}
+	})
+
+	t.Run("Teams includes mobile PA label", func(t *testing.T) {
+		var out bytes.Buffer
+		if err := TeamsTable(teamsview.PageData{
+			Teams: []teamsview.TeamRow{{OwnerLabel: "Alice", TeamLabel: "Alpha", FinalStanding: 1, PointsFor: "1500.00", PointsAgainst: "1300.00"}},
+		}).Render(context.Background(), &out); err != nil {
+			t.Fatalf("render TeamsTable: %v", err)
+		}
+		assertContains(t, out.String(), `<span class="standings-mobile-label">PA</span>`)
+	})
+
+	t.Run("MatchupWeekTabs configures hx-sync and mobile scroll cue", func(t *testing.T) {
+		var out bytes.Buffer
+		if err := MatchupWeekTabs(matchupsview.PageData{
+			SelectedLeagueKey: "sleeper:3",
+			SelectedLeague:    archive.LeagueSummary{Provider: archive.ProviderSleeper, ID: 3, Season: 2025},
+			ActiveWeek:        1,
+			Weeks:             []matchupsview.WeekTab{{Week: 1}},
+		}).Render(context.Background(), &out); err != nil {
+			t.Fatalf("render MatchupWeekTabs: %v", err)
+		}
+		html := out.String()
+		assertContains(t, html, `hx-sync="#week-table-container:replace"`)
+		assertContains(t, html, `Scroll weeks sideways`)
 	})
 }

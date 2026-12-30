@@ -74,6 +74,7 @@ templ AppShell(activePath string, demoMode bool, content templ.Component) {
 			<script defer src="/static/js/app.js"></script>
 		</head>
 		<body class="app-body flex flex-col min-h-screen text-white antialiased">
+			<div id="htmx-progress" class="htmx-progress" aria-hidden="true"></div>
 			<a class="skip-link" href="#app-main">Skip to main content</a>
 			if demoMode {
 				<div role="status" class="demo-banner">
@@ -81,6 +82,7 @@ templ AppShell(activePath string, demoMode bool, content templ.Component) {
 				</div>
 			}
 			@Navigation(activePath, false, demoMode)
+			<div id="route-live-region" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 			<main id="app-main" tabindex="-1" class="flex-grow">
 				@content
 			</main>

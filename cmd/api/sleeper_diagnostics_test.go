@@ -91,7 +91,7 @@ func TestSleeperDiagnosticsRouteReturnsServiceUnavailableWhenQueriesNil(t *testi
 	if got := rr.Header().Get("Content-Type"); !strings.HasPrefix(got, "text/html") {
 		t.Fatalf("Content-Type = %q, want text/html", got)
 	}
-	if !strings.Contains(rr.Body.String(), "sleeper database is not configured") {
+	if !strings.Contains(rr.Body.String(), "Sleeper database is not configured") {
 		t.Fatalf("response body = %q, want configured message", rr.Body.String())
 	}
 }

@@ -1,6 +1,7 @@
 package templates
 
 import (
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -14,7 +15,7 @@ func formatDiagnosticSeasons(seasons []int32) string {
 	if len(seasons) == 1 {
 		return strconv.Itoa(int(seasons[0]))
 	}
-	return strconv.Itoa(int(seasons[0])) + "-" + strconv.Itoa(int(seasons[len(seasons)-1])) + " (" + strconv.Itoa(len(seasons)) + ")"
+	return strconv.Itoa(int(seasons[0])) + "–" + strconv.Itoa(int(seasons[len(seasons)-1])) + " (" + strconv.Itoa(len(seasons)) + ")"
 }
 
 func formatSyncSeasonWindow(start, end int) string {
@@ -27,324 +28,351 @@ func formatSyncSeasonWindow(start, end int) string {
 	return strconv.Itoa(start) + "–" + strconv.Itoa(end)
 }
 
+func diagnosticFileBasename(path string) string {
+	cleaned := strings.TrimSpace(path)
+	if cleaned == "" {
+		return ""
+	}
+	return filepath.Base(cleaned)
+}
+
 templ SleeperDiagnostics(page diagnosticsview.SleeperDiagnosticsPage) {
-	<div class="min-h-screen px-4 py-8">
-		<div class="mx-auto max-w-7xl space-y-6">
-			<div class="rounded-2xl border border-slate-700 bg-slate-950/80 p-6 shadow-2xl shadow-black/20">
-				<div class="mb-6 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-					<div>
-						<p class="text-xs font-semibold uppercase tracking-[0.3em] text-amber-300">Diagnostics</p>
-						<h1 class="text-3xl font-bold text-white">Sleeper Archive Report</h1>
-						<p class="mt-2 max-w-3xl text-sm leading-6 text-slate-400">
-							Read-only view listing every archived Sleeper league in Postgres, including side leagues excluded from canonical user pages.
-						</p>
-					</div>
-					<div class="rounded-full border border-slate-700 bg-slate-900 px-4 py-2 text-xs font-semibold uppercase tracking-[0.2em] text-slate-300">
-						{ strconv.Itoa(len(page.Reports)) } leagues found
-					</div>
+	<div class="page-wrap">
+		<section class="enamel-sign" aria-label="Sleeper Archive Report">
+			<div class="sign-top-rule" aria-hidden="true"></div>
+			<div class="sign-head">
+				<div class="sign-head-main">
+					<h1 class="sign-title">Sleeper Archive Report</h1>
+					<p class="sign-desc">
+						Read-only diagnostics listing every archived Sleeper league in Postgres, including side leagues excluded from canonical archive views.
+					</p>
 				</div>
-				<div class="overflow-x-auto rounded-xl border border-slate-800">
-					<table class="min-w-full divide-y divide-slate-800 bg-slate-950">
-						<thead class="bg-slate-900/80">
-							<tr>
-								<th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-[0.2em] text-slate-400 whitespace-nowrap">Season</th>
-								<th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-[0.2em] text-slate-400 whitespace-nowrap">League</th>
-								<th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-[0.2em] text-slate-400 whitespace-nowrap">Teams</th>
-								<th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-[0.2em] text-slate-400 whitespace-nowrap">Draft Picks</th>
-								<th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-[0.2em] text-slate-400 whitespace-nowrap">Weeks</th>
-								<th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-[0.2em] text-slate-400 whitespace-nowrap">Matchups</th>
-								<th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-[0.2em] text-slate-400 whitespace-nowrap">Weekly Rosters</th>
-								<th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-[0.2em] text-slate-400 whitespace-nowrap">Brackets</th>
-								<th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-[0.2em] text-slate-400 whitespace-nowrap">Champion</th>
-								<th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-[0.2em] text-slate-400 whitespace-nowrap">Runner-Up</th>
-							</tr>
-						</thead>
-						<tbody class="divide-y divide-slate-800 bg-slate-950">
-							for _, report := range page.Reports {
-								<tr class="transition-colors hover:bg-slate-900/70">
-									<td class="whitespace-nowrap px-4 py-3 text-sm text-slate-200">{ strconv.FormatInt(int64(report.Season), 10) }</td>
-									<td class="whitespace-nowrap px-4 py-3 text-sm font-medium text-white">{ report.Name }</td>
-									<td class="whitespace-nowrap px-4 py-3 text-sm text-slate-300">{ strconv.FormatInt(report.TeamCount, 10) }/{ strconv.FormatInt(int64(report.TotalRosters), 10) }</td>
-									<td class="whitespace-nowrap px-4 py-3 text-sm text-slate-300">{ strconv.FormatInt(report.DraftPickCount, 10) }</td>
-									<td class="whitespace-nowrap px-4 py-3 text-sm text-slate-300">
-										if report.MatchupMinWeek != 0 {
-											{ strconv.FormatInt(int64(report.MatchupMinWeek), 10) }-{ strconv.FormatInt(int64(report.MatchupMaxWeek), 10) }
-										} else {
-											<span class="text-slate-500">none</span>
-										}
-									</td>
-									<td class="whitespace-nowrap px-4 py-3 text-sm text-slate-300">{ strconv.FormatInt(report.MatchupEntryCount, 10) }</td>
-									<td class="whitespace-nowrap px-4 py-3 text-sm text-slate-300">{ strconv.FormatInt(report.WeeklyRosterEntryCount, 10) }</td>
-									<td class="whitespace-nowrap px-4 py-3 text-sm text-slate-300">{ strconv.FormatInt(report.PlayoffBracketMatchupCount, 10) }</td>
-									<td class="whitespace-nowrap px-4 py-3 text-sm text-slate-300">
-										if report.ChampionTeamName != "" {
-											{ report.ChampionTeamName }
-										} else {
-											<span class="text-slate-500">missing</span>
-										}
-									</td>
-									<td class="whitespace-nowrap px-4 py-3 text-sm text-slate-300">
-										if report.RunnerUpTeamName != "" {
-											{ report.RunnerUpTeamName }
-										} else {
-											<span class="text-slate-500">missing</span>
-										}
-									</td>
-								</tr>
-							}
-							if len(page.Reports) == 0 {
-								<tr>
-									<td colspan="10" class="px-4 py-8 text-center text-sm text-slate-500">No Sleeper archive leagues found.</td>
-								</tr>
-							}
-						</tbody>
-					</table>
+				<div class="sign-colophon-group">
+					<p class="sign-colophon">{ pluralize(len(page.Reports), "league", "leagues") } found</p>
 				</div>
 			</div>
-			<div class="rounded-2xl border border-slate-700 bg-slate-950/80 p-6 shadow-2xl shadow-black/20">
-				<div class="mb-5 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-					<div>
-						<p class="text-xs font-semibold uppercase tracking-[0.3em] text-amber-300">Archival Preservation</p>
-						<h2 class="text-2xl font-bold text-white">Background Sync Status</h2>
-						<p class="mt-1 max-w-3xl text-sm leading-6 text-slate-400">
-							Background-only archival sync preserves Sleeper history in Postgres independent of the Sleeper API. This page is strictly read-only.
-						</p>
-					</div>
-					<div>
-						if page.SyncStatus.Enabled && page.SyncStatus.StartupError == "" {
-							<span class="inline-flex rounded-full border border-emerald-500/30 bg-emerald-500/10 px-4 py-1.5 text-xs font-semibold uppercase tracking-[0.18em] text-emerald-200">
-								Background Sync Active
-								if page.SyncStatus.Interval != "" {
-									<span class="ml-1.5 text-emerald-300/80">· every { page.SyncStatus.Interval }</span>
-								}
-							</span>
-						} else if page.SyncStatus.Enabled && page.SyncStatus.StartupError != "" {
-							<span class="inline-flex rounded-full border border-amber-500/30 bg-amber-500/10 px-4 py-1.5 text-xs font-semibold uppercase tracking-[0.18em] text-amber-200">
-								Background Sync Degraded
-							</span>
-						} else {
-							<span class="inline-flex rounded-full border border-slate-700 bg-slate-900 px-4 py-1.5 text-xs font-semibold uppercase tracking-[0.18em] text-slate-300">
-								Background Sync Disabled
-							</span>
-						}
-					</div>
-				</div>
-				<p class="mb-4 text-xs text-slate-500">
-					Season window: <span class="text-slate-300">{ formatSyncSeasonWindow(page.SyncStatus.StartSeason, page.SyncStatus.EndSeason) }</span>
-					if page.SyncStatus.Interval != "" {
-						<span> · Interval: <span class="text-slate-300">{ page.SyncStatus.Interval }</span></span>
-					}
-					if page.SyncStatus.PlayersRefreshTTL != "" {
-						<span> · Players refresh TTL: <span class="text-slate-300">{ page.SyncStatus.PlayersRefreshTTL }</span></span>
-					}
-				</p>
-				if page.SyncStatus.StartupError != "" {
-					<div class="mb-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
-						{ page.SyncStatus.StartupError }
-					</div>
-				}
-				if !page.SyncStatus.HistoryAvailable {
-					<div class="rounded-xl border border-slate-800 bg-slate-900/50 px-4 py-3 text-sm text-slate-400">
-						{ page.SyncStatus.HistoryMessage }
-					</div>
-				} else {
-					<div class="overflow-x-auto rounded-xl border border-slate-800">
-						<table class="min-w-full divide-y divide-slate-800 bg-slate-950">
-							<thead class="bg-slate-900/80">
+		</section>
+
+		<section class="section-block" aria-label="Archived Sleeper Leagues">
+			if len(page.Reports) == 0 {
+				<div class="enamel-notice mt-4">No Sleeper archive leagues found.</div>
+			} else {
+				<div class="hscroll-wrap" data-scroll-wrap>
+					<div class="hscroll" data-scroll-track>
+						<table class="ledger-table is-compact">
+							<thead>
 								<tr>
-									<th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-[0.2em] text-slate-400 whitespace-nowrap">Started (UTC)</th>
-									<th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-[0.2em] text-slate-400 whitespace-nowrap">Mode</th>
-									<th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-[0.2em] text-slate-400 whitespace-nowrap">Status</th>
-									<th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-[0.2em] text-slate-400 whitespace-nowrap">Leagues (Skipped)</th>
-									<th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-[0.2em] text-slate-400 whitespace-nowrap">Players</th>
-									<th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-[0.2em] text-slate-400 whitespace-nowrap">Teams / Drafts</th>
-									<th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-[0.2em] text-slate-400 whitespace-nowrap">Matchups / Rosters / Brackets</th>
-									<th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-[0.2em] text-slate-400 whitespace-nowrap">Notes</th>
+									<th scope="col">Season</th>
+									<th scope="col">League</th>
+									<th scope="col" class="num-col">Teams</th>
+									<th scope="col" class="num-col">Drafts</th>
+									<th scope="col">Weeks</th>
+									<th scope="col" class="num-col">Games</th>
+									<th scope="col" class="num-col">Rosters</th>
+									<th scope="col" class="num-col">Brackets</th>
+									<th scope="col">Champion</th>
+									<th scope="col">Runner-Up</th>
 								</tr>
 							</thead>
-							<tbody class="divide-y divide-slate-800 bg-slate-950">
-								for _, run := range page.SyncStatus.RecentRuns {
-									<tr class="transition-colors hover:bg-slate-900/70">
-										<td class="whitespace-nowrap px-4 py-3 font-mono text-xs text-slate-200">{ run.StartedAt.UTC().Format("2006-01-02 15:04:05") }</td>
-										<td class="whitespace-nowrap px-4 py-3 text-xs text-slate-300">{ run.Mode }</td>
-										<td class="whitespace-nowrap px-4 py-3 text-xs">
-											if run.Status == "succeeded" {
-												<span class="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-semibold text-emerald-200">succeeded</span>
-											} else if run.Status == "failed" {
-												<span class="rounded-full border border-rose-500/30 bg-rose-500/10 px-2.5 py-0.5 font-semibold text-rose-200">failed</span>
+							<tbody>
+								for _, report := range page.Reports {
+									<tr>
+										<td class="whitespace-nowrap">
+											<span class="display-num text-xl font-extrabold text-white">{ strconv.FormatInt(int64(report.Season), 10) }</span>
+										</td>
+										<td class="whitespace-nowrap font-semibold text-white">{ report.Name }</td>
+										<td class="num-col">{ strconv.FormatInt(report.TeamCount, 10) }/{ strconv.FormatInt(int64(report.TotalRosters), 10) }</td>
+										<td class="num-col">{ strconv.FormatInt(report.DraftPickCount, 10) }</td>
+										<td class="whitespace-nowrap">
+											if report.MatchupMinWeek != 0 {
+												{ strconv.FormatInt(int64(report.MatchupMinWeek), 10) }-{ strconv.FormatInt(int64(report.MatchupMaxWeek), 10) }
 											} else {
-												<span class="rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-0.5 font-semibold text-sky-200">{ run.Status }</span>
+												<span class="ink-subtle">none</span>
 											}
 										</td>
-										<td class="whitespace-nowrap px-4 py-3 text-xs text-slate-300">{ strconv.FormatInt(int64(run.LeaguesSynced), 10) } ({ strconv.FormatInt(int64(run.SkippedCompleteLeagues), 10) })</td>
-										<td class="whitespace-nowrap px-4 py-3 text-xs text-slate-300">
+										<td class="num-col">{ strconv.FormatInt(report.MatchupEntryCount, 10) }</td>
+										<td class="num-col">{ strconv.FormatInt(report.WeeklyRosterEntryCount, 10) }</td>
+										<td class="num-col">{ strconv.FormatInt(report.PlayoffBracketMatchupCount, 10) }</td>
+										<td class="whitespace-nowrap">
+											if report.ChampionTeamName != "" {
+												{ report.ChampionTeamName }
+											} else {
+												<span class="ink-subtle">missing</span>
+											}
+										</td>
+										<td class="whitespace-nowrap">
+											if report.RunnerUpTeamName != "" {
+												{ report.RunnerUpTeamName }
+											} else {
+												<span class="ink-subtle">missing</span>
+											}
+										</td>
+									</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+					<span class="hscroll-fade-left" aria-hidden="true"></span>
+					<span class="hscroll-fade-right" aria-hidden="true"></span>
+					<div class="hscroll-cue" aria-hidden="true">Scroll table sideways to view all columns</div>
+				</div>
+			}
+		</section>
+
+		<section class="section-block" aria-label="Background Sync Status">
+			<div class="section-head">
+				<div>
+					<h2 class="section-title">Background Sync Status</h2>
+					<p class="section-sub">
+						Season window: <strong class="text-white">{ formatSyncSeasonWindow(page.SyncStatus.StartSeason, page.SyncStatus.EndSeason) }</strong>
+						if page.SyncStatus.Interval != "" {
+							<span> · Interval: <strong class="text-white">{ page.SyncStatus.Interval }</strong></span>
+						}
+						if page.SyncStatus.PlayersRefreshTTL != "" {
+							<span> · Players TTL: <strong class="text-white">{ page.SyncStatus.PlayersRefreshTTL }</strong></span>
+						}
+					</p>
+				</div>
+				<div>
+					if page.SyncStatus.Enabled && page.SyncStatus.StartupError == "" {
+						<span class="enamel-tag is-positive">
+							Background Sync Active
+							if page.SyncStatus.Interval != "" {
+								<span>· every { page.SyncStatus.Interval }</span>
+							}
+						</span>
+					} else if page.SyncStatus.Enabled && page.SyncStatus.StartupError != "" {
+						<span class="enamel-tag is-gold">Background Sync Degraded</span>
+					} else {
+						<span class="enamel-tag">Background Sync Disabled</span>
+					}
+				</div>
+			</div>
+			if page.SyncStatus.StartupError != "" {
+				<div role="alert" class="enamel-notice is-warning mt-4">
+					{ page.SyncStatus.StartupError }
+				</div>
+			}
+			if !page.SyncStatus.HistoryAvailable {
+				<div class="enamel-notice mt-4">
+					{ page.SyncStatus.HistoryMessage }
+				</div>
+			} else if len(page.SyncStatus.RecentRuns) == 0 {
+				<div class="enamel-notice mt-4">
+					No background sync runs recorded yet.
+				</div>
+			} else {
+				<div class="hscroll-wrap mt-3" data-scroll-wrap>
+					<div class="hscroll" data-scroll-track>
+						<table class="ledger-table is-compact">
+							<thead>
+								<tr>
+									<th scope="col">Started (UTC)</th>
+									<th scope="col">Mode</th>
+									<th scope="col">Status</th>
+									<th scope="col" class="num-col">Leagues (Skip)</th>
+									<th scope="col" class="num-col">Players</th>
+									<th scope="col" class="num-col">Teams / Drafts</th>
+									<th scope="col" class="num-col">Games / Rosters / Brk</th>
+									<th scope="col">Notes</th>
+								</tr>
+							</thead>
+							<tbody>
+								for _, run := range page.SyncStatus.RecentRuns {
+									<tr>
+										<td class="whitespace-nowrap font-mono text-xs">{ run.StartedAt.UTC().Format("2006-01-02 15:04:05") }</td>
+										<td class="whitespace-nowrap">{ run.Mode }</td>
+										<td class="whitespace-nowrap">
+											if run.Status == "succeeded" {
+												<span class="enamel-tag is-positive">succeeded</span>
+											} else if run.Status == "failed" {
+												<span class="enamel-tag is-negative">failed</span>
+											} else {
+												<span class="enamel-tag is-sleeper">{ run.Status }</span>
+											}
+										</td>
+										<td class="num-col">{ strconv.FormatInt(int64(run.LeaguesSynced), 10) } ({ strconv.FormatInt(int64(run.SkippedCompleteLeagues), 10) })</td>
+										<td class="num-col">
 											if run.PlayersRefreshed {
 												{ strconv.FormatInt(int64(run.PlayersSynced), 10) }
 											} else {
-												<span class="text-slate-500">cached</span>
+												<span class="ink-subtle">cached</span>
 											}
 										</td>
-										<td class="whitespace-nowrap px-4 py-3 text-xs text-slate-300">{ strconv.FormatInt(int64(run.TeamsSynced), 10) } / { strconv.FormatInt(int64(run.DraftPicksSynced), 10) }</td>
-										<td class="whitespace-nowrap px-4 py-3 text-xs text-slate-300">{ strconv.FormatInt(int64(run.MatchupEntriesSynced), 10) } / { strconv.FormatInt(int64(run.WeeklyRosterEntriesSynced), 10) } / { strconv.FormatInt(int64(run.PlayoffBracketMatchupsSynced), 10) }</td>
-										<td class="max-w-xs truncate px-4 py-3 text-xs text-slate-400">
+										<td class="num-col">{ strconv.FormatInt(int64(run.TeamsSynced), 10) } / { strconv.FormatInt(int64(run.DraftPicksSynced), 10) }</td>
+										<td class="num-col">{ strconv.FormatInt(int64(run.MatchupEntriesSynced), 10) } / { strconv.FormatInt(int64(run.WeeklyRosterEntriesSynced), 10) } / { strconv.FormatInt(int64(run.PlayoffBracketMatchupsSynced), 10) }</td>
+										<td class="min-w-[14rem] max-w-sm whitespace-normal break-words">
 											if run.ErrorMessage != "" {
-												<span class="text-rose-200">{ run.ErrorMessage }</span>
+												<span class="ink-negative">{ run.ErrorMessage }</span>
 											} else if run.FinishedAt.Valid {
-												<span>done</span>
+												<span class="ink-muted">done</span>
 											} else {
-												<span>in progress</span>
+												<span class="ink-muted">in progress</span>
 											}
 										</td>
-									</tr>
-								}
-								if len(page.SyncStatus.RecentRuns) == 0 {
-									<tr>
-										<td colspan="8" class="px-4 py-6 text-center text-sm text-slate-500">No background sync runs recorded yet.</td>
 									</tr>
 								}
 							</tbody>
 						</table>
 					</div>
-				}
-			</div>
-			<div class="rounded-2xl border border-slate-700 bg-slate-950/80 p-6 shadow-2xl shadow-black/20">
-				<div class="mb-5 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-					<div>
-						<p class="text-xs font-semibold uppercase tracking-[0.3em] text-amber-300">Identity Mapping</p>
-						<h2 class="text-2xl font-bold text-white">Owner Identity Diagnostics</h2>
-						<p class="mt-1 max-w-3xl text-sm leading-6 text-slate-400">
-							Compare unmerged ESPN owners and canonical Sleeper owners side by side to update <code class="rounded bg-slate-900 px-1.5 py-0.5 text-xs text-slate-200">owner-identities.json</code>.
-						</p>
-					</div>
-					<div class="flex flex-wrap gap-2 text-[11px] font-bold uppercase tracking-[0.16em]">
-						<span class="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-emerald-200">
-							{ strconv.Itoa(page.OwnerIdentities.MergedCount) } merged
-						</span>
-						<span class="rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-amber-100">
-							{ strconv.Itoa(len(page.OwnerIdentities.UnmergedESPN)) } unmerged ESPN
-						</span>
-						<span class="rounded-full border border-sky-500/30 bg-sky-500/10 px-3 py-1 text-sky-200">
-							{ strconv.Itoa(len(page.OwnerIdentities.UnmergedSleeper)) } unmerged Sleeper
-						</span>
-					</div>
+					<span class="hscroll-fade-left" aria-hidden="true"></span>
+					<span class="hscroll-fade-right" aria-hidden="true"></span>
+					<div class="hscroll-cue" aria-hidden="true">Scroll table sideways to view all columns</div>
 				</div>
-				if page.OwnerIdentities.IdentitiesFile != "" {
-					<p class="mb-4 text-xs text-slate-500">
-						Active file: <code class="rounded bg-slate-900 px-1.5 py-0.5 text-slate-300">{ page.OwnerIdentities.IdentitiesFile }</code>
-						<span> · { strconv.Itoa(page.OwnerIdentities.AliasCount) } alias entries loaded</span>
+			}
+		</section>
+
+		<section class="section-block" aria-label="Owner Identity Diagnostics">
+			<div class="section-head">
+				<div>
+					<h2 class="section-title">Owner Identity Diagnostics</h2>
+					<p class="section-sub">
+						Compare unmerged ESPN owners and canonical Sleeper owners side by side to update <code class="enamel-code">owner-identities.json</code>.
 					</p>
-				}
-				for _, warning := range page.OwnerIdentities.Warnings {
-					<div class="mb-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
-						{ warning }
-					</div>
-				}
-				<div class="grid gap-6 lg:grid-cols-2">
-					<div class="overflow-hidden rounded-xl border border-slate-800">
-						<div class="border-b border-slate-800 bg-slate-900/80 px-4 py-3">
-							<h3 class="text-xs font-bold uppercase tracking-[0.2em] text-amber-200">Unmerged ESPN Owners</h3>
+				</div>
+				<div class="flex flex-wrap gap-2">
+					<span class="enamel-tag is-positive">{ strconv.Itoa(page.OwnerIdentities.MergedCount) } merged</span>
+					<span class="enamel-tag is-espn">{ strconv.Itoa(len(page.OwnerIdentities.UnmergedESPN)) } unmerged ESPN</span>
+					<span class="enamel-tag is-sleeper">{ strconv.Itoa(len(page.OwnerIdentities.UnmergedSleeper)) } unmerged Sleeper</span>
+				</div>
+			</div>
+			if page.OwnerIdentities.IdentitiesFile != "" {
+				<p class="mt-3 text-xs ink-muted">
+					Active file: <code class="enamel-code">{ diagnosticFileBasename(page.OwnerIdentities.IdentitiesFile) }</code>
+					<span> · { strconv.Itoa(page.OwnerIdentities.AliasCount) } alias entries loaded</span>
+				</p>
+			}
+			for _, warning := range page.OwnerIdentities.Warnings {
+				<div role="alert" class="enamel-notice is-warning mt-3">
+					{ warning }
+				</div>
+			}
+			<div class="mt-5 grid gap-6 lg:grid-cols-2">
+				<div class="min-w-0">
+					<h3 class="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-white">
+						<span class="era-dot is-espn" aria-hidden="true"></span>
+						<span>Unmerged ESPN Owners</span>
+					</h3>
+					<div class="hscroll-wrap" data-scroll-wrap>
+						<div class="hscroll" data-scroll-track>
+							<table class="ledger-table is-compact">
+								<thead>
+									<tr>
+										<th scope="col">ESPN Owner</th>
+										<th scope="col">Seasons</th>
+									</tr>
+								</thead>
+								<tbody>
+									for _, entry := range page.OwnerIdentities.UnmergedESPN {
+										<tr>
+											<td class="font-mono text-xs text-white">
+												{ entry.RawName }
+												if entry.CanonicalName != entry.NormalizedName {
+													<div class="mt-0.5 font-sans text-xs ink-muted">→ { entry.CanonicalName }</div>
+												}
+											</td>
+											<td class="whitespace-nowrap ink-muted">{ formatDiagnosticSeasons(entry.Seasons) }</td>
+										</tr>
+									}
+									if len(page.OwnerIdentities.UnmergedESPN) == 0 {
+										<tr>
+											<td colspan="2" class="py-6 text-center ink-muted">All ESPN owners are matched with Sleeper.</td>
+										</tr>
+									}
+								</tbody>
+							</table>
 						</div>
-						<table class="min-w-full divide-y divide-slate-800 bg-slate-950 text-sm">
-							<thead class="bg-slate-900/50 text-xs uppercase tracking-[0.16em] text-slate-400">
-								<tr>
-									<th class="px-4 py-2.5 text-left">ESPN Owner</th>
-									<th class="px-4 py-2.5 text-left">Seasons</th>
-								</tr>
-							</thead>
-							<tbody class="divide-y divide-slate-800">
-								for _, entry := range page.OwnerIdentities.UnmergedESPN {
-									<tr>
-										<td class="px-4 py-2.5 font-mono text-xs text-slate-100">
-											{ entry.RawName }
-											if entry.CanonicalName != entry.NormalizedName {
-												<div class="mt-0.5 font-sans text-[11px] text-slate-400">→ { entry.CanonicalName }</div>
-											}
-										</td>
-										<td class="whitespace-nowrap px-4 py-2.5 text-xs text-slate-400">{ formatDiagnosticSeasons(entry.Seasons) }</td>
-									</tr>
-								}
-								if len(page.OwnerIdentities.UnmergedESPN) == 0 {
-									<tr>
-										<td colspan="2" class="px-4 py-6 text-center text-xs text-slate-500">All ESPN owners are matched with Sleeper.</td>
-									</tr>
-								}
-							</tbody>
-						</table>
-					</div>
-					<div class="overflow-hidden rounded-xl border border-slate-800">
-						<div class="border-b border-slate-800 bg-slate-900/80 px-4 py-3">
-							<h3 class="text-xs font-bold uppercase tracking-[0.2em] text-sky-200">Unmerged Sleeper Owners (Canonical)</h3>
-						</div>
-						<table class="min-w-full divide-y divide-slate-800 bg-slate-950 text-sm">
-							<thead class="bg-slate-900/50 text-xs uppercase tracking-[0.16em] text-slate-400">
-								<tr>
-									<th class="px-4 py-2.5 text-left">Display / Username</th>
-									<th class="px-4 py-2.5 text-left">Owner ID</th>
-									<th class="px-4 py-2.5 text-left">Seasons</th>
-								</tr>
-							</thead>
-							<tbody class="divide-y divide-slate-800">
-								for _, entry := range page.OwnerIdentities.UnmergedSleeper {
-									<tr>
-										<td class="px-4 py-2.5 text-xs text-slate-100">
-											if len(entry.DisplayNames) > 0 {
-												<div class="font-semibold">{ strings.Join(entry.DisplayNames, ", ") }</div>
-											}
-											if len(entry.Usernames) > 0 {
-												<div class="text-slate-400">{ strings.Join(entry.Usernames, ", ") }</div>
-											}
-											if len(entry.DisplayNames) == 0 && len(entry.Usernames) == 0 {
-												<span class="text-slate-500">—</span>
-											}
-										</td>
-										<td class="whitespace-nowrap px-4 py-2.5 font-mono text-xs text-slate-300">{ entry.OwnerID }</td>
-										<td class="whitespace-nowrap px-4 py-2.5 text-xs text-slate-400">{ formatDiagnosticSeasons(entry.Seasons) }</td>
-									</tr>
-								}
-								if len(page.OwnerIdentities.UnmergedSleeper) == 0 {
-									<tr>
-										<td colspan="3" class="px-4 py-6 text-center text-xs text-slate-500">All canonical Sleeper owners are matched with ESPN.</td>
-									</tr>
-								}
-							</tbody>
-						</table>
+						<span class="hscroll-fade-left" aria-hidden="true"></span>
+						<span class="hscroll-fade-right" aria-hidden="true"></span>
+						<div class="hscroll-cue" aria-hidden="true">Scroll table sideways</div>
 					</div>
 				</div>
-				if len(page.OwnerIdentities.MergedOwners) > 0 {
-					<div class="mt-6 overflow-hidden rounded-xl border border-slate-800">
-						<div class="border-b border-slate-800 bg-slate-900/80 px-4 py-3">
-							<h3 class="text-xs font-bold uppercase tracking-[0.2em] text-emerald-200">Merged Canonical Owners</h3>
-						</div>
-						<table class="min-w-full divide-y divide-slate-800 bg-slate-950 text-sm">
-							<thead class="bg-slate-900/50 text-xs uppercase tracking-[0.16em] text-slate-400">
-								<tr>
-									<th class="px-4 py-2.5 text-left">Canonical Name</th>
-									<th class="px-4 py-2.5 text-left">ESPN Names</th>
-									<th class="px-4 py-2.5 text-left">Sleeper Owner IDs / Displays</th>
-									<th class="px-4 py-2.5 text-left">Seasons</th>
-								</tr>
-							</thead>
-							<tbody class="divide-y divide-slate-800">
-								for _, m := range page.OwnerIdentities.MergedOwners {
+				<div class="min-w-0">
+					<h3 class="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-white">
+						<span class="era-dot is-sleeper" aria-hidden="true"></span>
+						<span>Unmerged Sleeper Owners</span>
+					</h3>
+					<div class="hscroll-wrap" data-scroll-wrap>
+						<div class="hscroll" data-scroll-track>
+							<table class="ledger-table is-compact">
+								<thead>
 									<tr>
-										<td class="whitespace-nowrap px-4 py-2.5 font-semibold text-white">
-											@OwnerProfileLink(m.CanonicalName, "hover:text-amber-200 transition-colors")
-										</td>
-										<td class="px-4 py-2.5 text-xs text-slate-300">{ strings.Join(m.ESPNNames, ", ") }</td>
-										<td class="px-4 py-2.5 text-xs text-slate-300">
-											<div class="font-mono text-slate-400">{ strings.Join(m.SleeperOwnerIDs, ", ") }</div>
-											if len(m.SleeperDisplays) > 0 {
-												<div class="text-slate-300">{ strings.Join(m.SleeperDisplays, ", ") }</div>
-											}
-										</td>
-										<td class="whitespace-nowrap px-4 py-2.5 text-xs text-slate-400">{ formatDiagnosticSeasons(m.Seasons) }</td>
+										<th scope="col">Display / Username</th>
+										<th scope="col">Owner ID</th>
+										<th scope="col">Seasons</th>
 									</tr>
-								}
-							</tbody>
-						</table>
+								</thead>
+								<tbody>
+									for _, entry := range page.OwnerIdentities.UnmergedSleeper {
+										<tr>
+											<td>
+												if len(entry.DisplayNames) > 0 {
+													<div class="font-semibold text-white">{ strings.Join(entry.DisplayNames, ", ") }</div>
+												}
+												if len(entry.Usernames) > 0 {
+													<div class="ink-muted">{ strings.Join(entry.Usernames, ", ") }</div>
+												}
+												if len(entry.DisplayNames) == 0 && len(entry.Usernames) == 0 {
+													<span class="ink-subtle">—</span>
+												}
+											</td>
+											<td class="whitespace-nowrap font-mono text-xs ink-muted">{ entry.OwnerID }</td>
+											<td class="whitespace-nowrap ink-muted">{ formatDiagnosticSeasons(entry.Seasons) }</td>
+										</tr>
+									}
+									if len(page.OwnerIdentities.UnmergedSleeper) == 0 {
+										<tr>
+											<td colspan="3" class="py-6 text-center ink-muted">All canonical Sleeper owners are matched with ESPN.</td>
+										</tr>
+									}
+								</tbody>
+							</table>
+						</div>
+						<span class="hscroll-fade-left" aria-hidden="true"></span>
+						<span class="hscroll-fade-right" aria-hidden="true"></span>
+						<div class="hscroll-cue" aria-hidden="true">Scroll table sideways</div>
 					</div>
-				}
+				</div>
 			</div>
-		</div>
+			if len(page.OwnerIdentities.MergedOwners) > 0 {
+				<div class="mt-6 min-w-0">
+					<h3 class="mb-2 text-xs font-bold uppercase tracking-wider text-white">Merged Canonical Owners</h3>
+					<div class="hscroll-wrap" data-scroll-wrap>
+						<div class="hscroll" data-scroll-track>
+							<table class="ledger-table is-compact">
+								<thead>
+									<tr>
+										<th scope="col">Canonical Name</th>
+										<th scope="col">ESPN Names</th>
+										<th scope="col">Sleeper Owner IDs / Displays</th>
+										<th scope="col">Seasons</th>
+									</tr>
+								</thead>
+								<tbody>
+									for _, m := range page.OwnerIdentities.MergedOwners {
+										<tr>
+											<td class="whitespace-nowrap">
+												@OwnerProfileLink(m.CanonicalName, "archive-link")
+											</td>
+											<td>{ strings.Join(m.ESPNNames, ", ") }</td>
+											<td>
+												<div class="font-mono text-xs ink-muted">{ strings.Join(m.SleeperOwnerIDs, ", ") }</div>
+												if len(m.SleeperDisplays) > 0 {
+													<div class="text-xs">{ strings.Join(m.SleeperDisplays, ", ") }</div>
+												}
+											</td>
+											<td class="whitespace-nowrap ink-muted">{ formatDiagnosticSeasons(m.Seasons) }</td>
+										</tr>
+									}
+								</tbody>
+							</table>
+						</div>
+						<span class="hscroll-fade-left" aria-hidden="true"></span>
+						<span class="hscroll-fade-right" aria-hidden="true"></span>
+						<div class="hscroll-cue" aria-hidden="true">Scroll table sideways</div>
+					</div>
+				</div>
+			}
+		</section>
 	</div>
 }

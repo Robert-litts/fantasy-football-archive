@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -142,6 +143,10 @@ func (app *application) appTeamsTableFragmentHandler(w http.ResponseWriter, r *h
 		return
 	}
 
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if page.SelectedLeagueKey != "" {
+		w.Header().Set("HX-Push-Url", "/app/teams?id="+url.QueryEscape(page.SelectedLeagueKey))
+	}
 	if err := templates.TeamsTable(page).Render(r.Context(), w); err != nil {
 		app.serverErrorResponse(w, r, err)
 	}

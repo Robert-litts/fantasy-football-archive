@@ -1,0 +1,482 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-30T02:10:00Z",
+  "title": "Design System: Dem Boys Fantasy Football Archive",
+  "extensions": {
+    "colorMeta": {
+      "steel-ground": {
+        "role": "neutral",
+        "displayName": "Steel Ground",
+        "canonical": "#17181c",
+        "tonalRamp": [
+          "#0b0c0e",
+          "#17181c",
+          "#262830",
+          "#3a3d47",
+          "#5c606e",
+          "#878b99",
+          "#bcc0ca",
+          "#eaecf0"
+        ]
+      },
+      "porcelain-enamel": {
+        "role": "neutral",
+        "displayName": "Porcelain Enamel",
+        "canonical": "#000000",
+        "tonalRamp": [
+          "#000000",
+          "#111214",
+          "#242528",
+          "#3a3c40",
+          "#5a5d63",
+          "#858890",
+          "#bcbec4",
+          "#ececee"
+        ]
+      },
+      "surface-menu": {
+        "role": "neutral",
+        "displayName": "Surface Menu",
+        "canonical": "#1d1f24",
+        "tonalRamp": [
+          "#0e0f12",
+          "#1d1f24",
+          "#2c2f37",
+          "#414550",
+          "#616674",
+          "#8a8f9e",
+          "#bec1cb",
+          "#ebedf1"
+        ]
+      },
+      "surface-hover": {
+        "role": "neutral",
+        "displayName": "Surface Hover",
+        "canonical": "#22242a",
+        "tonalRamp": [
+          "#101114",
+          "#22242a",
+          "#31343d",
+          "#474b57",
+          "#686d7b",
+          "#9195a3",
+          "#c3c6cf",
+          "#eef0f3"
+        ]
+      },
+      "surface-well": {
+        "role": "neutral",
+        "displayName": "Surface Well",
+        "canonical": "#111216",
+        "tonalRamp": [
+          "#08080a",
+          "#111216",
+          "#20222a",
+          "#333642",
+          "#555968",
+          "#7e8292",
+          "#b7bac4",
+          "#e8eaf0"
+        ]
+      },
+      "ink-primary": {
+        "role": "neutral",
+        "displayName": "Ink Primary",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "#18191c",
+          "#323439",
+          "#52555c",
+          "#747780",
+          "#9a9da5",
+          "#bfc1c7",
+          "#e2e3e6",
+          "#ffffff"
+        ]
+      },
+      "ink-body": {
+        "role": "neutral",
+        "displayName": "Ink Body",
+        "canonical": "#d8dae0",
+        "tonalRamp": [
+          "#1a1b20",
+          "#343740",
+          "#555964",
+          "#797d89",
+          "#9da1ad",
+          "#bfc2cc",
+          "#d8dae0",
+          "#f2f3f5"
+        ]
+      },
+      "ink-muted": {
+        "role": "neutral",
+        "displayName": "Ink Muted",
+        "canonical": "#b4b6be",
+        "tonalRamp": [
+          "#1a1b20",
+          "#33353e",
+          "#525561",
+          "#737784",
+          "#9498a4",
+          "#b4b6be",
+          "#d3d5da",
+          "#efeff2"
+        ]
+      },
+      "ink-subtle": {
+        "role": "neutral",
+        "displayName": "Ink Subtle",
+        "canonical": "#8e929c",
+        "tonalRamp": [
+          "#17181d",
+          "#2c2e36",
+          "#454854",
+          "#626673",
+          "#8e929c",
+          "#adb0b8",
+          "#cdcfd5",
+          "#ececef"
+        ]
+      },
+      "rule-hairline": {
+        "role": "neutral",
+        "displayName": "Rule Hairline",
+        "canonical": "rgba(255, 255, 255, 0.16)",
+        "tonalRamp": [
+          "rgba(255,255,255,0.06)",
+          "rgba(255,255,255,0.10)",
+          "rgba(255,255,255,0.16)",
+          "rgba(255,255,255,0.26)",
+          "rgba(255,255,255,0.40)",
+          "rgba(255,255,255,0.58)",
+          "rgba(255,255,255,0.78)",
+          "rgba(255,255,255,0.95)"
+        ]
+      },
+      "rule-strong": {
+        "role": "neutral",
+        "displayName": "Rule Strong",
+        "canonical": "rgba(255, 255, 255, 0.44)",
+        "tonalRamp": [
+          "rgba(255,255,255,0.14)",
+          "rgba(255,255,255,0.22)",
+          "rgba(255,255,255,0.32)",
+          "rgba(255,255,255,0.44)",
+          "rgba(255,255,255,0.58)",
+          "rgba(255,255,255,0.72)",
+          "rgba(255,255,255,0.86)",
+          "rgba(255,255,255,0.96)"
+        ]
+      },
+      "sign-border": {
+        "role": "neutral",
+        "displayName": "Sign Border",
+        "canonical": "rgba(255, 255, 255, 0.22)",
+        "tonalRamp": [
+          "rgba(255,255,255,0.08)",
+          "rgba(255,255,255,0.14)",
+          "rgba(255,255,255,0.22)",
+          "rgba(255,255,255,0.34)",
+          "rgba(255,255,255,0.48)",
+          "rgba(255,255,255,0.64)",
+          "rgba(255,255,255,0.80)",
+          "rgba(255,255,255,0.95)"
+        ]
+      },
+      "signal-gold": {
+        "role": "primary",
+        "displayName": "Signal Gold",
+        "canonical": "#fccc0a",
+        "tonalRamp": [
+          "#332700",
+          "#594500",
+          "#826600",
+          "#ad8800",
+          "#d4aa04",
+          "#fccc0a",
+          "#fee164",
+          "#fff4c2"
+        ]
+      },
+      "era-espn": {
+        "role": "secondary",
+        "displayName": "ESPN Red",
+        "canonical": "#d32620",
+        "tonalRamp": [
+          "#3a0a08",
+          "#61110e",
+          "#8a1814",
+          "#b01e19",
+          "#d32620",
+          "#e65b55",
+          "#f39c98",
+          "#fbd9d7"
+        ]
+      },
+      "era-sleeper": {
+        "role": "tertiary",
+        "displayName": "Sleeper Blue",
+        "canonical": "#0077c8",
+        "tonalRamp": [
+          "#00223b",
+          "#003961",
+          "#00558f",
+          "#0077c8",
+          "#3096dc",
+          "#69b7eb",
+          "#a4d5f5",
+          "#dcedfa"
+        ]
+      },
+      "status-positive": {
+        "role": "neutral",
+        "displayName": "Status Positive",
+        "canonical": "#86efac",
+        "tonalRamp": [
+          "#0d2e1a",
+          "#174f2d",
+          "#247343",
+          "#369e5f",
+          "#58c984",
+          "#86efac",
+          "#b6f6cd",
+          "#e1fceb"
+        ]
+      },
+      "status-negative": {
+        "role": "neutral",
+        "displayName": "Status Negative",
+        "canonical": "#fca5a5",
+        "tonalRamp": [
+          "#3a1111",
+          "#611d1d",
+          "#8c2b2b",
+          "#b83e3e",
+          "#e06666",
+          "#fca5a5",
+          "#fecaca",
+          "#feecec"
+        ]
+      },
+      "status-demo-bg": {
+        "role": "neutral",
+        "displayName": "Demo Banner Ground",
+        "canonical": "#232014",
+        "tonalRamp": [
+          "#12100a",
+          "#232014",
+          "#36311f",
+          "#4f472d",
+          "#706541",
+          "#988b61",
+          "#c5ba99",
+          "#ece7d9"
+        ]
+      },
+      "status-demo-ink": {
+        "role": "neutral",
+        "displayName": "Demo Banner Ink",
+        "canonical": "#f6e7a6",
+        "tonalRamp": [
+          "#2d2814",
+          "#4f4522",
+          "#786933",
+          "#a38f48",
+          "#ccb569",
+          "#f6e7a6",
+          "#faf1cb",
+          "#fdfaf0"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display-score": {
+        "displayName": "Display Score",
+        "purpose": "Winning championship and headline scores (tabular numerals only)."
+      },
+      "display-year": {
+        "displayName": "Display Year",
+        "purpose": "Prominent season years, KPI metrics, and runner-up scores."
+      },
+      "sign-title": {
+        "displayName": "Sign Title",
+        "purpose": "Route H1 heading mounted inside the black enamel signboard."
+      },
+      "section-heading": {
+        "displayName": "Section Heading",
+        "purpose": "Hairline-underlined section titles across record sheets."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Rules prose, descriptions, and mobile table rows (65-68ch max measure)."
+      },
+      "body-compact": {
+        "displayName": "Body Compact",
+        "purpose": "Dense desktop tables, sign intros, buttons, and form controls."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Uppercase column headers, form labels, and compact metadata tags."
+      }
+    },
+    "shadows": [
+      {
+        "name": "mounted-signboard",
+        "value": "0 12px 28px rgba(0, 0, 0, 0.55)",
+        "purpose": "Grounds mounted porcelain black signboards onto Steel Ground."
+      },
+      {
+        "name": "floating-menu",
+        "value": "0 12px 28px rgba(0, 0, 0, 0.45)",
+        "purpose": "Separates desktop More dropdown from Steel Ground header."
+      },
+      {
+        "name": "mobile-drawer",
+        "value": "0 18px 40px rgba(0, 0, 0, 0.55)",
+        "purpose": "Elevates the mobile navigation drawer above scrollable content."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-control",
+        "value": "140ms ease",
+        "purpose": "Crisp color, border, and background state transitions on controls and rows."
+      },
+      {
+        "name": "ease-panel",
+        "value": "180ms cubic-bezier(0.22, 1, 0.36, 1)",
+        "purpose": "Directional slide-in when stepping forward or backward across seasons."
+      },
+      {
+        "name": "progress-sweep",
+        "value": "900ms cubic-bezier(0.22, 1, 0.36, 1) infinite",
+        "purpose": "Subtle top-edge Signal Gold HTMX loading bar."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "mobile",
+        "value": "767px"
+      },
+      {
+        "name": "timeline-compact",
+        "value": "900px"
+      },
+      {
+        "name": "container-max",
+        "value": "70rem"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Enamel Signboard",
+      "kind": "card",
+      "refersTo": "enamel-sign",
+      "description": "Mounted pure black route signboard with 2px white top rule and optional right-aligned colophon.",
+      "html": "<section class=\"ds-sign\"><div class=\"ds-sign-rule\"></div><div class=\"ds-sign-head\"><div><h1 class=\"ds-sign-title\">Seasons</h1><p class=\"ds-sign-desc\">Every canonical ESPN and Sleeper season preserved in one archive.</p></div><p class=\"ds-sign-colophon\">4 seasons · 2020–2025</p></div></section>",
+      "css": ".ds-sign { background: #000000; color: #ffffff; border: 1px solid rgba(255,255,255,0.22); border-radius: 5px; overflow: hidden; box-shadow: 0 12px 28px rgba(0,0,0,0.55); font-family: Archivo, sans-serif; } .ds-sign-rule { height: 2px; width: 100%; background: #ffffff; } .ds-sign-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; padding: 18px 22px 14px; } .ds-sign-title { margin: 0; font-size: 2rem; font-weight: 800; line-height: 1.08; letter-spacing: -0.028em; } .ds-sign-desc { margin: 6px 0 0; font-size: 13.5px; color: #d8dae0; } .ds-sign-colophon { margin: 0; font-size: 12px; font-weight: 600; color: #b4b6be; white-space: nowrap; font-variant-numeric: tabular-nums; }"
+    },
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "High-contrast porcelain white button inverting to Signal Gold on hover.",
+      "html": "<button type=\"button\" class=\"ds-btn-primary\">Enter Archive</button>",
+      "css": ".ds-btn-primary { appearance: none; display: inline-flex; align-items: center; justify-content: center; height: 40px; padding: 0 16px; border-radius: 5px; border: 1px solid #ffffff; background: #ffffff; color: #000000; font-family: Archivo, sans-serif; font-size: 13.5px; font-weight: 700; cursor: pointer; transition: background-color 140ms ease, border-color 140ms ease; } .ds-btn-primary:hover { background: #fccc0a; border-color: #fccc0a; } .ds-btn-primary:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; } .ds-btn-primary:active { background: #e0b400; border-color: #e0b400; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Flat outlined button used for filter pills, roster/lineup toggles, and secondary actions.",
+      "html": "<div class=\"ds-btn-row\"><button type=\"button\" class=\"ds-btn\" aria-pressed=\"false\">Roster</button><button type=\"button\" class=\"ds-btn\" aria-pressed=\"true\">QB</button></div>",
+      "css": ".ds-btn-row { display: flex; gap: 8px; } .ds-btn { appearance: none; display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 0 12px; border-radius: 5px; border: 1px solid rgba(255,255,255,0.44); background: transparent; color: #ffffff; font-family: Archivo, sans-serif; font-size: 13px; font-weight: 700; cursor: pointer; transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease; } .ds-btn:hover { background: #22242a; border-color: #ffffff; } .ds-btn[aria-pressed=\"true\"] { background: #ffffff; color: #000000; border-color: #ffffff; } .ds-btn:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }"
+    },
+    {
+      "name": "Form Input & Select",
+      "kind": "input",
+      "refersTo": "input-field",
+      "description": "Recessed well field with high-contrast placeholder and crisp white focus outline.",
+      "html": "<label class=\"ds-label\" for=\"ds-q\">Search players</label><input id=\"ds-q\" class=\"ds-input\" type=\"search\" placeholder=\"Ja'Marr Chase, CIN, or owner...\" />",
+      "css": ".ds-label { display: block; margin-bottom: 6px; font-family: Archivo, sans-serif; font-size: 11.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #b4b6be; } .ds-input { width: 100%; height: 40px; padding: 0 12px; border-radius: 5px; border: 1px solid rgba(255,255,255,0.44); background: #111216; color: #ffffff; font-family: Archivo, sans-serif; font-size: 13.5px; } .ds-input::placeholder { color: #8e929c; } .ds-input:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }"
+    },
+    {
+      "name": "Underline Tab Strip",
+      "kind": "nav",
+      "refersTo": "tab-underline-active",
+      "description": "Single-row scrollable underline tabs styled solely via aria-selected.",
+      "html": "<div class=\"ds-tabs\" role=\"tablist\"><button type=\"button\" class=\"ds-tab\" role=\"tab\" aria-selected=\"true\">Overview</button><button type=\"button\" class=\"ds-tab\" role=\"tab\" aria-selected=\"false\">Regular Season</button><button type=\"button\" class=\"ds-tab\" role=\"tab\" aria-selected=\"false\">Playoffs</button><button type=\"button\" class=\"ds-tab\" role=\"tab\" aria-selected=\"false\">Head-to-Head</button></div>",
+      "css": ".ds-tabs { display: flex; flex-wrap: nowrap; gap: 18px; border-bottom: 1px solid rgba(255,255,255,0.16); overflow-x: auto; font-family: Archivo, sans-serif; } .ds-tab { appearance: none; background: transparent; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; padding: 10px 2px; min-height: 44px; white-space: nowrap; font-size: 13.5px; font-weight: 600; color: #b4b6be; cursor: pointer; transition: color 140ms ease, border-color 140ms ease; } .ds-tab:hover { color: #ffffff; border-bottom-color: rgba(255,255,255,0.44); } .ds-tab[aria-selected=\"true\"] { color: #ffffff; font-weight: 700; border-bottom-color: #fccc0a; } .ds-tab:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }"
+    },
+    {
+      "name": "Box-Score Ledger Row",
+      "kind": "custom",
+      "description": "Flat two-row matchup entry using Barlow Condensed tabular scores and explicit Champion tag.",
+      "html": "<div class=\"ds-box\"><div class=\"ds-box-row\"><span class=\"ds-box-team\">Montauk Monsters <span class=\"ds-tag-gold\">Champion</span></span><span class=\"ds-box-score\">158.14</span></div><div class=\"ds-box-row\"><span class=\"ds-box-team is-muted\">Sunrise Hwy</span><span class=\"ds-box-score is-muted\">154.62</span></div></div>",
+      "css": ".ds-box { border-top: 2px solid #ffffff; font-family: Archivo, sans-serif; color: #ffffff; } .ds-box-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 11px 0; border-bottom: 1px solid rgba(255,255,255,0.16); } .ds-box-team { font-size: 15px; font-weight: 700; display: inline-flex; align-items: center; gap: 8px; } .ds-box-team.is-muted { font-weight: 600; color: #b4b6be; } .ds-tag-gold { font-size: 11px; font-weight: 700; padding: 2px 6px; border-radius: 3px; border: 1px solid rgba(252,204,10,0.55); color: #fccc0a; } .ds-box-score { font-family: \"Barlow Condensed\", Archivo, sans-serif; font-size: 28px; font-weight: 800; line-height: 0.95; font-variant-numeric: tabular-nums; } .ds-box-score.is-muted { font-weight: 700; color: #b4b6be; }"
+    },
+    {
+      "name": "Scoped Season Cross-Links",
+      "kind": "chip",
+      "description": "Inline underlined season navigation links replacing boxed slate pills.",
+      "html": "<div class=\"ds-scoped\"><a href=\"#teams\" class=\"ds-scoped-link\">Teams</a><span class=\"ds-sep\">·</span><a href=\"#matchups\" class=\"ds-scoped-link\">Matchups</a><span class=\"ds-sep\">·</span><a href=\"#draft\" class=\"ds-scoped-link\">Draft</a><span class=\"ds-sep\">·</span><a href=\"#bracket\" class=\"ds-scoped-link\">Bracket</a></div>",
+      "css": ".ds-scoped { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-family: Archivo, sans-serif; } .ds-scoped-link { color: #ffffff; font-size: 13.5px; font-weight: 700; text-decoration: underline; text-decoration-color: rgba(255,255,255,0.44); text-underline-offset: 3px; padding: 2px 4px; border-radius: 4px; } .ds-scoped-link:hover { background: #22242a; text-decoration-color: #ffffff; } .ds-scoped-link:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; } .ds-sep { color: #b4b6be; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Pure Enamel Dark — The Subway Station Record Book",
+    "overview": "Dem Boys Fantasy Football Archive borrows the quiet authority of New York City porcelain enamel transit signage paired with an open, flat sports record book. Every page sits on a matte architectural steel ground where a single mounted jet-black signboard anchors the route's title, era context, and primary controls, while standings, box scores, draft boards, records, and league rules unfold cleanly below using crisp horizontal hairlines instead of nested card boxes.\n\nThe palette rejects dark-mode SaaS clichés: no glowing neon borders, no blue-tinted gradient slabs, no frosted glass, and no decorative status pills announcing healthy plumbing. Visual personality comes from stark porcelain-on-steel contrast, disciplined Long Island and NYC transit accents limited to real meaning (ESPN red, Sleeper blue, championship gold), and tight condensed display numerals built for fast scanning on phones during drafts and NFL Sundays.",
+    "keyCharacteristics": [
+      "Matte steel ground (`#17181c`) supporting flat mounted porcelain black signboards (`#000000`) capped by a crisp 2px rule.",
+      "Flat hairline-divided tables, box scores, and ledgers instead of nested rounded card containers.",
+      "Self-hosted `Archivo` (`400–800`) for readable UI prose paired with `Barlow Condensed` (`700`, `800`) strictly for tabular numerals, years, scores, and KPIs.",
+      "Semantic-only color accents: Signal Gold (`#fccc0a`), ESPN Red (`#d32620`), and Sleeper Blue (`#0077c8`).",
+      "Strict zero-inline-style CSP hygiene, resting underlines on interactive links, and 44px touch targets on mobile and coarse pointers."
+    ],
+    "rules": [
+      {
+        "name": "The Porcelain & Steel Rule",
+        "body": "Page content sits directly on Steel Ground (`#17181c`) with open hairline rules; Porcelain Enamel (`#000000`) is reserved for mounted hero signboards, focused inspection panels, and individual draft or bracket cards—never nested three layers deep.",
+        "section": "colors"
+      },
+      {
+        "name": "The Signal Discipline Rule",
+        "body": "Signal Gold (`#fccc0a`), ESPN Red (`#d32620`), and Sleeper Blue (`#0077c8`) denote meaning only (active selection, championship, platform era, or error state) and never decorate idle headers, glowing borders, or healthy plumbing pills.",
+        "section": "colors"
+      },
+      {
+        "name": "The Condensed Numeral Rule",
+        "body": "Use `Barlow Condensed` strictly for numbers—scores, years, KPI totals, and pick numbers—never for multi-word prose headings or sentences.",
+        "section": "typography"
+      },
+      {
+        "name": "The Single Mounted Plane Rule",
+        "body": "Use soft offset shadows exclusively for mounted `.enamel-sign` boards and floating navigation overlays; every ledger, row, button, tag, and tab stays completely flat.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do wrap every route (including Login via `.auth-shell` and Error via `.page-wrap`) on Steel Ground (`#17181c`) using `Archivo` and the `70rem` container width.",
+      "Do use `Barlow Condensed` (`tabular-nums`) for scores, years, KPIs, and pick numbers, and right-align numeric table columns.",
+      "Do wrap wide tables, draft boards, brackets, and tab strips in `.hscroll-wrap` with `--fade-bg` matched to its surface (`#17181c` or `#000000`).",
+      "Do keep resting underlines (`text-decoration-color: rgba(255, 255, 255, 0.44)`) on clickable owner, team, and player links and enforce `min-height: 44px` on mobile/coarse controls.",
+      "Do drive tab and toggle states via `aria-selected` / `aria-pressed` CSS selectors instead of toggling Tailwind utility strings in JavaScript.",
+      "Do keep all templates free of inline `<script>`, `on*=`, `<style>`, and `style=\"\"` attributes to honor `script-src 'self'`."
+    ],
+    "donts": [
+      "Don't nest rounded cards inside rounded cards or wrap tables in `bg-gray-900` gradient slabs that seam against `#17181c`.",
+      "Don't add wide-tracked eyebrows or kickers above headings (`ARCHIVE VIEW`, `SEASON DETAIL`, `HISTORICAL STATS`).",
+      "Don't add boilerplate healthy-state status pills (`Sleeper archive connected`, `ESPN 2013-2021`) above actual archive data; surface Sleeper notices only when degraded.",
+      "Don't use glowing neon borders, box-shadow halos, drop-shadow trophies, or one-sided `border-left` accent bars on rounded boxes.",
+      "Don't drop muted ink, placeholders, or empty-slot dashes below `#8e929c` (`5.6:1` on Steel Ground).",
+      "Don't emit full host filesystem paths or unscrollable `overflow-hidden` tables on Diagnostics, or add any `<form>`/`<button>` inside `<main id=\"app-main\">` on `/app/diagnostics/sleeper`."
+    ]
+  },
+  "designMdFingerprint": {
+    "algorithm": "sha256",
+    "normalization": "lf-v1",
+    "digest": "66e4b19ebd64721c558f6e198f8fd40b0a946f50a0fc0c16e0026187e2966c84"
+  }
+}
