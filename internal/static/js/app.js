@@ -6,6 +6,76 @@
 	var pointerDownInMenu = false;
 	var globalsBound = false;
 	var inFlightHTMX = 0;
+	var pendingMatchupsTab = null;
+
+	function revealTabInScroller(tab) {
+		if (!tab) {
+			return;
+		}
+		var scroller = tab.closest("[data-scroll-track]");
+		if (!scroller) {
+			return;
+		}
+		var maxScroll = scroller.scrollWidth - scroller.clientWidth;
+		if (maxScroll <= 0) {
+			return;
+		}
+		var sRect = scroller.getBoundingClientRect();
+		var tRect = tab.getBoundingClientRect();
+		var targetLeft = (tRect.left - sRect.left) + (tRect.width / 2) + scroller.scrollLeft - (scroller.clientWidth / 2);
+		scroller.scrollLeft = Math.max(0, Math.min(maxScroll, targetLeft));
+		updateScrollFades(scroller);
+	}
+
+	function revealActiveTabs(scope) {
+		var container = scope && scope.querySelectorAll ? scope : document;
+		if (container.matches && container.matches('[role="tab"][aria-selected="true"]')) {
+			revealTabInScroller(container);
+		}
+		container.querySelectorAll('[role="tablist"] [role="tab"][aria-selected="true"]').forEach(revealTabInScroller);
+	}
+
+	function syncPlayersClearLink() {
+		var clearLink = document.getElementById("players-clear-link");
+		if (!clearLink) {
+			return;
+		}
+		var searchInput = document.getElementById("players-search-input");
+		var posSelect = document.getElementById("players-pos-select");
+		var hasFilter = !!((searchInput && searchInput.value.trim() !== "") || (posSelect && posSelect.value !== ""));
+		clearLink.classList.toggle("hidden", !hasFilter);
+	}
+
+	function syncDocumentTitle(scope) {
+		var main = scope && scope.id === "app-main" ? scope : document.getElementById("app-main");
+		if (!main) {
+			return "";
+		}
+		var h1 = main.querySelector("h1");
+		var heading = h1 ? h1.textContent.replace(/\s+/g, " ").trim() : "";
+		document.title = heading ? (heading + " · Dem Boys Archive") : "Dem Boys Archive";
+		return heading;
+	}
+
+	function commitMatchupsWeekTab(weekButton) {
+		if (!weekButton) {
+			return;
+		}
+		var tabs = weekButton.closest("#matchups-week-tabs");
+		if (!tabs) {
+			return;
+		}
+		tabs.querySelectorAll("[data-matchups-week-tab]").forEach(function (tab) {
+			var isActive = tab === weekButton;
+			tab.setAttribute("aria-selected", isActive ? "true" : "false");
+			tab.setAttribute("tabindex", isActive ? "0" : "-1");
+		});
+		var label = document.getElementById("matchups-active-week-label");
+		if (label && weekButton.dataset.weekLabel) {
+			label.textContent = weekButton.dataset.weekLabel;
+		}
+		revealActiveTabs(tabs);
+	}
 
 	function setActiveStatsTab(root, tabName, opts) {
 		if (!root) {
@@ -58,6 +128,7 @@
 		if (activePanel) {
 			requestAnimationFrame(function () {
 				initScrollWraps(activePanel);
+				revealActiveTabs(root);
 			});
 		}
 	}
@@ -539,28 +610,86 @@
 		}
 	}
 
-	function renderHTMXError(target, statusText) {
+	function clearHTMXErrorBanners(scope) {
+		var root = scope && scope.querySelectorAll ? scope : document;
+		if (root.matches && root.matches("[data-htmx-error-banner]")) {
+			root.remove();
+			return;
+		}
+		root.querySelectorAll("[data-htmx-error-banner]").forEach(function (el) {
+			el.remove();
+		});
+	}
+
+	function extractHTMXRetryInfo(detail) {
+		var req = detail && detail.requestConfig ? detail.requestConfig : {};
+		var targetSel = "";
+		if (detail && detail.target && detail.target.id) {
+			targetSel = "#" + detail.target.id;
+		}
+		var elt = detail && detail.elt ? detail.elt : null;
+		var swap = elt && elt.getAttribute ? (elt.getAttribute("hx-swap") || "innerHTML") : "innerHTML";
+		return {
+			path: req.path || "",
+			verb: (req.verb || "GET").toUpperCase(),
+			target: targetSel || "#app-main",
+			swap: swap
+		};
+	}
+
+	function renderHTMXError(target, statusText, retryInfo) {
 		var dest = target || document.getElementById("app-main");
 		if (!dest) {
 			return;
 		}
+		var info = retryInfo || {};
+		var canRetry = !!(info.path && window.htmx && typeof window.htmx.ajax === "function");
+
+		var host = dest;
+		if (dest.id === "app-main") {
+			var wrap = dest.querySelector(".page-wrap");
+			if (!wrap) {
+				wrap = document.createElement("div");
+				wrap.className = "page-wrap";
+				dest.appendChild(wrap);
+			}
+			host = wrap;
+		}
+
+		clearHTMXErrorBanners(host);
+
 		var box = document.createElement("div");
 		box.setAttribute("role", "alert");
-		box.className = "enamel-notice is-error";
+		box.setAttribute("data-htmx-error-banner", "true");
+		box.className = "enamel-notice is-error mb-4";
+		box._htmxRetryInfo = info;
+
 		var row = document.createElement("div");
 		row.className = "enamel-notice-row";
 		var msg = document.createElement("span");
 		msg.textContent = statusText;
+
+		var actions = document.createElement("div");
+		actions.className = "flex flex-wrap items-center gap-2";
+
 		var retry = document.createElement("button");
 		retry.type = "button";
 		retry.className = "enamel-btn";
 		retry.setAttribute("data-htmx-retry", "true");
-		retry.textContent = "Reload page";
+		retry.textContent = canRetry ? "Retry" : "Reload page";
+		actions.appendChild(retry);
+
+		var dismiss = document.createElement("button");
+		dismiss.type = "button";
+		dismiss.className = "enamel-btn";
+		dismiss.setAttribute("data-htmx-dismiss", "true");
+		dismiss.textContent = "Dismiss";
+		actions.appendChild(dismiss);
+
 		row.appendChild(msg);
-		row.appendChild(retry);
+		row.appendChild(actions);
 		box.appendChild(row);
-		dest.innerHTML = "";
-		dest.appendChild(box);
+		host.insertBefore(box, host.firstChild);
 	}
 
 	function setHTMXLoading(delta, target) {
@@ -629,17 +758,41 @@
 			});
 		}
 
+		document.addEventListener("focusout", function (event) {
+			var tablist = event.target && event.target.closest ? event.target.closest("#matchups-week-tabs") : null;
+			if (!tablist) {
+				return;
+			}
+			if (event.relatedTarget && tablist.contains(event.relatedTarget)) {
+				return;
+			}
+			var activeTab = tablist.querySelector('[aria-selected="true"]');
+			tablist.querySelectorAll('[role="tab"]').forEach(function (t) {
+				t.setAttribute("tabindex", t === activeTab ? "0" : "-1");
+			});
+		});
+
 		window.addEventListener("resize", function () {
 			clearTimeout(homeResizeTimer);
 			homeResizeTimer = setTimeout(function () {
 				revealActiveStop(getHomeRoot());
 				initScrollWraps(document);
+				revealActiveTabs(document);
 			}, 120);
 		});
 
 		document.addEventListener("htmx:beforeRequest", function (event) {
 			var detail = event.detail || {};
 			setHTMXLoading(1, detail.target);
+			var errScope = (detail.target && detail.target.id === "app-main")
+				? (detail.target.querySelector(".page-wrap") || detail.target)
+				: detail.target;
+			if (errScope) {
+				clearHTMXErrorBanners(errScope);
+			}
+			if (detail.elt && detail.elt.matches && detail.elt.matches("[data-matchups-week-tab]")) {
+				pendingMatchupsTab = detail.elt;
+			}
 		});
 
 		document.addEventListener("htmx:afterRequest", function (event) {
@@ -650,20 +803,37 @@
 		document.addEventListener("htmx:sendAbort", function (event) {
 			var detail = event.detail || {};
 			setHTMXLoading(-1, detail.target);
+			if (detail.elt && detail.elt === pendingMatchupsTab) {
+				pendingMatchupsTab = null;
+			}
 		});
 
 		document.addEventListener("htmx:responseError", function (event) {
 			var detail = event.detail || {};
 			setHTMXLoading(-1, detail.target);
+			if (!detail.elt || detail.elt === pendingMatchupsTab) {
+				pendingMatchupsTab = null;
+			}
 			var xhr = detail.xhr || {};
 			var status = xhr.status || 0;
-			renderHTMXError(detail.target, status > 0 ? ("Request failed (HTTP " + status + "). Please try again.") : "Request failed. Please try again.");
+			renderHTMXError(
+				detail.target,
+				status > 0 ? ("Request failed (HTTP " + status + "). Please try again.") : "Request failed. Please try again.",
+				extractHTMXRetryInfo(detail)
+			);
 		});
 
 		document.addEventListener("htmx:sendError", function (event) {
 			var detail = event.detail || {};
 			setHTMXLoading(-1, detail.target);
-			renderHTMXError(detail.target, "Network error while loading archive data. Check your connection and reload.");
+			if (!detail.elt || detail.elt === pendingMatchupsTab) {
+				pendingMatchupsTab = null;
+			}
+			renderHTMXError(
+				detail.target,
+				"Network error while loading archive data. Check your connection and try again.",
+				extractHTMXRetryInfo(detail)
+			);
 		});
 	}
 
@@ -674,6 +844,18 @@
 		initDraftFilters(document);
 		initHomeTimeline(document);
 		initScrollWraps(document);
+		revealActiveTabs(document);
+		syncPlayersClearLink();
+		syncDocumentTitle(document);
+		setTimeout(function () {
+			revealActiveTabs(document);
+		}, 60);
+		if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
+			document.fonts.ready.then(function () {
+				revealActiveTabs(document);
+				initScrollWraps(document);
+			});
+		}
 	}
 
 	if (document.readyState === "loading") {
@@ -690,6 +872,29 @@
 		initHomeTimeline(target);
 		initScrollWraps(target);
 		syncExpandedTriggers(target);
+		syncPlayersClearLink();
+		if (target && target.id === "app-main") {
+			pendingMatchupsTab = null;
+			var heading = syncDocumentTitle(target);
+			if (!window.location.hash) {
+				window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+			}
+			if (target.focus) {
+				target.focus({ preventScroll: true });
+			}
+			var routeLive = document.getElementById("route-live-region");
+			if (routeLive && heading) {
+				routeLive.textContent = heading;
+			}
+		} else if (target && target.id === "matchups-content") {
+			pendingMatchupsTab = null;
+		} else if (target && target.id === "week-table-container") {
+			if (pendingMatchupsTab) {
+				commitMatchupsWeekTab(pendingMatchupsTab);
+				pendingMatchupsTab = null;
+			}
+		}
+		revealActiveTabs(target);
 	});
 
 	document.addEventListener("error", function (event) {
@@ -700,6 +905,10 @@
 	}, true);
 
 	document.addEventListener("input", function (event) {
+		if (event.target.id === "players-search-input") {
+			syncPlayersClearLink();
+			return;
+		}
 		var searchInput = event.target.closest("[data-draft-search]");
 		if (!searchInput) {
 			return;
@@ -708,6 +917,10 @@
 	});
 
 	document.addEventListener("change", function (event) {
+		if (event.target.id === "players-pos-select") {
+			syncPlayersClearLink();
+			return;
+		}
 		var sel = event.target.closest("[data-season-jump]");
 		if (!sel) {
 			return;
@@ -757,8 +970,17 @@
 						targetTabIdx = tabs.length - 1;
 					}
 					event.preventDefault();
-					tabs[targetTabIdx].focus();
-					tabs[targetTabIdx].click();
+					var targetTab = tabs[targetTabIdx];
+					if (targetTab.hasAttribute("hx-get")) {
+						tabs.forEach(function (t) {
+							t.setAttribute("tabindex", t === targetTab ? "0" : "-1");
+						});
+						targetTab.focus();
+						revealTabInScroller(targetTab);
+					} else {
+						targetTab.focus();
+						targetTab.click();
+					}
 					return;
 				}
 			}
@@ -815,8 +1037,28 @@
 	}, true);
 
 	document.addEventListener("click", function (event) {
-		if (event.target.closest("[data-htmx-retry]")) {
-			window.location.reload();
+		var dismissBtn = event.target.closest("[data-htmx-dismiss]");
+		if (dismissBtn) {
+			var dismissBanner = dismissBtn.closest("[data-htmx-error-banner]");
+			if (dismissBanner) {
+				dismissBanner.remove();
+			}
+			return;
+		}
+
+		var retryBtn = event.target.closest("[data-htmx-retry]");
+		if (retryBtn) {
+			var retryBanner = retryBtn.closest("[data-htmx-error-banner]");
+			var info = retryBanner && retryBanner._htmxRetryInfo ? retryBanner._htmxRetryInfo : null;
+			if (info && info.path && window.htmx && typeof window.htmx.ajax === "function") {
+				retryBanner.remove();
+				window.htmx.ajax(info.verb || "GET", info.path, {
+					target: info.target || "#app-main",
+					swap: info.swap || "innerHTML"
+				});
+			} else {
+				window.location.reload();
+			}
 			return;
 		}
 
@@ -934,24 +1176,6 @@
 		if (closeRosterButton) {
 			closeExpandableSlot(closeRosterButton.closest("[data-roster-slot]"), true);
 			return;
-		}
-
-		var weekButton = event.target.closest("[data-matchups-week-tab]");
-		if (!weekButton) {
-			return;
-		}
-		var tabs = weekButton.closest("#matchups-week-tabs");
-		if (!tabs) {
-			return;
-		}
-		tabs.querySelectorAll("[data-matchups-week-tab]").forEach(function (tab) {
-			var isActive = tab === weekButton;
-			tab.setAttribute("aria-selected", isActive ? "true" : "false");
-			tab.setAttribute("tabindex", isActive ? "0" : "-1");
-		});
-		var label = document.getElementById("matchups-active-week-label");
-		if (label) {
-			label.textContent = weekButton.dataset.weekLabel;
 		}
 	});
 })();

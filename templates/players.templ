@@ -96,6 +96,7 @@ templ Players(page playersview.PageData) {
 						hx-target="#players-results"
 						hx-swap="innerHTML"
 						hx-include="[data-players-filter]"
+						hx-sync="#players-results:replace"
 						placeholder="Ja'Marr Chase, Drake Maye, CIN, or owner..."
 						class="enamel-input w-full"
 					/>
@@ -111,6 +112,7 @@ templ Players(page playersview.PageData) {
 						hx-target="#players-results"
 						hx-swap="innerHTML"
 						hx-include="[data-players-filter]"
+						hx-sync="#players-results:replace"
 						class="enamel-select w-full"
 					>
 						<option value="" selected?={ page.Position == "" }>All positions</option>
@@ -119,18 +121,17 @@ templ Players(page playersview.PageData) {
 						}
 					</select>
 				</div>
-				if page.Query != "" || page.Position != "" {
-					<a
-						href="/app/players"
-						hx-get="/app/players"
-						hx-target="#app-main"
-						hx-swap="innerHTML"
-						hx-push-url="true"
-						class="enamel-btn self-end"
-					>
-						Clear
-					</a>
-				}
+				<a
+					id="players-clear-link"
+					href="/app/players"
+					hx-get="/app/players"
+					hx-target="#app-main"
+					hx-swap="innerHTML"
+					hx-push-url="true"
+					class={ "enamel-btn self-end", templ.KV("hidden", page.Query == "" && page.Position == "") }
+				>
+					Clear
+				</a>
 			</div>
 		</section>
 		if page.SleeperMessage != "" {
@@ -146,6 +147,9 @@ templ Players(page playersview.PageData) {
 
 templ PlayersResults(page playersview.PageData) {
 	<div class="space-y-8">
+		if page.SelectedKey != "" {
+			<input type="hidden" name="player" value={ page.SelectedKey } data-players-filter="true"/>
+		}
 		if page.SelectedPlayer != nil {
 			@playerCareerDetail(*page.SelectedPlayer, page.Query, page.Position)
 		}

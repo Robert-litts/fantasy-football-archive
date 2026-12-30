@@ -196,7 +196,7 @@ templ OwnerProfile(profile appstats.OwnerProfile, pageData appstats.PageData) {
 			</div>
 			<div class="hscroll-wrap" data-scroll-wrap>
 				<div class="hscroll" data-scroll-track>
-					<table class="ledger-table is-compact">
+					<table class="ledger-table is-compact owner-seasons-table">
 						<thead>
 							<tr>
 								<th scope="col">Season</th>
@@ -210,31 +210,47 @@ templ OwnerProfile(profile appstats.OwnerProfile, pageData appstats.PageData) {
 						<tbody>
 							for _, season := range profile.Seasons {
 								<tr>
-									<td>
-										<div class="flex items-center gap-2">
+									<td class="owner-season-cell-season">
+										<div class="flex flex-wrap items-center gap-2.5">
+											<span class="display-num text-xl font-extrabold text-white">{ strconv.Itoa(season.Year) }</span>
 											if key, ok := pageData.SeasonLeagueKeys[season.Year]; ok && key != "" {
 												{{ prov, _ := parseSeasonLeagueKey(key) }}
-												<span
-													class={
-														"era-dot",
-														templ.KV("is-espn", prov != archive.ProviderSleeper),
-														templ.KV("is-sleeper", prov == archive.ProviderSleeper),
-													}
-													aria-hidden="true"
-												></span>
+												<span class="provider-lockup text-xs">
+													<span
+														class={
+															"era-dot",
+															templ.KV("is-espn", prov != archive.ProviderSleeper),
+															templ.KV("is-sleeper", prov == archive.ProviderSleeper),
+														}
+														aria-hidden="true"
+													></span>
+													<span>{ providerTitleLabel(prov) }</span>
+												</span>
 											}
-											<span class="display-num text-xl font-extrabold text-white">{ strconv.Itoa(season.Year) }</span>
 										</div>
 										if key, ok := pageData.SeasonLeagueKeys[season.Year]; ok && key != "" {
 											{{ prov, lid := parseSeasonLeagueKey(key) }}
 											@SeasonQuickLinksCompact(prov, lid)
 										}
 									</td>
-									<td class="num-col">{ statsRecordLine(season.Wins, season.Losses, season.Ties) }</td>
-									<td class="num-col">{ statsPct(season.WinPct) }</td>
-									<td class="num-col">{ season.PointsFor.String() }</td>
-									<td class="num-col ink-muted">{ season.PointsAgainst.String() }</td>
-									<td class="num-col">
+									<td class="num-col owner-season-cell-record">
+										<span class="mobile-cell-label">Record</span>
+										<span>{ statsRecordLine(season.Wins, season.Losses, season.Ties) }</span>
+									</td>
+									<td class="num-col owner-season-cell-winpct">
+										<span class="mobile-cell-label">Win %</span>
+										<span>{ statsPct(season.WinPct) }</span>
+									</td>
+									<td class="num-col owner-season-cell-pf">
+										<span class="mobile-cell-label">PF</span>
+										<span>{ season.PointsFor.String() }</span>
+									</td>
+									<td class="num-col ink-muted owner-season-cell-pa">
+										<span class="mobile-cell-label">PA</span>
+										<span>{ season.PointsAgainst.String() }</span>
+									</td>
+									<td class="num-col owner-season-cell-finish">
+										<span class="mobile-cell-label">Finish</span>
 										<span>{ strconv.Itoa(season.FinalStanding) }</span>
 										if season.FinalStanding == 1 {
 											<span class="enamel-tag is-gold ml-2">Champion</span>
@@ -243,7 +259,7 @@ templ OwnerProfile(profile appstats.OwnerProfile, pageData appstats.PageData) {
 								</tr>
 							}
 							if len(profile.Seasons) == 0 {
-								<tr>
+								<tr class="is-empty-row">
 									<td colspan="6" class="py-8 text-center ink-muted">No seasons recorded.</td>
 								</tr>
 							}

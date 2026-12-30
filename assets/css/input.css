@@ -1764,6 +1764,14 @@
 		scrollbar-color: rgba(255, 255, 255, 0.34) transparent;
 	}
 
+	.hscroll.is-sticky-rail {
+		padding: 2px 4px 6px 0;
+	}
+
+	.hscroll-wrap.has-sticky-rail .hscroll-fade-left {
+		left: 5.25rem;
+	}
+
 	.hscroll-fade-left,
 	.hscroll-fade-right {
 		position: absolute;
@@ -1901,6 +1909,7 @@
 		z-index: 1;
 		background: var(--bg-page);
 		border-right: 1px solid var(--rule);
+		white-space: nowrap;
 	}
 
 	.ledger-table tbody tr:hover .sticky-col {
@@ -2102,31 +2111,44 @@
 		margin: 0 2px;
 	}
 
-	.draft-board-sheet {
+	.draft-board-table {
 		width: max-content;
 		min-width: 100%;
-		padding-bottom: 4px;
+		border-collapse: collapse;
 	}
 
-	.draft-pick-header {
-		position: sticky;
-		top: 0;
-		z-index: 3;
-		display: flex;
-		align-items: center;
-		gap: 8px;
+	.draft-board-table thead th {
 		padding: 8px 0 10px;
-		background: var(--bg-page);
 		border-bottom: 2px solid var(--ink);
+		text-align: left;
+		vertical-align: bottom;
 	}
 
-	.draft-round-gutter {
-		flex: 0 0 5.25rem;
+	.draft-board-table thead th.draft-round-gutter {
+		width: 5.25rem;
+		min-width: 5.25rem;
+		position: sticky;
+		left: 0;
+		z-index: 3;
+		background: var(--bg-page);
+		border-right: 1px solid var(--rule);
+		padding: 8px 10px 10px 0;
 		font-size: 11.5px;
 		font-weight: 700;
 		letter-spacing: 0.06em;
 		text-transform: uppercase;
 		color: var(--ink-muted);
+	}
+
+	.draft-board-table thead th.draft-pick-head-track-cell {
+		padding: 8px 0 10px 10px;
+	}
+
+	.draft-pick-head-track {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		width: max-content;
 	}
 
 	.draft-pick-head-cell {
@@ -2139,16 +2161,25 @@
 		font-variant-numeric: tabular-nums;
 	}
 
-	.draft-round-row {
-		display: flex;
-		align-items: stretch;
-		gap: 8px;
-		padding: 10px 0;
+	.draft-round-row > th,
+	.draft-round-row > td {
 		border-bottom: 1px solid var(--rule);
+		vertical-align: top;
 	}
 
-	.draft-round-label {
-		flex: 0 0 5.25rem;
+	.draft-board-table th.draft-round-label {
+		width: 5.25rem;
+		min-width: 5.25rem;
+		position: sticky;
+		left: 0;
+		z-index: 3;
+		background: var(--bg-page);
+		border-right: 1px solid var(--rule);
+		padding: 10px 10px 10px 0;
+		text-align: left;
+	}
+
+	.draft-round-label-inner {
 		display: flex;
 		flex-direction: column;
 		justify-content: flex-start;
@@ -2161,7 +2192,7 @@
 		font-variant-numeric: tabular-nums;
 	}
 
-	.draft-round-label span {
+	.draft-round-label-inner span {
 		font-family: var(--font-sans);
 		font-size: 11px;
 		font-weight: 700;
@@ -2169,6 +2200,10 @@
 		text-transform: uppercase;
 		color: var(--ink-muted);
 		margin-bottom: 2px;
+	}
+
+	.draft-board-table td.draft-round-track-cell {
+		padding: 10px 0 10px 10px;
 	}
 
 	.draft-round-track {
@@ -2510,7 +2545,9 @@
 		text-align: right;
 	}
 
-	.standings-mobile-label {
+	.standings-mobile-label,
+	.mobile-cell-label,
+	.mobile-cell-suffix {
 		display: none;
 	}
 
@@ -2560,6 +2597,7 @@
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 		gap: 28px;
 		margin-top: 12px;
+		align-items: start;
 	}
 
 	.rules-scoring-table {
@@ -2769,16 +2807,8 @@
 		.enamel-btn-primary,
 		.enamel-input,
 		.enamel-select,
-		.underline-tab,
-		.archive-link,
-		.archive-link-muted {
+		.underline-tab {
 			min-height: 44px;
-		}
-
-		.archive-link,
-		.archive-link-muted {
-			display: inline-flex;
-			align-items: center;
 		}
 
 		.step-btn {
@@ -3019,13 +3049,10 @@
 		}
 
 		.standings-cell-record,
-		.standings-cell-pf {
+		.standings-cell-pf,
+		.standings-cell-pa {
 			text-align: left;
 			font-size: 12.5px;
-		}
-
-		.standings-cell-pa {
-			display: none;
 		}
 
 		.standings-mobile-meta {
@@ -3047,9 +3074,171 @@
 			grid-area: action;
 		}
 
-		.draft-round-gutter,
-		.draft-round-label {
-			flex: 0 0 4.25rem;
+		.mobile-cell-label {
+			display: inline;
+			font-size: 11px;
+			font-weight: 700;
+			letter-spacing: 0.04em;
+			text-transform: uppercase;
+			color: var(--ink-muted);
+			margin-right: 6px;
+		}
+
+		.mobile-cell-suffix {
+			display: inline;
+			color: var(--ink-muted);
+			font-weight: 500;
+			margin-left: 2px;
+		}
+
+		.ledger-table .sticky-col {
+			min-width: 6.25rem;
+			max-width: 7.5rem;
+			white-space: normal;
+			overflow-wrap: break-word;
+			word-break: normal;
+			line-height: 1.25;
+		}
+
+		.ledger-table thead th.sticky-col {
+			white-space: nowrap;
+		}
+
+		.leagues-table,
+		.leagues-table tbody,
+		.owner-seasons-table,
+		.owner-seasons-table tbody {
+			display: block;
+			width: 100%;
+		}
+
+		.leagues-table thead,
+		.owner-seasons-table thead {
+			display: none;
+		}
+
+		.leagues-table tbody tr:not(.is-empty-row) {
+			display: grid;
+			grid-template-columns: auto minmax(0, 1fr) auto;
+			grid-template-areas:
+				"season platform teams"
+				"league league league"
+				"champ champ champ"
+				"runner runner runner";
+			align-items: center;
+			gap: 4px 10px;
+			padding: 12px 2px;
+			border-bottom: 1px solid var(--rule);
+		}
+
+		.leagues-table tbody tr:hover,
+		.owner-seasons-table tbody tr:hover {
+			background: transparent;
+		}
+
+		.leagues-table tbody td,
+		.owner-seasons-table tbody td {
+			border-bottom: none;
+			padding: 0;
+			text-align: left;
+		}
+
+		.leagues-table tbody tr.is-empty-row,
+		.leagues-table tbody tr.is-empty-row td,
+		.owner-seasons-table tbody tr.is-empty-row,
+		.owner-seasons-table tbody tr.is-empty-row td {
+			display: block;
+			width: 100%;
+			text-align: center;
+			padding: 20px 0;
+		}
+
+		.leagues-cell-season {
+			grid-area: season;
+		}
+
+		.leagues-cell-platform {
+			grid-area: platform;
+		}
+
+		.leagues-cell-teams {
+			grid-area: teams;
+			text-align: right;
+			font-size: 12.5px;
+			color: var(--ink-muted);
+		}
+
+		.leagues-cell-league {
+			grid-area: league;
+		}
+
+		.leagues-cell-champion {
+			grid-area: champ;
+			font-size: 13px;
+		}
+
+		.leagues-cell-runner {
+			grid-area: runner;
+			font-size: 13px;
+		}
+
+		.owner-seasons-table tbody tr:not(.is-empty-row) {
+			display: grid;
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+			grid-template-areas:
+				"season season"
+				"finish finish"
+				"record winpct"
+				"pf pa";
+			align-items: baseline;
+			gap: 6px 12px;
+			padding: 12px 2px;
+			border-bottom: 1px solid var(--rule);
+		}
+
+		.owner-seasons-table .num-col {
+			text-align: left;
+		}
+
+		.owner-season-cell-season {
+			grid-area: season;
+		}
+
+		.owner-season-cell-finish {
+			grid-area: finish;
+		}
+
+		.owner-season-cell-record {
+			grid-area: record;
+		}
+
+		.owner-season-cell-winpct {
+			grid-area: winpct;
+		}
+
+		.owner-season-cell-pf {
+			grid-area: pf;
+		}
+
+		.owner-season-cell-pa {
+			grid-area: pa;
+		}
+
+		.leagues-table .scoped-links,
+		.owner-seasons-table .scoped-links.is-compact {
+			flex-wrap: nowrap;
+			white-space: nowrap;
+			gap: 2px 6px;
+		}
+
+		.draft-board-table thead th.draft-round-gutter,
+		.draft-board-table th.draft-round-label {
+			width: 4.25rem;
+			min-width: 4.25rem;
+		}
+
+		.hscroll-wrap.has-sticky-rail .hscroll-fade-left {
+			left: 4.25rem;
 		}
 
 		.draft-filter-bar {

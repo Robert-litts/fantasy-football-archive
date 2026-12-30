@@ -57,7 +57,7 @@ templ Leagues(page archive.LeagueList) {
 templ LeaguesTable(leagues []archive.LeagueSummary) {
 	<div class="hscroll-wrap" data-scroll-wrap>
 		<div class="hscroll" data-scroll-track>
-			<table class="ledger-table">
+			<table class="ledger-table leagues-table">
 				<thead>
 					<tr>
 						<th scope="col">Platform</th>
@@ -71,7 +71,7 @@ templ LeaguesTable(leagues []archive.LeagueSummary) {
 				<tbody>
 					for _, league := range leagues {
 						<tr>
-							<td>
+							<td class="leagues-cell-platform">
 								<span class="provider-lockup">
 									<span
 										class={
@@ -84,17 +84,18 @@ templ LeaguesTable(leagues []archive.LeagueSummary) {
 									<span>{ providerTitleLabel(league.Provider) }</span>
 								</span>
 							</td>
-							<td class="whitespace-nowrap">
+							<td class="leagues-cell-season whitespace-nowrap">
 								<span class="display-num text-2xl font-extrabold text-white">{ strconv.Itoa(int(league.Season)) }</span>
 							</td>
-							<td>
+							<td class="leagues-cell-league">
 								<div class="font-semibold text-white">{ league.Name }</div>
 								<div class="mt-1">
 									@SeasonQuickLinks(league.Provider, league.ID, "")
 								</div>
 							</td>
-							<td class="num-col">{ strconv.Itoa(int(league.TeamCount)) }</td>
-							<td>
+							<td class="num-col leagues-cell-teams">{ strconv.Itoa(int(league.TeamCount)) }<span class="mobile-cell-suffix"> teams</span></td>
+							<td class="leagues-cell-champion">
+								<span class="mobile-cell-label">Champion</span>
 								if league.Champion != "" {
 									<span class="font-semibold text-white">{ league.Champion }</span>
 									if league.ChampionOwner != "" {
@@ -106,7 +107,8 @@ templ LeaguesTable(leagues []archive.LeagueSummary) {
 									<span class="ink-subtle">Not recorded</span>
 								}
 							</td>
-							<td>
+							<td class="leagues-cell-runner">
+								<span class="mobile-cell-label">Runner-Up</span>
 								if league.RunnerUp != "" {
 									<span>{ league.RunnerUp }</span>
 									if league.RunnerUpOwner != "" {
@@ -121,7 +123,7 @@ templ LeaguesTable(leagues []archive.LeagueSummary) {
 						</tr>
 					}
 					if len(leagues) == 0 {
-						<tr>
+						<tr class="is-empty-row">
 							<td colspan="6" class="py-8 text-center ink-muted">No leagues found.</td>
 						</tr>
 					}

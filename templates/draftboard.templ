@@ -255,37 +255,49 @@ templ DraftBoard(page draftsview.PageData) {
 				<div data-draft-zero-matches="true" class="enamel-notice hidden my-4">
 					No picks match the current filters.
 				</div>
-				<div class="hscroll-wrap" data-scroll-wrap>
-					<div class="hscroll" data-scroll-track>
-						<div class="draft-board-sheet">
-							<div class="draft-pick-header" aria-hidden="true">
-								<div class="draft-round-gutter">Round</div>
-								for pick := 1; pick <= int(page.TeamCount); pick++ {
-									<div class="draft-pick-head-cell">Pick { strconv.Itoa(pick) }</div>
-								}
-							</div>
-							for round := 1; round <= page.MaxRounds; round++ {
-								<div class="draft-round-row" data-draft-round="true">
-									<div class="draft-round-label">
-										<span>Round</span>
-										{ strconv.Itoa(round) }
-									</div>
-									<div class="draft-round-track">
-										for pick := 1; pick <= int(page.TeamCount); pick++ {
-											if draftPick, ok := draftPickForSlot(page.Picks, int32(round), int32(pick)); ok {
-												@DraftPickCard(draftPick)
-											} else {
-												<div
-													data-draft-empty-slot="true"
-													class="draft-empty-slot"
-													aria-label={ "Empty slot, Round " + strconv.Itoa(round) + " Pick " + strconv.Itoa(pick) }
-												>—</div>
+				<div class="hscroll-wrap has-sticky-rail" data-scroll-wrap>
+					<div class="hscroll is-sticky-rail" data-scroll-track>
+						<table class="draft-board-table">
+							<thead>
+								<tr class="draft-pick-header">
+									<th scope="col" class="draft-round-gutter">Round</th>
+									<th scope="col" class="draft-pick-head-track-cell">
+										<div class="draft-pick-head-track">
+											for pick := 1; pick <= int(page.TeamCount); pick++ {
+												<div class="draft-pick-head-cell">Pick { strconv.Itoa(pick) }</div>
 											}
-										}
-									</div>
-								</div>
-							}
-						</div>
+										</div>
+									</th>
+								</tr>
+							</thead>
+							<tbody>
+								for round := 1; round <= page.MaxRounds; round++ {
+									<tr class="draft-round-row" data-draft-round="true">
+										<th scope="row" class="draft-round-label">
+											<div class="draft-round-label-inner">
+												<span>Round</span>
+												{ strconv.Itoa(round) }
+											</div>
+										</th>
+										<td class="draft-round-track-cell">
+											<div class="draft-round-track">
+												for pick := 1; pick <= int(page.TeamCount); pick++ {
+													if draftPick, ok := draftPickForSlot(page.Picks, int32(round), int32(pick)); ok {
+														@DraftPickCard(draftPick)
+													} else {
+														<div
+															data-draft-empty-slot="true"
+															class="draft-empty-slot"
+															aria-label={ "Empty slot, Round " + strconv.Itoa(round) + " Pick " + strconv.Itoa(pick) }
+														>—</div>
+													}
+												}
+											</div>
+										</td>
+									</tr>
+								}
+							</tbody>
+						</table>
 					</div>
 					<span class="hscroll-fade-left" aria-hidden="true"></span>
 					<span class="hscroll-fade-right" aria-hidden="true"></span>

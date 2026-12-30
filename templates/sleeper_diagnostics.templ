@@ -54,70 +54,69 @@ templ SleeperDiagnostics(page diagnosticsview.SleeperDiagnosticsPage) {
 		</section>
 
 		<section class="section-block" aria-label="Archived Sleeper Leagues">
-			<div class="hscroll-wrap" data-scroll-wrap>
-				<div class="hscroll" data-scroll-track>
-					<table class="ledger-table is-compact">
-						<thead>
-							<tr>
-								<th scope="col">Season</th>
-								<th scope="col">League</th>
-								<th scope="col" class="num-col">Teams</th>
-								<th scope="col" class="num-col">Drafts</th>
-								<th scope="col">Weeks</th>
-								<th scope="col" class="num-col">Games</th>
-								<th scope="col" class="num-col">Rosters</th>
-								<th scope="col" class="num-col">Brackets</th>
-								<th scope="col">Champion</th>
-								<th scope="col">Runner-Up</th>
-							</tr>
-						</thead>
-						<tbody>
-							for _, report := range page.Reports {
+			if len(page.Reports) == 0 {
+				<div class="enamel-notice mt-4">No Sleeper archive leagues found.</div>
+			} else {
+				<div class="hscroll-wrap" data-scroll-wrap>
+					<div class="hscroll" data-scroll-track>
+						<table class="ledger-table is-compact">
+							<thead>
 								<tr>
-									<td class="whitespace-nowrap">
-										<span class="display-num text-xl font-extrabold text-white">{ strconv.FormatInt(int64(report.Season), 10) }</span>
-									</td>
-									<td class="whitespace-nowrap font-semibold text-white">{ report.Name }</td>
-									<td class="num-col">{ strconv.FormatInt(report.TeamCount, 10) }/{ strconv.FormatInt(int64(report.TotalRosters), 10) }</td>
-									<td class="num-col">{ strconv.FormatInt(report.DraftPickCount, 10) }</td>
-									<td class="whitespace-nowrap">
-										if report.MatchupMinWeek != 0 {
-											{ strconv.FormatInt(int64(report.MatchupMinWeek), 10) }-{ strconv.FormatInt(int64(report.MatchupMaxWeek), 10) }
-										} else {
-											<span class="ink-subtle">none</span>
-										}
-									</td>
-									<td class="num-col">{ strconv.FormatInt(report.MatchupEntryCount, 10) }</td>
-									<td class="num-col">{ strconv.FormatInt(report.WeeklyRosterEntryCount, 10) }</td>
-									<td class="num-col">{ strconv.FormatInt(report.PlayoffBracketMatchupCount, 10) }</td>
-									<td class="whitespace-nowrap">
-										if report.ChampionTeamName != "" {
-											{ report.ChampionTeamName }
-										} else {
-											<span class="ink-subtle">missing</span>
-										}
-									</td>
-									<td class="whitespace-nowrap">
-										if report.RunnerUpTeamName != "" {
-											{ report.RunnerUpTeamName }
-										} else {
-											<span class="ink-subtle">missing</span>
-										}
-									</td>
+									<th scope="col">Season</th>
+									<th scope="col">League</th>
+									<th scope="col" class="num-col">Teams</th>
+									<th scope="col" class="num-col">Drafts</th>
+									<th scope="col">Weeks</th>
+									<th scope="col" class="num-col">Games</th>
+									<th scope="col" class="num-col">Rosters</th>
+									<th scope="col" class="num-col">Brackets</th>
+									<th scope="col">Champion</th>
+									<th scope="col">Runner-Up</th>
 								</tr>
-							}
-							if len(page.Reports) == 0 {
-								<tr>
-									<td colspan="10" class="py-8 text-center ink-muted">No Sleeper archive leagues found.</td>
-								</tr>
-							}
-						</tbody>
-					</table>
+							</thead>
+							<tbody>
+								for _, report := range page.Reports {
+									<tr>
+										<td class="whitespace-nowrap">
+											<span class="display-num text-xl font-extrabold text-white">{ strconv.FormatInt(int64(report.Season), 10) }</span>
+										</td>
+										<td class="whitespace-nowrap font-semibold text-white">{ report.Name }</td>
+										<td class="num-col">{ strconv.FormatInt(report.TeamCount, 10) }/{ strconv.FormatInt(int64(report.TotalRosters), 10) }</td>
+										<td class="num-col">{ strconv.FormatInt(report.DraftPickCount, 10) }</td>
+										<td class="whitespace-nowrap">
+											if report.MatchupMinWeek != 0 {
+												{ strconv.FormatInt(int64(report.MatchupMinWeek), 10) }-{ strconv.FormatInt(int64(report.MatchupMaxWeek), 10) }
+											} else {
+												<span class="ink-subtle">none</span>
+											}
+										</td>
+										<td class="num-col">{ strconv.FormatInt(report.MatchupEntryCount, 10) }</td>
+										<td class="num-col">{ strconv.FormatInt(report.WeeklyRosterEntryCount, 10) }</td>
+										<td class="num-col">{ strconv.FormatInt(report.PlayoffBracketMatchupCount, 10) }</td>
+										<td class="whitespace-nowrap">
+											if report.ChampionTeamName != "" {
+												{ report.ChampionTeamName }
+											} else {
+												<span class="ink-subtle">missing</span>
+											}
+										</td>
+										<td class="whitespace-nowrap">
+											if report.RunnerUpTeamName != "" {
+												{ report.RunnerUpTeamName }
+											} else {
+												<span class="ink-subtle">missing</span>
+											}
+										</td>
+									</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+					<span class="hscroll-fade-left" aria-hidden="true"></span>
+					<span class="hscroll-fade-right" aria-hidden="true"></span>
+					<div class="hscroll-cue" aria-hidden="true">Scroll table sideways to view all columns</div>
 				</div>
-				<span class="hscroll-fade-left" aria-hidden="true"></span>
-				<span class="hscroll-fade-right" aria-hidden="true"></span>
-				<div class="hscroll-cue" aria-hidden="true">Scroll table sideways to view all columns</div>
-			</div>
+			}
 		</section>
 
 		<section class="section-block" aria-label="Background Sync Status">
@@ -157,6 +156,10 @@ templ SleeperDiagnostics(page diagnosticsview.SleeperDiagnosticsPage) {
 			if !page.SyncStatus.HistoryAvailable {
 				<div class="enamel-notice mt-4">
 					{ page.SyncStatus.HistoryMessage }
+				</div>
+			} else if len(page.SyncStatus.RecentRuns) == 0 {
+				<div class="enamel-notice mt-4">
+					No background sync runs recorded yet.
 				</div>
 			} else {
 				<div class="hscroll-wrap mt-3" data-scroll-wrap>
@@ -198,7 +201,7 @@ templ SleeperDiagnostics(page diagnosticsview.SleeperDiagnosticsPage) {
 										</td>
 										<td class="num-col">{ strconv.FormatInt(int64(run.TeamsSynced), 10) } / { strconv.FormatInt(int64(run.DraftPicksSynced), 10) }</td>
 										<td class="num-col">{ strconv.FormatInt(int64(run.MatchupEntriesSynced), 10) } / { strconv.FormatInt(int64(run.WeeklyRosterEntriesSynced), 10) } / { strconv.FormatInt(int64(run.PlayoffBracketMatchupsSynced), 10) }</td>
-										<td class="max-w-xs truncate">
+										<td class="min-w-[14rem] max-w-sm whitespace-normal break-words">
 											if run.ErrorMessage != "" {
 												<span class="ink-negative">{ run.ErrorMessage }</span>
 											} else if run.FinishedAt.Valid {
@@ -207,11 +210,6 @@ templ SleeperDiagnostics(page diagnosticsview.SleeperDiagnosticsPage) {
 												<span class="ink-muted">in progress</span>
 											}
 										</td>
-									</tr>
-								}
-								if len(page.SyncStatus.RecentRuns) == 0 {
-									<tr>
-										<td colspan="8" class="py-6 text-center ink-muted">No background sync runs recorded yet.</td>
 									</tr>
 								}
 							</tbody>

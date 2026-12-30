@@ -122,23 +122,24 @@ templ Stats(pageData appstats.PageData) {
 					</section>
 				}
 
-				<div class="grid gap-8 xl:grid-cols-[minmax(0,1.6fr)_minmax(300px,0.9fr)]">
-					<section class="min-w-0" aria-label="All-time owner totals">
-						<div class="section-head">
-							<div>
-								<h2 class="section-title">All-time owner totals</h2>
-								<p class="section-sub">Combined record, titles, playoff trips, and points across every season in the archive.</p>
-							</div>
+				<section class="min-w-0" aria-label="All-time owner totals">
+					<div class="section-head">
+						<div>
+							<h2 class="section-title">All-time owner totals</h2>
+							<p class="section-sub">Combined record, titles, playoff trips, and points across every season in the archive.</p>
 						</div>
-						@StatsOwnerTotalsTable(pageData.OwnerTotals, true, true)
-					</section>
+					</div>
+					@StatsOwnerTotalsTable(pageData.OwnerTotals, true, true)
+				</section>
 
+				<div class="grid gap-8 xl:grid-cols-[minmax(0,1.65fr)_minmax(280px,0.85fr)] items-start">
+					<div class="min-w-0">
+						@StatsBestRegularSeasons(pageData.BestRegularSeasons)
+					</div>
 					<div class="min-w-0">
 						@StatsChampionshipTimeline(pageData.Champions, "Championship timeline", "Verified winners from games explicitly identified as each season's championship.")
 					</div>
 				</div>
-
-				@StatsBestRegularSeasons(pageData.BestRegularSeasons)
 			</div>
 
 			<div id="stats-panel-regular-season" data-stats-tab-panel="regular-season" role="tabpanel" class="hidden space-y-8">
@@ -197,7 +198,7 @@ templ Stats(pageData appstats.PageData) {
 					</section>
 				}
 
-				<div class="grid gap-8 xl:grid-cols-[minmax(0,1.25fr)_minmax(300px,0.9fr)]">
+				<div class="grid gap-8 xl:grid-cols-[minmax(0,1.55fr)_minmax(280px,0.85fr)] items-start">
 					<section class="min-w-0" aria-label="Playoff owner totals">
 						<div class="section-head">
 							<div>
@@ -494,7 +495,7 @@ templ StatsHeadToHeadMatrix(owners []string, rows []appstats.HeadToHeadRow) {
 					<tbody>
 						for _, row := range rows {
 							<tr>
-								<th scope="row" class="sticky-col whitespace-nowrap">
+								<th scope="row" class="sticky-col">
 									@OwnerProfileLink(row.Owner, "archive-link")
 								</th>
 								for _, cell := range row.Cells {

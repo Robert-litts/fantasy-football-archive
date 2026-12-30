@@ -123,7 +123,7 @@ templ MatchupWeekTabs(page matchupsview.PageData) {
 		<div class="underline-tabs-bar">
 			<div class="hscroll-wrap" data-scroll-wrap>
 				<div class="hscroll" data-scroll-track>
-					<div id="matchups-week-tabs" class="underline-tabs" role="tablist" aria-label="Matchup weeks">
+					<div id="matchups-week-tabs" class="underline-tabs" role="tablist" aria-label="Matchup weeks" hx-sync="#week-table-container:replace">
 						for _, week := range page.Weeks {
 							@matchupWeekTab(week, page.ActiveWeek, page.ActiveView != "bracket", page.SelectedLeagueKey)
 						}
@@ -148,6 +148,7 @@ templ MatchupWeekTabs(page matchupsview.PageData) {
 				</div>
 				<span class="hscroll-fade-left" aria-hidden="true"></span>
 				<span class="hscroll-fade-right" aria-hidden="true"></span>
+				<div class="hscroll-cue" aria-hidden="true">Scroll weeks sideways</div>
 			</div>
 		</div>
 	}
