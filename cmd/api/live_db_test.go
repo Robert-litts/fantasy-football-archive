@@ -641,10 +641,12 @@ func verifySeedFixtures(
 		t.Fatalf("sleeper-only buildStatsPageData: %v", err)
 	}
 	totalPlayoffAppearances := 0
+	foundLosers := 0
 	for _, o := range sleeperStats.OwnerTotals {
 		totalPlayoffAppearances += o.PlayoffAppearances
 		switch o.Owner {
-		case "1007", "1008", "1009", "1010":
+		case "GrayI", "HarperJ", "IndigoK", "JordanL":
+			foundLosers++
 			if o.PlayoffAppearances != 0 {
 				t.Fatalf("losers-bracket owner %s playoff appearances = %d; want 0", o.Owner, o.PlayoffAppearances)
 			}
@@ -658,6 +660,12 @@ func verifySeedFixtures(
 				}
 			}
 		}
+	}
+	if foundLosers != 4 {
+		t.Fatalf("foundLosers = %d; want 4 (GrayI, HarperJ, IndigoK, JordanL)", foundLosers)
+	}
+	if prof, ok := sleeperStats.FindOwnerProfile("1007"); !ok || prof.Owner != "GrayI" {
+		t.Fatalf("FindOwnerProfile(1007) = (%q, %v); want (GrayI, true)", prof.Owner, ok)
 	}
 	if totalPlayoffAppearances != 10 {
 		t.Fatalf("Sleeper seed playoff appearances = %d; want 10 (4 in 2024 + 6 in 2025)", totalPlayoffAppearances)

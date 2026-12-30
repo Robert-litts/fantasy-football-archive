@@ -274,6 +274,7 @@ type SeasonInput struct {
 
 type TeamInput struct {
 	Owner          string
+	FallbackOwner  string
 	AlternateNames []string
 	Wins           int
 	Losses         int
@@ -288,9 +289,11 @@ type MatchupInput struct {
 	HomePresent        bool
 	AwayPresent        bool
 	HomeOwner          string
+	HomeFallbackOwner  string
 	HomeTeamName       string
 	HomeScore          Points
 	AwayOwner          string
+	AwayFallbackOwner  string
 	AwayTeamName       string
 	AwayScore          Points
 	IsPlayoff          bool
@@ -447,8 +450,10 @@ func BuildPageDataFromSeasons(seasons []SeasonInput, ownerAliases map[string]str
 		return total
 	}
 
+	resolvedByRawOwner, latestFallbackByOwner := buildCrossSeasonOwnerFallbacks(seasons, ownerAliases)
+
 	for _, inputSeason := range seasons {
-		season := canonicalizeSeason(inputSeason, ownerAliases)
+		season := canonicalizeSeason(inputSeason, ownerAliases, resolvedByRawOwner, latestFallbackByOwner)
 		for i, team := range season.Teams {
 			total := getOwnerTotal(team.Owner)
 			registerLookup(total.Owner, total.Owner)
@@ -700,24 +705,121 @@ func normalizeWhitespace(value string) string {
 	return strings.Join(strings.Fields(strings.TrimSpace(value)), " ")
 }
 
-func normalizeOwner(owner string, ownerAliases map[string]string) string {
-	normalized := normalizeWhitespace(owner)
-	if canonical, ok := ownerAliases[normalized]; ok {
-		return normalizeWhitespace(canonical)
+func buildCrossSeasonOwnerFallbacks(seasons []SeasonInput, ownerAliases map[string]string) (map[string]string, map[string]string) {
+	resolvedByRawOwner := make(map[string]string)
+	latestFallbackByOwner := make(map[string]string)
+	latestYearByOwner := make(map[string]int)
+
+	recordFallback := func(rawOwner, fallback string, year int) {
+		normOwner := normalizeWhitespace(rawOwner)
+		normFallback := normalizeWhitespace(fallback)
+		if normOwner == "" || normFallback == "" {
+			return
+		}
+		if prevYear, ok := latestYearByOwner[normOwner]; !ok || year >= prevYear {
+			latestYearByOwner[normOwner] = year
+			latestFallbackByOwner[normOwner] = normFallback
+		}
 	}
-	return normalized
+
+	for _, season := range seasons {
+		for _, team := range season.Teams {
+			normOwner := normalizeWhitespace(team.Owner)
+			recordFallback(team.Owner, team.FallbackOwner, season.Year)
+			if normOwner == "" {
+				continue
+			}
+			if _, ok := resolvedByRawOwner[normOwner]; ok {
+				continue
+			}
+			if canonical, ok := ownerAliases[normOwner]; ok {
+				resolvedByRawOwner[normOwner] = normalizeWhitespace(canonical)
+				continue
+			}
+			matched := false
+			for _, alt := range team.AlternateNames {
+				if canonical, ok := ownerAliases[normalizeWhitespace(alt)]; ok {
+					resolvedByRawOwner[normOwner] = normalizeWhitespace(canonical)
+					matched = true
+					break
+				}
+			}
+			if matched {
+				continue
+			}
+			if normFallback := normalizeWhitespace(team.FallbackOwner); normFallback != "" {
+				if canonical, ok := ownerAliases[normFallback]; ok {
+					resolvedByRawOwner[normOwner] = normalizeWhitespace(canonical)
+				}
+			}
+		}
+		for _, matchup := range season.Matchups {
+			if matchup.HomePresent {
+				recordFallback(matchup.HomeOwner, matchup.HomeFallbackOwner, season.Year)
+			}
+			if matchup.AwayPresent {
+				recordFallback(matchup.AwayOwner, matchup.AwayFallbackOwner, season.Year)
+			}
+		}
+	}
+
+	return resolvedByRawOwner, latestFallbackByOwner
 }
 
-func canonicalizeSeason(season SeasonInput, ownerAliases map[string]string) SeasonInput {
+func resolveOwnerName(rawOwner, fallback string, altNames []string, ownerAliases, resolvedByRawOwner, latestFallbackByOwner map[string]string) string {
+	normOwner := normalizeWhitespace(rawOwner)
+	if canonical, ok := ownerAliases[normOwner]; ok {
+		return normalizeWhitespace(canonical)
+	}
+	for _, alt := range altNames {
+		if canonical, ok := ownerAliases[normalizeWhitespace(alt)]; ok {
+			return normalizeWhitespace(canonical)
+		}
+	}
+	normFallback := normalizeWhitespace(fallback)
+	if normFallback != "" {
+		if canonical, ok := ownerAliases[normFallback]; ok {
+			return normalizeWhitespace(canonical)
+		}
+	}
+	if canonical, ok := resolvedByRawOwner[normOwner]; ok {
+		return canonical
+	}
+	if latest, ok := latestFallbackByOwner[normOwner]; ok {
+		return latest
+	}
+	if normFallback != "" {
+		return normFallback
+	}
+	return normOwner
+}
+
+func canonicalizeSeason(season SeasonInput, ownerAliases, resolvedByRawOwner, latestFallbackByOwner map[string]string) SeasonInput {
 	canonical := season
 	canonical.Teams = append([]TeamInput(nil), season.Teams...)
+	seasonTeamResolved := make(map[string]string, len(canonical.Teams))
 	for i := range canonical.Teams {
-		canonical.Teams[i].Owner = normalizeOwner(canonical.Teams[i].Owner, ownerAliases)
+		rawOwner := normalizeWhitespace(canonical.Teams[i].Owner)
+		resolved := resolveOwnerName(canonical.Teams[i].Owner, canonical.Teams[i].FallbackOwner, canonical.Teams[i].AlternateNames, ownerAliases, resolvedByRawOwner, latestFallbackByOwner)
+		canonical.Teams[i].Owner = resolved
+		if rawOwner != "" {
+			seasonTeamResolved[rawOwner] = resolved
+		}
 	}
 	canonical.Matchups = append([]MatchupInput(nil), season.Matchups...)
 	for i := range canonical.Matchups {
-		canonical.Matchups[i].HomeOwner = normalizeOwner(canonical.Matchups[i].HomeOwner, ownerAliases)
-		canonical.Matchups[i].AwayOwner = normalizeOwner(canonical.Matchups[i].AwayOwner, ownerAliases)
+		homeRaw := normalizeWhitespace(canonical.Matchups[i].HomeOwner)
+		if resolved, ok := seasonTeamResolved[homeRaw]; ok {
+			canonical.Matchups[i].HomeOwner = resolved
+		} else {
+			canonical.Matchups[i].HomeOwner = resolveOwnerName(canonical.Matchups[i].HomeOwner, canonical.Matchups[i].HomeFallbackOwner, nil, ownerAliases, resolvedByRawOwner, latestFallbackByOwner)
+		}
+		awayRaw := normalizeWhitespace(canonical.Matchups[i].AwayOwner)
+		if resolved, ok := seasonTeamResolved[awayRaw]; ok {
+			canonical.Matchups[i].AwayOwner = resolved
+		} else {
+			canonical.Matchups[i].AwayOwner = resolveOwnerName(canonical.Matchups[i].AwayOwner, canonical.Matchups[i].AwayFallbackOwner, nil, ownerAliases, resolvedByRawOwner, latestFallbackByOwner)
+		}
 	}
 	return canonical
 }

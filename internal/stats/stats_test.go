@@ -854,3 +854,92 @@ func TestFindOwnerProfileResolvesNormalizedNamesAliasesAndAlternateNames(t *test
 		t.Fatal("expected Unknown Person lookup to return false")
 	}
 }
+
+func TestOwnerFallbackResolutionAcrossSeasonsAndAliases(t *testing.T) {
+	t.Run("unmapped owner_id falls back to latest display name and preserves raw ID lookup", func(t *testing.T) {
+		page := BuildPageDataFromSeasons([]SeasonInput{
+			{
+				Year: 2024,
+				Teams: []TeamInput{
+					{Owner: "1397694491007188992", FallbackOwner: "OldNick", AlternateNames: []string{"OldNick", "nick_user"}, Wins: 8, Losses: 6, FinalStanding: 2},
+					{Owner: "owner-2", FallbackOwner: "Rival", AlternateNames: []string{"Rival"}, Wins: 10, Losses: 4, FinalStanding: 1},
+				},
+				Matchups: []MatchupInput{
+					{Week: 1, HomePresent: true, AwayPresent: true, HomeOwner: "1397694491007188992", HomeFallbackOwner: "OldNick", HomeScore: PointsFromWhole(110), AwayOwner: "owner-2", AwayFallbackOwner: "Rival", AwayScore: PointsFromWhole(100)},
+				},
+			},
+			{
+				Year: 2025,
+				Teams: []TeamInput{
+					{Owner: "1397694491007188992", FallbackOwner: "NewNick", AlternateNames: []string{"NewNick", "nick_user"}, Wins: 11, Losses: 3, FinalStanding: 1},
+					{Owner: "owner-2", FallbackOwner: "Rival", AlternateNames: []string{"Rival"}, Wins: 9, Losses: 5, FinalStanding: 2},
+				},
+				Matchups: []MatchupInput{
+					{Week: 17, HomePresent: true, AwayPresent: true, HomeOwner: "1397694491007188992", HomeFallbackOwner: "NewNick", HomeScore: PointsFromWhole(140), AwayOwner: "owner-2", AwayFallbackOwner: "Rival", AwayScore: PointsFromWhole(120), IsPlayoff: true, IsChampionship: true, ChampionshipWinner: MatchupWinnerHome, MatchupType: "WINNERS_BRACKET"},
+				},
+			},
+		}, nil)
+
+		if _, ok := findOwnerTotal(page.OwnerTotals, "1397694491007188992"); ok {
+			t.Fatalf("raw owner_id should not appear in OwnerTotals: %#v", page.OwnerTotals)
+		}
+		if _, ok := findOwnerTotal(page.OwnerTotals, "OldNick"); ok {
+			t.Fatalf("stale FallbackOwner should merge into latest name: %#v", page.OwnerTotals)
+		}
+		nick := requireOwnerTotal(t, page.OwnerTotals, "NewNick")
+		if nick.Seasons != 2 || nick.Wins != 19 || nick.Titles != 1 {
+			t.Fatalf("NewNick total = %#v; want 2 seasons, 19 wins, 1 title", nick)
+		}
+		if len(page.Champions) != 1 || page.Champions[0].Owner != "NewNick" {
+			t.Fatalf("Champions = %#v; want NewNick", page.Champions)
+		}
+		profile, ok := page.FindOwnerProfile("1397694491007188992")
+		if !ok || profile.Owner != "NewNick" {
+			t.Fatalf("FindOwnerProfile(raw id) = (%q, %v); want (NewNick, true)", profile.Owner, ok)
+		}
+		if len(profile.HeadToHead) != 1 || profile.HeadToHead[0].Opponent != "Rival" || profile.HeadToHead[0].Wins != 2 {
+			t.Fatalf("NewNick H2H = %#v; want 2 wins vs Rival", profile.HeadToHead)
+		}
+	})
+
+	t.Run("explicit owner_id alias beats fallback and alternate name alias resolves across seasons", func(t *testing.T) {
+		page := BuildPageDataFromSeasons([]SeasonInput{
+			{
+				Year: 2024,
+				Teams: []TeamInput{
+					{Owner: "id-explicit", FallbackOwner: "DisplayIgnored", AlternateNames: []string{"DisplayIgnored"}, Wins: 1, Losses: 0},
+					{Owner: "id-alt", FallbackOwner: "AltOld", AlternateNames: []string{"AltOld"}, Wins: 0, Losses: 1},
+				},
+			},
+			{
+				Year: 2025,
+				Teams: []TeamInput{
+					{Owner: "id-alt", FallbackOwner: "AltMatch", AlternateNames: []string{"AltMatch", "alt_user"}, Wins: 1, Losses: 0},
+				},
+			},
+		}, map[string]string{
+			"id-explicit":    "Explicit Canonical",
+			"DisplayIgnored": "Wrong Alias",
+			"alt_user":       "Alt Canonical",
+		})
+
+		requireOwnerTotal(t, page.OwnerTotals, "Explicit Canonical")
+		alt := requireOwnerTotal(t, page.OwnerTotals, "Alt Canonical")
+		if alt.Seasons != 2 {
+			t.Fatalf("Alt Canonical seasons = %d; want 2", alt.Seasons)
+		}
+	})
+
+	t.Run("empty fallback retains raw owner_id", func(t *testing.T) {
+		page := BuildPageDataFromSeasons([]SeasonInput{
+			{
+				Year: 2025,
+				Teams: []TeamInput{
+					{Owner: "999000111222333444", Wins: 5, Losses: 9},
+				},
+			},
+		}, nil)
+
+		requireOwnerTotal(t, page.OwnerTotals, "999000111222333444")
+	})
+}
