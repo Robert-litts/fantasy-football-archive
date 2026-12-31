@@ -502,3 +502,70 @@ func (s statsSleeperCombinedStub) ListRosterEntriesByLeagueAndWeek(context.Conte
 func (s statsSleeperCombinedStub) ListRosterEntriesByLeagueWeekAndRoster(context.Context, sleeperdb.ListRosterEntriesByLeagueWeekAndRosterParams) ([]sleeperdb.ListRosterEntriesByLeagueWeekAndRosterRow, error) {
 	return nil, nil
 }
+
+func TestBuildStatsPageDataFallsBackToSleeperDisplayNameOrUsername(t *testing.T) {
+	sleeper := statsSleeperStub{
+		teams: map[int64][]sleeperdb.Team{
+			3001: {
+				{LeagueID: 3001, RosterID: 1, OwnerID: "1397694491007188992", DisplayName: sqlNullString("PatS"), Username: sqlNullString("pats99"), TeamName: "Patriots", Wins: 10, Losses: 4, PointsFor: "1600.00", PointsAgainst: "1400.00", FinalStanding: 1},
+				{LeagueID: 3001, RosterID: 2, OwnerID: "1397694491007188993", DisplayName: sqlNullString(""), Username: sqlNullString("user_only"), TeamName: "Jets", Wins: 8, Losses: 6, PointsFor: "1450.00", PointsAgainst: "1420.00", FinalStanding: 2},
+				{LeagueID: 3001, RosterID: 3, OwnerID: "1397694491007188994", TeamName: "No User", Wins: 4, Losses: 10, PointsFor: "1200.00", PointsAgainst: "1500.00", FinalStanding: 3},
+			},
+		},
+		matchups: map[int64][]sleeperdb.Matchup{
+			3001: {
+				{LeagueID: 3001, Week: 17, MatchupID: 1, RosterID: 1, OpponentRosterID: sqlNullInt32(2), Points: "150.00", IsPlayoff: true, MatchupType: "WINNERS_BRACKET"},
+				{LeagueID: 3001, Week: 17, MatchupID: 1, RosterID: 2, OpponentRosterID: sqlNullInt32(1), Points: "130.00", IsPlayoff: true, MatchupType: "WINNERS_BRACKET"},
+			},
+		},
+		brackets: map[int64][]sleeperdb.PlayoffBracketMatchup{
+			3001: {
+				{LeagueID: 3001, BracketType: "WINNERS_BRACKET", Placement: sqlNullInt32(1), WinnerRosterID: sqlNullInt32(1), LoserRosterID: sqlNullInt32(2)},
+			},
+		},
+	}
+
+	page, err := buildStatsPageData(
+		context.Background(),
+		statsArchiveStub{
+			leagueList: archive.LeagueList{
+				Leagues:          []archive.LeagueSummary{{Provider: archive.ProviderSleeper, ID: 3001, Season: 2025, Name: "Sleeper 2025"}},
+				SleeperAvailable: true,
+			},
+		},
+		statsESPNStub{},
+		sleeper,
+		sleeper,
+		sleeper,
+		nil,
+	)
+	if err != nil {
+		t.Fatalf("buildStatsPageData: %v", err)
+	}
+
+	pat := requireStatsOwnerTotal(t, page.OwnerTotals, "PatS")
+	if pat.Titles != 1 {
+		t.Fatalf("PatS titles = %d; want 1", pat.Titles)
+	}
+	requireStatsPlayoffOwnerTotal(t, page.PlayoffOwnerTotals, "PatS")
+	requireStatsOwnerTotal(t, page.OwnerTotals, "user_only")
+	requireStatsOwnerTotal(t, page.OwnerTotals, "1397694491007188994")
+
+	for _, raw := range []string{"1397694491007188992", "1397694491007188993"} {
+		for _, total := range page.OwnerTotals {
+			if total.Owner == raw {
+				t.Fatalf("raw owner_id %q leaked into OwnerTotals: %#v", raw, page.OwnerTotals)
+			}
+		}
+	}
+	if len(page.Champions) != 1 || page.Champions[0].Owner != "PatS" {
+		t.Fatalf("Champions = %#v; want PatS", page.Champions)
+	}
+	prof, ok := page.FindOwnerProfile("1397694491007188992")
+	if !ok || prof.Owner != "PatS" {
+		t.Fatalf("FindOwnerProfile(1397694491007188992) = (%q, %v); want (PatS, true)", prof.Owner, ok)
+	}
+	if len(prof.HeadToHead) != 1 || prof.HeadToHead[0].Opponent != "user_only" {
+		t.Fatalf("PatS HeadToHead = %#v; want opponent user_only", prof.HeadToHead)
+	}
+}

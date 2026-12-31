@@ -709,4 +709,45 @@ func TestCritiqueP1TemplateFixes(t *testing.T) {
 		assertContains(t, html, `hx-sync="#week-table-container:replace"`)
 		assertContains(t, html, `Scroll weeks sideways`)
 	})
+
+	t.Run("dual-owner links, profile co-owner label, and stats footnote", func(t *testing.T) {
+		var linkOut bytes.Buffer
+		if err := OwnerProfileLink("Robert Litts, Nathanael Geraci", "archive-link").Render(context.Background(), &linkOut); err != nil {
+			t.Fatalf("render OwnerProfileLink: %v", err)
+		}
+		linkHTML := linkOut.String()
+		assertContains(t, linkHTML, `href="/app/stats/owners/Robert%20Litts"`)
+		assertContains(t, linkHTML, `href="/app/stats/owners/Nathanael%20Geraci"`)
+		assertContains(t, linkHTML, `<span class="owner-sep"> &amp; </span>`)
+
+		var parenOut bytes.Buffer
+		if err := OwnerProfileLinkParen("Alex Carter, Drew Foster", "archive-link-muted").Render(context.Background(), &parenOut); err != nil {
+			t.Fatalf("render OwnerProfileLinkParen: %v", err)
+		}
+		parenHTML := parenOut.String()
+		assertContains(t, parenHTML, `href="/app/stats/owners/Alex%20Carter"`)
+		assertContains(t, parenHTML, `href="/app/stats/owners/Drew%20Foster"`)
+		if strings.Contains(parenHTML, "( ") || strings.Contains(parenHTML, " )") {
+			t.Fatalf("OwnerProfileLinkParen should not add stray spaces: %s", parenHTML)
+		}
+
+		var profOut bytes.Buffer
+		if err := OwnerProfile(appstats.OwnerProfile{
+			Owner: "Robert Litts",
+			Seasons: []appstats.SeasonRecord{
+				{Year: 2019, CoOwners: []string{"Nathanael Geraci"}, Wins: 11, Losses: 2, FinalStanding: 1},
+			},
+		}, appstats.PageData{}).Render(context.Background(), &profOut); err != nil {
+			t.Fatalf("render OwnerProfile co-owner: %v", err)
+		}
+		profHTML := profOut.String()
+		assertContains(t, profHTML, "Co-owned w/")
+		assertContains(t, profHTML, `href="/app/stats/owners/Nathanael%20Geraci"`)
+
+		var statsOut bytes.Buffer
+		if err := Stats(appstats.PageData{HasCoOwnedSeasons: true}).Render(context.Background(), &statsOut); err != nil {
+			t.Fatalf("render Stats co-owned footnote: %v", err)
+		}
+		assertContains(t, statsOut.String(), "Co-owned seasons credit each co-owner.")
+	})
 }

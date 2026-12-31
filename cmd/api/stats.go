@@ -338,6 +338,7 @@ func normalizeSleeperStatsSeason(league archive.LeagueSummary, teamRows []sleepe
 		}
 		teams = append(teams, appstats.TeamInput{
 			Owner:          sleeperStatsOwnerKey(row),
+			FallbackOwner:  sleeperStatsFallbackOwner(row),
 			AlternateNames: altNames,
 			Wins:           int(row.Wins),
 			Losses:         int(row.Losses),
@@ -382,17 +383,19 @@ func normalizeSleeperStatsSeason(league archive.LeagueSummary, teamRows []sleepe
 			return nil, nil, fmt.Errorf("sleeper league %d week %d away score: %w", league.ID, row.Week, err)
 		}
 		input := appstats.MatchupInput{
-			Week:         int(row.Week),
-			HomePresent:  row.HomePresent,
-			AwayPresent:  row.AwayPresent,
-			HomeOwner:    sleeperStatsOwnerRowKey(teamsByRosterID[row.HomeRosterID], row.HomeOwner),
-			HomeTeamName: row.HomeTeamName,
-			HomeScore:    homeScore,
-			AwayOwner:    sleeperStatsOwnerRowKey(teamsByRosterID[row.AwayRosterID], row.AwayOwner),
-			AwayTeamName: row.AwayTeamName,
-			AwayScore:    awayScore,
-			IsPlayoff:    row.IsPlayoff,
-			MatchupType:  row.MatchupType,
+			Week:              int(row.Week),
+			HomePresent:       row.HomePresent,
+			AwayPresent:       row.AwayPresent,
+			HomeOwner:         sleeperStatsOwnerRowKey(teamsByRosterID[row.HomeRosterID], row.HomeOwner),
+			HomeFallbackOwner: sleeperStatsFallbackOwner(teamsByRosterID[row.HomeRosterID]),
+			HomeTeamName:      row.HomeTeamName,
+			HomeScore:         homeScore,
+			AwayOwner:         sleeperStatsOwnerRowKey(teamsByRosterID[row.AwayRosterID], row.AwayOwner),
+			AwayFallbackOwner: sleeperStatsFallbackOwner(teamsByRosterID[row.AwayRosterID]),
+			AwayTeamName:      row.AwayTeamName,
+			AwayScore:         awayScore,
+			IsPlayoff:         row.IsPlayoff,
+			MatchupType:       row.MatchupType,
 		}
 		if i == championMatchupIndex {
 			input.IsChampionship = true
@@ -434,6 +437,13 @@ func sleeperStatsOwnerKey(team sleeperdb.Team) string {
 	if id := strings.TrimSpace(team.OwnerID); id != "" {
 		return id
 	}
+	if name := strings.TrimSpace(team.DisplayName.String); name != "" {
+		return name
+	}
+	return strings.TrimSpace(team.Username.String)
+}
+
+func sleeperStatsFallbackOwner(team sleeperdb.Team) string {
 	if name := strings.TrimSpace(team.DisplayName.String); name != "" {
 		return name
 	}

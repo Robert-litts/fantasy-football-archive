@@ -377,6 +377,33 @@ func newSubwayStopView(s archive.SeasonResult, x float64, y int, above bool, hit
 func buildTrophyLeaders(seasons []archive.SeasonResult) []trophyLeaderView {
 	counts := make(map[string]*trophyLeaderView)
 
+	addLeader := func(key, label, owner string, season int32, linkable bool) {
+		entry, ok := counts[key]
+		if !ok {
+			counts[key] = &trophyLeaderView{
+				Label:        label,
+				Owner:        owner,
+				Wins:         1,
+				Years:        []int32{season},
+				LatestSeason: season,
+				Linkable:     linkable,
+			}
+			return
+		}
+		for _, yr := range entry.Years {
+			if yr == season {
+				return
+			}
+		}
+		entry.Wins++
+		entry.Years = append(entry.Years, season)
+		if season > entry.LatestSeason {
+			entry.LatestSeason = season
+			entry.Label = label
+			entry.Owner = owner
+		}
+	}
+
 	for _, s := range seasons {
 		owner := strings.TrimSpace(s.ChampionOwner)
 		champ := strings.TrimSpace(s.Champion)
@@ -384,39 +411,13 @@ func buildTrophyLeaders(seasons []archive.SeasonResult) []trophyLeaderView {
 			continue
 		}
 
-		label := owner
-		linkable := true
-		if label == "" {
-			label = champ
-			linkable = false
-		}
-
-		key := strings.ToLower(label)
-		if linkable {
-			key = "owner:" + key
-		} else {
-			key = "team:" + key
-		}
-
-		entry, ok := counts[key]
-		if !ok {
-			counts[key] = &trophyLeaderView{
-				Label:        label,
-				Owner:        owner,
-				Wins:         1,
-				Years:        []int32{s.Season},
-				LatestSeason: s.Season,
-				Linkable:     linkable,
+		if owner != "" {
+			for _, part := range splitOwnerNames(owner) {
+				addLeader("owner:"+strings.ToLower(part), part, part, s.Season, true)
 			}
 			continue
 		}
-		entry.Wins++
-		entry.Years = append(entry.Years, s.Season)
-		if s.Season > entry.LatestSeason {
-			entry.LatestSeason = s.Season
-			entry.Label = label
-			entry.Owner = owner
-		}
+		addLeader("team:"+strings.ToLower(champ), champ, "", s.Season, false)
 	}
 
 	leaders := make([]trophyLeaderView, 0, len(counts))

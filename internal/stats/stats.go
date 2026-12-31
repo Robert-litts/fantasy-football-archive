@@ -14,6 +14,7 @@ type PageData struct {
 	SeasonCount                int
 	OwnerCount                 int
 	MatchupCount               int
+	HasCoOwnedSeasons          bool
 	SleeperAvailable           bool
 	SleeperMessage             string
 	Warnings                   []error
@@ -141,6 +142,7 @@ type PlayoffOwnerTotal struct {
 type SeasonRecord struct {
 	Rank          int
 	Owner         string
+	CoOwners      []string
 	Year          int
 	Wins          int
 	Losses        int
@@ -274,6 +276,8 @@ type SeasonInput struct {
 
 type TeamInput struct {
 	Owner          string
+	Owners         []string
+	FallbackOwner  string
 	AlternateNames []string
 	Wins           int
 	Losses         int
@@ -288,9 +292,13 @@ type MatchupInput struct {
 	HomePresent        bool
 	AwayPresent        bool
 	HomeOwner          string
+	HomeOwners         []string
+	HomeFallbackOwner  string
 	HomeTeamName       string
 	HomeScore          Points
 	AwayOwner          string
+	AwayOwners         []string
+	AwayFallbackOwner  string
 	AwayTeamName       string
 	AwayScore          Points
 	IsPlayoff          bool
@@ -447,24 +455,22 @@ func BuildPageDataFromSeasons(seasons []SeasonInput, ownerAliases map[string]str
 		return total
 	}
 
-	for _, inputSeason := range seasons {
-		season := canonicalizeSeason(inputSeason, ownerAliases)
-		for i, team := range season.Teams {
-			total := getOwnerTotal(team.Owner)
-			registerLookup(total.Owner, total.Owner)
-			registerLookup(inputSeason.Teams[i].Owner, total.Owner)
-			for _, alt := range inputSeason.Teams[i].AlternateNames {
-				registerLookup(alt, total.Owner)
-			}
-			total.Seasons++
-			total.Wins += team.Wins
-			total.Losses += team.Losses
-			total.Ties += team.Ties
-			total.PointsFor += team.PointsFor
-			total.PointsAgainst += team.PointsAgainst
+	resolvedByRawOwner, latestFallbackByOwner := buildCrossSeasonOwnerFallbacks(seasons, ownerAliases)
+	hasCoOwnedSeasons := false
 
-			seasonRecord := SeasonRecord{
-				Owner:         total.Owner,
+	for _, inputSeason := range seasons {
+		season := canonicalizeSeason(inputSeason, ownerAliases, resolvedByRawOwner, latestFallbackByOwner)
+		for i, team := range season.Teams {
+			owners := team.Owners
+			if len(owners) == 0 {
+				owners = []string{"Unknown"}
+			}
+			if len(owners) > 1 {
+				hasCoOwnedSeasons = true
+			}
+			displayOwner := strings.Join(owners, ", ")
+			bestRegularSeasons = append(bestRegularSeasons, SeasonRecord{
+				Owner:         displayOwner,
 				Year:          season.Year,
 				Wins:          team.Wins,
 				Losses:        team.Losses,
@@ -473,9 +479,57 @@ func BuildPageDataFromSeasons(seasons []SeasonInput, ownerAliases map[string]str
 				PointsFor:     team.PointsFor,
 				PointsAgainst: team.PointsAgainst,
 				WinPct:        calculateWinPct(team.Wins, team.Losses, team.Ties),
+			})
+
+			if len(owners) == 1 {
+				owner := owners[0]
+				registerLookup(owner, owner)
+				registerLookup(inputSeason.Teams[i].Owner, owner)
+				for _, alt := range inputSeason.Teams[i].AlternateNames {
+					registerLookup(alt, owner)
+				}
+			} else {
+				for _, rawPart := range splitOwnerList(inputSeason.Teams[i].Owner) {
+					resolvedPart := resolveOwnerName(rawPart, "", nil, ownerAliases, resolvedByRawOwner, latestFallbackByOwner)
+					if resolvedPart != "" {
+						registerLookup(rawPart, resolvedPart)
+					}
+				}
 			}
-			bestRegularSeasons = append(bestRegularSeasons, seasonRecord)
-			seasonsByOwner[total.Owner] = append(seasonsByOwner[total.Owner], seasonRecord)
+
+			for idx, owner := range owners {
+				total := getOwnerTotal(owner)
+				registerLookup(total.Owner, total.Owner)
+				total.Seasons++
+				total.Wins += team.Wins
+				total.Losses += team.Losses
+				total.Ties += team.Ties
+				total.PointsFor += team.PointsFor
+				total.PointsAgainst += team.PointsAgainst
+
+				var coOwners []string
+				if len(owners) > 1 {
+					coOwners = make([]string, 0, len(owners)-1)
+					for j, other := range owners {
+						if j != idx {
+							coOwners = append(coOwners, other)
+						}
+					}
+				}
+
+				seasonsByOwner[total.Owner] = append(seasonsByOwner[total.Owner], SeasonRecord{
+					Owner:         total.Owner,
+					CoOwners:      coOwners,
+					Year:          season.Year,
+					Wins:          team.Wins,
+					Losses:        team.Losses,
+					Ties:          team.Ties,
+					FinalStanding: team.FinalStanding,
+					PointsFor:     team.PointsFor,
+					PointsAgainst: team.PointsAgainst,
+					WinPct:        calculateWinPct(team.Wins, team.Losses, team.Ties),
+				})
+			}
 		}
 
 		for owner := range collectPlayoffOwners(season.Matchups) {
@@ -484,31 +538,47 @@ func BuildPageDataFromSeasons(seasons []SeasonInput, ownerAliases map[string]str
 		}
 
 		if championship := findChampionshipMatch(season.Matchups); championship != nil {
-			winnerOwner, winnerTeam, loserTeam, winnerScore, loserScore := championshipWinner(*championship)
-			if winnerOwner != "" {
-				getOwnerTotal(winnerOwner).Titles++
-				getPlayoffOwnerTotal(winnerOwner).Titles++
-				championRecord := ChampionRecord{
+			winnerOwners, winnerTeam, loserTeam, winnerScore, loserScore := championshipWinner(*championship)
+			if len(winnerOwners) > 0 {
+				champions = append(champions, ChampionRecord{
 					Year:         season.Year,
-					Owner:        winnerOwner,
+					Owner:        strings.Join(winnerOwners, ", "),
 					TeamName:     winnerTeam,
 					Opponent:     loserTeam,
 					WinningScore: winnerScore,
 					LosingScore:  loserScore,
+				})
+				for _, winnerOwner := range winnerOwners {
+					getOwnerTotal(winnerOwner).Titles++
+					getPlayoffOwnerTotal(winnerOwner).Titles++
+					championsByOwner[winnerOwner] = append(championsByOwner[winnerOwner], ChampionRecord{
+						Year:         season.Year,
+						Owner:        winnerOwner,
+						TeamName:     winnerTeam,
+						Opponent:     loserTeam,
+						WinningScore: winnerScore,
+						LosingScore:  loserScore,
+					})
 				}
-				champions = append(champions, championRecord)
-				championsByOwner[winnerOwner] = append(championsByOwner[winnerOwner], championRecord)
 			}
 
 			championHomeGame, championAwayGame := buildSingleGameRecords(*championship)
 			championHomeGame.Year = season.Year
 			championAwayGame.Year = season.Year
 			updateRecordBook(championshipRecords, *championship, championHomeGame, championAwayGame)
-			if championship.HomeOwner != "" {
-				getPlayoffOwnerTotal(championship.HomeOwner).FinalsAppearances++
+			finalists := make(map[string]struct{})
+			for _, owner := range championship.HomeOwners {
+				if owner != "" {
+					finalists[owner] = struct{}{}
+				}
 			}
-			if championship.AwayOwner != "" && championship.AwayOwner != championship.HomeOwner {
-				getPlayoffOwnerTotal(championship.AwayOwner).FinalsAppearances++
+			for _, owner := range championship.AwayOwners {
+				if owner != "" {
+					finalists[owner] = struct{}{}
+				}
+			}
+			for owner := range finalists {
+				getPlayoffOwnerTotal(owner).FinalsAppearances++
 			}
 		}
 
@@ -522,46 +592,78 @@ func BuildPageDataFromSeasons(seasons []SeasonInput, ownerAliases map[string]str
 			homeGame.Year = season.Year
 			awayGame.Year = season.Year
 			updateRecordBook(allRecords, matchup, homeGame, awayGame)
-			updateOwnerRecordBook(getOwnerRecordBook(homeGame.Owner), getOwnerRecordBook(awayGame.Owner), matchup, homeGame, awayGame)
+
+			homeOwners := effectiveOwners(matchup.HomeOwners)
+			awayOwners := effectiveOwners(matchup.AwayOwners)
+			winnerSide := matchupResultWinner(matchup)
+			margin := homeGame.Score - awayGame.Score
+			if margin < 0 {
+				margin = -margin
+			}
+			awaySet := make(map[string]struct{}, len(awayOwners))
+			for _, owner := range awayOwners {
+				awaySet[owner] = struct{}{}
+			}
+			homeSet := make(map[string]struct{}, len(homeOwners))
+			for _, owner := range homeOwners {
+				homeSet[owner] = struct{}{}
+			}
+			for _, h := range homeOwners {
+				_, sharedSide := awaySet[h]
+				g := homeGame
+				g.Owner = h
+				updateSideOwnerRecordBook(getOwnerRecordBook(h), g, MatchupWinnerHome, winnerSide, margin, !sharedSide, awayGame.TeamName)
+			}
+			for _, a := range awayOwners {
+				_, sharedSide := homeSet[a]
+				g := awayGame
+				g.Owner = a
+				updateSideOwnerRecordBook(getOwnerRecordBook(a), g, MatchupWinnerAway, winnerSide, margin, !sharedSide, homeGame.TeamName)
+			}
 
 			if countsTowardHeadToHead(matchup) {
-				homeOwnerKey := canonicalOwnerKey(homeGame.Owner)
-				awayOwnerKey := canonicalOwnerKey(awayGame.Owner)
-				if homeOwnerKey != awayOwnerKey {
-					homeCell := getH2HCell(homeOwnerKey, awayOwnerKey)
-					awayCell := getH2HCell(awayOwnerKey, homeOwnerKey)
-					homeCell.Games++
-					awayCell.Games++
-					homeCell.PointsFor += matchup.HomeScore
-					homeCell.PointsAgainst += matchup.AwayScore
-					awayCell.PointsFor += matchup.AwayScore
-					awayCell.PointsAgainst += matchup.HomeScore
+				for _, h := range homeOwners {
+					for _, a := range awayOwners {
+						homeOwnerKey := canonicalOwnerKey(h)
+						awayOwnerKey := canonicalOwnerKey(a)
+						if homeOwnerKey == awayOwnerKey {
+							continue
+						}
+						homeCell := getH2HCell(homeOwnerKey, awayOwnerKey)
+						awayCell := getH2HCell(awayOwnerKey, homeOwnerKey)
+						homeCell.Games++
+						awayCell.Games++
+						homeCell.PointsFor += matchup.HomeScore
+						homeCell.PointsAgainst += matchup.AwayScore
+						awayCell.PointsFor += matchup.AwayScore
+						awayCell.PointsAgainst += matchup.HomeScore
 
-					switch matchupResultWinner(matchup) {
-					case MatchupWinnerHome:
-						homeCell.Wins++
-						awayCell.Losses++
-						if matchup.IsPlayoff {
-							homeCell.PlayoffWins++
-							awayCell.PlayoffLosses++
+						switch winnerSide {
+						case MatchupWinnerHome:
+							homeCell.Wins++
+							awayCell.Losses++
+							if matchup.IsPlayoff {
+								homeCell.PlayoffWins++
+								awayCell.PlayoffLosses++
+							}
+						case MatchupWinnerAway:
+							awayCell.Wins++
+							homeCell.Losses++
+							if matchup.IsPlayoff {
+								awayCell.PlayoffWins++
+								homeCell.PlayoffLosses++
+							}
+						default:
+							homeCell.Ties++
+							awayCell.Ties++
 						}
-					case MatchupWinnerAway:
-						awayCell.Wins++
-						homeCell.Losses++
-						if matchup.IsPlayoff {
-							awayCell.PlayoffWins++
-							homeCell.PlayoffLosses++
-						}
-					default:
-						homeCell.Ties++
-						awayCell.Ties++
 					}
 				}
 			}
 
 			if matchup.IsPlayoff && matchup.MatchupType == "WINNERS_BRACKET" {
 				updateRecordBook(playoffRecords, matchup, homeGame, awayGame)
-				applyPlayoffResult(getPlayoffOwnerTotal, matchup, homeGame, awayGame)
+				applyPlayoffResult(getPlayoffOwnerTotal, matchup, homeOwners, awayOwners)
 			}
 		}
 	}
@@ -680,6 +782,7 @@ func BuildPageDataFromSeasons(seasons []SeasonInput, ownerAliases map[string]str
 		SeasonCount:                len(seasons),
 		OwnerCount:                 len(ownerTotals),
 		MatchupCount:               matchupCount,
+		HasCoOwnedSeasons:          hasCoOwnedSeasons,
 		HighlightCards:             buildOverviewHighlightCards(allRecords, ownerTotals),
 		OwnerTotals:                ownerTotals,
 		RegularSeasonOwnerTotals:   regularSeasonOwnerTotals,
@@ -700,24 +803,232 @@ func normalizeWhitespace(value string) string {
 	return strings.Join(strings.Fields(strings.TrimSpace(value)), " ")
 }
 
-func normalizeOwner(owner string, ownerAliases map[string]string) string {
-	normalized := normalizeWhitespace(owner)
-	if canonical, ok := ownerAliases[normalized]; ok {
-		return normalizeWhitespace(canonical)
+func splitOwnerList(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return nil
 	}
-	return normalized
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	seen := make(map[string]bool, len(parts))
+	for _, part := range parts {
+		cleaned := normalizeWhitespace(part)
+		if cleaned == "" {
+			continue
+		}
+		key := strings.ToLower(cleaned)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, cleaned)
+	}
+	return out
 }
 
-func canonicalizeSeason(season SeasonInput, ownerAliases map[string]string) SeasonInput {
+func dedupeOwnerNames(names []string) []string {
+	out := make([]string, 0, len(names))
+	seen := make(map[string]bool, len(names))
+	for _, name := range names {
+		cleaned := normalizeWhitespace(name)
+		if cleaned == "" {
+			continue
+		}
+		key := strings.ToLower(cleaned)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, cleaned)
+	}
+	return out
+}
+
+func effectiveOwners(owners []string) []string {
+	if len(owners) == 0 {
+		return []string{"Unknown"}
+	}
+	return owners
+}
+
+func buildCrossSeasonOwnerFallbacks(seasons []SeasonInput, ownerAliases map[string]string) (map[string]string, map[string]string) {
+	resolvedByRawOwner := make(map[string]string)
+	latestFallbackByOwner := make(map[string]string)
+	latestYearByOwner := make(map[string]int)
+
+	recordFallback := func(rawOwner, fallback string, year int) {
+		if strings.Contains(rawOwner, ",") {
+			return
+		}
+		normOwner := normalizeWhitespace(rawOwner)
+		normFallback := normalizeWhitespace(fallback)
+		if normOwner == "" || normFallback == "" {
+			return
+		}
+		if prevYear, ok := latestYearByOwner[normOwner]; !ok || year >= prevYear {
+			latestYearByOwner[normOwner] = year
+			latestFallbackByOwner[normOwner] = normFallback
+		}
+	}
+
+	for _, season := range seasons {
+		for _, team := range season.Teams {
+			if strings.Contains(team.Owner, ",") {
+				continue
+			}
+			normOwner := normalizeWhitespace(team.Owner)
+			recordFallback(team.Owner, team.FallbackOwner, season.Year)
+			if normOwner == "" {
+				continue
+			}
+			if _, ok := resolvedByRawOwner[normOwner]; ok {
+				continue
+			}
+			if canonical, ok := ownerAliases[normOwner]; ok {
+				resolvedByRawOwner[normOwner] = normalizeWhitespace(canonical)
+				continue
+			}
+			matched := false
+			for _, alt := range team.AlternateNames {
+				if canonical, ok := ownerAliases[normalizeWhitespace(alt)]; ok {
+					resolvedByRawOwner[normOwner] = normalizeWhitespace(canonical)
+					matched = true
+					break
+				}
+			}
+			if matched {
+				continue
+			}
+			if normFallback := normalizeWhitespace(team.FallbackOwner); normFallback != "" {
+				if canonical, ok := ownerAliases[normFallback]; ok {
+					resolvedByRawOwner[normOwner] = normalizeWhitespace(canonical)
+				}
+			}
+		}
+		for _, matchup := range season.Matchups {
+			if matchup.HomePresent {
+				recordFallback(matchup.HomeOwner, matchup.HomeFallbackOwner, season.Year)
+			}
+			if matchup.AwayPresent {
+				recordFallback(matchup.AwayOwner, matchup.AwayFallbackOwner, season.Year)
+			}
+		}
+	}
+
+	return resolvedByRawOwner, latestFallbackByOwner
+}
+
+func resolveOwnerList(rawOwner, fallback string, altNames []string, ownerAliases, resolvedByRawOwner, latestFallbackByOwner map[string]string) []string {
+	if strings.Contains(rawOwner, ",") {
+		parts := splitOwnerList(rawOwner)
+		resolved := make([]string, 0, len(parts))
+		for _, part := range parts {
+			name := resolveOwnerName(part, "", nil, ownerAliases, resolvedByRawOwner, latestFallbackByOwner)
+			if name != "" {
+				resolved = append(resolved, name)
+			}
+		}
+		return dedupeOwnerNames(resolved)
+	}
+	name := resolveOwnerName(rawOwner, fallback, altNames, ownerAliases, resolvedByRawOwner, latestFallbackByOwner)
+	if name == "" {
+		return nil
+	}
+	return []string{name}
+}
+
+func resolveOwnerName(rawOwner, fallback string, altNames []string, ownerAliases, resolvedByRawOwner, latestFallbackByOwner map[string]string) string {
+	normOwner := normalizeWhitespace(rawOwner)
+	if canonical, ok := ownerAliases[normOwner]; ok {
+		return normalizeWhitespace(canonical)
+	}
+	for _, alt := range altNames {
+		if canonical, ok := ownerAliases[normalizeWhitespace(alt)]; ok {
+			return normalizeWhitespace(canonical)
+		}
+	}
+	normFallback := normalizeWhitespace(fallback)
+	if normFallback != "" {
+		if canonical, ok := ownerAliases[normFallback]; ok {
+			return normalizeWhitespace(canonical)
+		}
+	}
+	if canonical, ok := resolvedByRawOwner[normOwner]; ok {
+		return canonical
+	}
+	if latest, ok := latestFallbackByOwner[normOwner]; ok {
+		return latest
+	}
+	if normFallback != "" {
+		return normFallback
+	}
+	return normOwner
+}
+
+func canonicalizeSeason(season SeasonInput, ownerAliases, resolvedByRawOwner, latestFallbackByOwner map[string]string) SeasonInput {
 	canonical := season
 	canonical.Teams = append([]TeamInput(nil), season.Teams...)
+	seasonTeamResolvedOwners := make(map[string][]string, len(canonical.Teams))
 	for i := range canonical.Teams {
-		canonical.Teams[i].Owner = normalizeOwner(canonical.Teams[i].Owner, ownerAliases)
+		rawOwner := normalizeWhitespace(canonical.Teams[i].Owner)
+		var owners []string
+		if len(canonical.Teams[i].Owners) > 0 {
+			resolved := make([]string, 0, len(canonical.Teams[i].Owners))
+			for _, entry := range canonical.Teams[i].Owners {
+				if name := resolveOwnerName(entry, "", nil, ownerAliases, resolvedByRawOwner, latestFallbackByOwner); name != "" {
+					resolved = append(resolved, name)
+				}
+			}
+			owners = dedupeOwnerNames(resolved)
+		} else {
+			owners = resolveOwnerList(canonical.Teams[i].Owner, canonical.Teams[i].FallbackOwner, canonical.Teams[i].AlternateNames, ownerAliases, resolvedByRawOwner, latestFallbackByOwner)
+		}
+		canonical.Teams[i].Owners = owners
+		canonical.Teams[i].Owner = strings.Join(owners, ", ")
+		if rawOwner != "" && len(owners) > 0 {
+			seasonTeamResolvedOwners[rawOwner] = owners
+		}
 	}
 	canonical.Matchups = append([]MatchupInput(nil), season.Matchups...)
 	for i := range canonical.Matchups {
-		canonical.Matchups[i].HomeOwner = normalizeOwner(canonical.Matchups[i].HomeOwner, ownerAliases)
-		canonical.Matchups[i].AwayOwner = normalizeOwner(canonical.Matchups[i].AwayOwner, ownerAliases)
+		var homeOwners []string
+		if len(canonical.Matchups[i].HomeOwners) > 0 {
+			resolved := make([]string, 0, len(canonical.Matchups[i].HomeOwners))
+			for _, entry := range canonical.Matchups[i].HomeOwners {
+				if name := resolveOwnerName(entry, "", nil, ownerAliases, resolvedByRawOwner, latestFallbackByOwner); name != "" {
+					resolved = append(resolved, name)
+				}
+			}
+			homeOwners = dedupeOwnerNames(resolved)
+		} else {
+			homeRaw := normalizeWhitespace(canonical.Matchups[i].HomeOwner)
+			if owners, ok := seasonTeamResolvedOwners[homeRaw]; ok {
+				homeOwners = append([]string(nil), owners...)
+			} else {
+				homeOwners = resolveOwnerList(canonical.Matchups[i].HomeOwner, canonical.Matchups[i].HomeFallbackOwner, nil, ownerAliases, resolvedByRawOwner, latestFallbackByOwner)
+			}
+		}
+		canonical.Matchups[i].HomeOwners = homeOwners
+		canonical.Matchups[i].HomeOwner = strings.Join(homeOwners, ", ")
+
+		var awayOwners []string
+		if len(canonical.Matchups[i].AwayOwners) > 0 {
+			resolved := make([]string, 0, len(canonical.Matchups[i].AwayOwners))
+			for _, entry := range canonical.Matchups[i].AwayOwners {
+				if name := resolveOwnerName(entry, "", nil, ownerAliases, resolvedByRawOwner, latestFallbackByOwner); name != "" {
+					resolved = append(resolved, name)
+				}
+			}
+			awayOwners = dedupeOwnerNames(resolved)
+		} else {
+			awayRaw := normalizeWhitespace(canonical.Matchups[i].AwayOwner)
+			if owners, ok := seasonTeamResolvedOwners[awayRaw]; ok {
+				awayOwners = append([]string(nil), owners...)
+			} else {
+				awayOwners = resolveOwnerList(canonical.Matchups[i].AwayOwner, canonical.Matchups[i].AwayFallbackOwner, nil, ownerAliases, resolvedByRawOwner, latestFallbackByOwner)
+			}
+		}
+		canonical.Matchups[i].AwayOwners = awayOwners
+		canonical.Matchups[i].AwayOwner = strings.Join(awayOwners, ", ")
 	}
 	return canonical
 }
@@ -817,57 +1128,29 @@ func countsTowardHeadToHead(matchup MatchupInput) bool {
 	return !matchup.IsPlayoff || matchup.MatchupType == "WINNERS_BRACKET"
 }
 
-func updateOwnerRecordBook(homeBook, awayBook *recordBook, matchup MatchupInput, homeGame, awayGame singleGameRecord) {
-	if homeBook.highestScore == nil || homeGame.Score > homeBook.highestScore.Score {
-		copyHome := homeGame
-		homeBook.highestScore = &copyHome
+func updateSideOwnerRecordBook(book *recordBook, game singleGameRecord, side, winnerSide MatchupWinner, margin Points, recordWinLoss bool, opponentTeam string) {
+	if book.highestScore == nil || game.Score > book.highestScore.Score {
+		copyGame := game
+		book.highestScore = &copyGame
 	}
-	if homeBook.lowestScore == nil || homeGame.Score < homeBook.lowestScore.Score {
-		copyHome := homeGame
-		homeBook.lowestScore = &copyHome
+	if book.lowestScore == nil || game.Score < book.lowestScore.Score {
+		copyGame := game
+		book.lowestScore = &copyGame
 	}
-	if awayBook.highestScore == nil || awayGame.Score > awayBook.highestScore.Score {
-		copyAway := awayGame
-		awayBook.highestScore = &copyAway
-	}
-	if awayBook.lowestScore == nil || awayGame.Score < awayBook.lowestScore.Score {
-		copyAway := awayGame
-		awayBook.lowestScore = &copyAway
-	}
-
-	winnerSide := matchupResultWinner(matchup)
-	if winnerSide == MatchupWinnerUnknown {
+	if !recordWinLoss || winnerSide != side {
 		return
 	}
-
-	margin := homeGame.Score - awayGame.Score
-	if margin < 0 {
-		margin = -margin
+	winGame := game
+	winGame.Margin = margin
+	winGame.Opponent = opponentTeam
+	winGame.Detail = winGame.Detail + " win"
+	if book.biggestBlowout == nil || margin > book.biggestBlowout.Margin {
+		copyWin := winGame
+		book.biggestBlowout = &copyWin
 	}
-
-	var target *recordBook
-	var winner singleGameRecord
-	var loser singleGameRecord
-	if winnerSide == MatchupWinnerHome {
-		target = homeBook
-		winner = homeGame
-		loser = awayGame
-	} else {
-		target = awayBook
-		winner = awayGame
-		loser = homeGame
-	}
-	winner.Margin = margin
-	winner.Opponent = loser.TeamName
-	winner.Detail = winner.Detail + " win"
-
-	if target.biggestBlowout == nil || margin > target.biggestBlowout.Margin {
-		copyWinner := winner
-		target.biggestBlowout = &copyWinner
-	}
-	if target.closestWin == nil || margin < target.closestWin.Margin {
-		copyWinner := winner
-		target.closestWin = &copyWinner
+	if book.closestWin == nil || margin < book.closestWin.Margin {
+		copyWin := winGame
+		book.closestWin = &copyWin
 	}
 }
 
@@ -1042,7 +1325,13 @@ func buildOwnerProfiles(
 	for _, total := range ownerTotals {
 		seasons := append([]SeasonRecord(nil), seasonsByOwner[total.Owner]...)
 		sort.Slice(seasons, func(i, j int) bool {
-			return seasons[i].Year > seasons[j].Year
+			if seasons[i].Year != seasons[j].Year {
+				return seasons[i].Year > seasons[j].Year
+			}
+			if seasons[i].FinalStanding != seasons[j].FinalStanding {
+				return seasons[i].FinalStanding < seasons[j].FinalStanding
+			}
+			return seasons[i].PointsFor > seasons[j].PointsFor
 		})
 
 		ownerChamps := append([]ChampionRecord(nil), championsByOwner[total.Owner]...)
@@ -1160,14 +1449,38 @@ func pickNemesisOpponent(cells []HeadToHeadCell) *HeadToHeadCell {
 	return pick(1)
 }
 
-func applyPlayoffResult(getPlayoffOwnerTotal func(string) *PlayoffOwnerTotal, matchup MatchupInput, homeGame, awayGame singleGameRecord) {
+func applyPlayoffResult(getPlayoffOwnerTotal func(string) *PlayoffOwnerTotal, matchup MatchupInput, homeOwners, awayOwners []string) {
+	homeSet := make(map[string]struct{}, len(homeOwners))
+	for _, owner := range homeOwners {
+		homeSet[owner] = struct{}{}
+	}
+	awaySet := make(map[string]struct{}, len(awayOwners))
+	for _, owner := range awayOwners {
+		awaySet[owner] = struct{}{}
+	}
 	switch matchupResultWinner(matchup) {
 	case MatchupWinnerHome:
-		getPlayoffOwnerTotal(homeGame.Owner).Wins++
-		getPlayoffOwnerTotal(awayGame.Owner).Losses++
+		for _, owner := range homeOwners {
+			if _, shared := awaySet[owner]; !shared {
+				getPlayoffOwnerTotal(owner).Wins++
+			}
+		}
+		for _, owner := range awayOwners {
+			if _, shared := homeSet[owner]; !shared {
+				getPlayoffOwnerTotal(owner).Losses++
+			}
+		}
 	case MatchupWinnerAway:
-		getPlayoffOwnerTotal(awayGame.Owner).Wins++
-		getPlayoffOwnerTotal(homeGame.Owner).Losses++
+		for _, owner := range awayOwners {
+			if _, shared := homeSet[owner]; !shared {
+				getPlayoffOwnerTotal(owner).Wins++
+			}
+		}
+		for _, owner := range homeOwners {
+			if _, shared := awaySet[owner]; !shared {
+				getPlayoffOwnerTotal(owner).Losses++
+			}
+		}
 	}
 }
 
@@ -1271,13 +1584,17 @@ func collectPlayoffOwners(matchups []MatchupInput) map[string]struct{} {
 			continue
 		}
 		if matchup.HomePresent {
-			if matchup.HomeOwner != "" {
-				playoffOwners[matchup.HomeOwner] = struct{}{}
+			for _, owner := range matchup.HomeOwners {
+				if owner != "" {
+					playoffOwners[owner] = struct{}{}
+				}
 			}
 		}
 		if matchup.AwayPresent {
-			if matchup.AwayOwner != "" {
-				playoffOwners[matchup.AwayOwner] = struct{}{}
+			for _, owner := range matchup.AwayOwners {
+				if owner != "" {
+					playoffOwners[owner] = struct{}{}
+				}
 			}
 		}
 	}
@@ -1285,14 +1602,14 @@ func collectPlayoffOwners(matchups []MatchupInput) map[string]struct{} {
 	return playoffOwners
 }
 
-func championshipWinner(matchup MatchupInput) (winnerOwner, winnerTeam, loserTeam string, winnerScore, loserScore Points) {
+func championshipWinner(matchup MatchupInput) (winnerOwners []string, winnerTeam, loserTeam string, winnerScore, loserScore Points) {
 	switch matchupResultWinner(matchup) {
 	case MatchupWinnerHome:
-		return matchup.HomeOwner, matchup.HomeTeamName, matchup.AwayTeamName, matchup.HomeScore, matchup.AwayScore
+		return matchup.HomeOwners, matchup.HomeTeamName, matchup.AwayTeamName, matchup.HomeScore, matchup.AwayScore
 	case MatchupWinnerAway:
-		return matchup.AwayOwner, matchup.AwayTeamName, matchup.HomeTeamName, matchup.AwayScore, matchup.HomeScore
+		return matchup.AwayOwners, matchup.AwayTeamName, matchup.HomeTeamName, matchup.AwayScore, matchup.HomeScore
 	}
-	return "", "", "", 0, 0
+	return nil, "", "", 0, 0
 }
 
 func matchupResultWinner(matchup MatchupInput) MatchupWinner {

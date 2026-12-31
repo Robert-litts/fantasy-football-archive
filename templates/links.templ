@@ -3,9 +3,29 @@ package templates
 import (
 	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/Robert-litts/fantasy-football-archive/internal/archive"
 )
+
+func splitOwnerNames(owner string) []string {
+	parts := strings.Split(owner, ",")
+	out := make([]string, 0, len(parts))
+	seen := make(map[string]bool, len(parts))
+	for _, part := range parts {
+		cleaned := strings.Join(strings.Fields(strings.TrimSpace(part)), " ")
+		if cleaned == "" {
+			continue
+		}
+		key := strings.ToLower(cleaned)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, cleaned)
+	}
+	return out
+}
 
 func ownerProfileURL(owner string) string {
 	return "/app/stats/owners/" + url.PathEscape(owner)
@@ -78,25 +98,39 @@ templ PlayerCareerLink(label, espnID, className string) {
 }
 
 templ OwnerProfileLink(owner, className string) {
-	<a
-		href={ templ.SafeURL(ownerProfileURL(owner)) }
-		hx-get={ ownerProfileURL(owner) }
-		hx-target="#app-main"
-		hx-swap="innerHTML"
-		hx-push-url="true"
-		class={ className }
-	>{ owner }</a>
+	{{ parts := splitOwnerNames(owner) }}
+	for idx, part := range parts {
+		if idx > 0 {
+			<span class="owner-sep">{ " & " }</span>
+		}
+		<a
+			href={ templ.SafeURL(ownerProfileURL(part)) }
+			hx-get={ ownerProfileURL(part) }
+			hx-target="#app-main"
+			hx-swap="innerHTML"
+			hx-push-url="true"
+			class={ className }
+		>{ part }</a>
+	}
 }
 
 templ OwnerProfileLinkParen(owner, className string) {
-	(<a
-		href={ templ.SafeURL(ownerProfileURL(owner)) }
-		hx-get={ ownerProfileURL(owner) }
-		hx-target="#app-main"
-		hx-swap="innerHTML"
-		hx-push-url="true"
-		class={ className }
-	>{ owner }</a>)
+	{{ parts := splitOwnerNames(owner) }}
+	<span>(</span>
+	for idx, part := range parts {
+		if idx > 0 {
+			<span class="owner-sep">{ " & " }</span>
+		}
+		<a
+			href={ templ.SafeURL(ownerProfileURL(part)) }
+			hx-get={ ownerProfileURL(part) }
+			hx-target="#app-main"
+			hx-swap="innerHTML"
+			hx-push-url="true"
+			class={ className }
+		>{ part }</a>
+	}
+	<span>)</span>
 }
 
 templ SeasonQuickLinks(provider archive.Provider, leagueID int64, activeSection string) {

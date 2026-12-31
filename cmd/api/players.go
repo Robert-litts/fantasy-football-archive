@@ -241,6 +241,27 @@ func buildPlayersIndex(
 	}
 
 	normalizeOwner := func(raw string) string {
+		if strings.Contains(raw, ",") {
+			parts := strings.Split(raw, ",")
+			out := make([]string, 0, len(parts))
+			seen := make(map[string]bool, len(parts))
+			for _, part := range parts {
+				cleaned := cleanOwnerIdentityValue(part)
+				if cleaned == "" {
+					continue
+				}
+				if canonical, ok := ownerAliases[cleaned]; ok {
+					cleaned = cleanOwnerIdentityValue(canonical)
+				}
+				key := strings.ToLower(cleaned)
+				if seen[key] {
+					continue
+				}
+				seen[key] = true
+				out = append(out, cleaned)
+			}
+			return strings.Join(out, ", ")
+		}
 		cleaned := cleanOwnerIdentityValue(raw)
 		if cleaned == "" {
 			return ""

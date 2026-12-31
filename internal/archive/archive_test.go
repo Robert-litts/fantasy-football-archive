@@ -823,3 +823,16 @@ func TestSetBoxScoreSourcesHandlesNilAndMatchupErrorsGracefully(t *testing.T) {
 		t.Fatalf("expected team standings fallback intact, got %+v", res.Seasons[0])
 	}
 }
+
+func TestNormalizeOwnerSplitsAndResolvesCoOwners(t *testing.T) {
+	svc := New(nil, nil, nil, nil, map[string]string{
+		"alex": "Alex Carter",
+		"nate": "Nathanael Geraci",
+	}, "")
+	if got := svc.normalizeOwner("alex, Drew, alex"); got != "Alex Carter, Drew" {
+		t.Fatalf("normalizeOwner = %q; want %q", got, "Alex Carter, Drew")
+	}
+	if got := svc.normalizeOwner("Robert Litts, nate"); got != "Robert Litts, Nathanael Geraci" {
+		t.Fatalf("normalizeOwner = %q; want %q", got, "Robert Litts, Nathanael Geraci")
+	}
+}

@@ -126,7 +126,12 @@ templ Stats(pageData appstats.PageData) {
 					<div class="section-head">
 						<div>
 							<h2 class="section-title">All-time owner totals</h2>
-							<p class="section-sub">Combined record, titles, playoff trips, and points across every season in the archive.</p>
+							<p class="section-sub">
+								Combined record, titles, playoff trips, and points across every season in the archive.
+								if pageData.HasCoOwnedSeasons {
+									<span> Co-owned seasons credit each co-owner.</span>
+								}
+							</p>
 						</div>
 					</div>
 					@StatsOwnerTotalsTable(pageData.OwnerTotals, true, true)
@@ -147,7 +152,12 @@ templ Stats(pageData appstats.PageData) {
 					<div class="section-head">
 						<div>
 							<h2 class="section-title">Regular season owner totals</h2>
-							<p class="section-sub">Owner standings ranked by cumulative regular-season wins, win percentage, scoring volume, and average season output.</p>
+							<p class="section-sub">
+								Owner standings ranked by cumulative regular-season wins, win percentage, scoring volume, and average season output.
+								if pageData.HasCoOwnedSeasons {
+									<span> Co-owned seasons credit each co-owner.</span>
+								}
+							</p>
 						</div>
 					</div>
 					@StatsOwnerTotalsTable(pageData.RegularSeasonOwnerTotals, false, false)
@@ -203,7 +213,12 @@ templ Stats(pageData appstats.PageData) {
 						<div class="section-head">
 							<div>
 								<h2 class="section-title">Playoff owner totals</h2>
-								<p class="section-sub">Winners-bracket appearances, finals trips, postseason record, and title conversion by owner.</p>
+								<p class="section-sub">
+									Winners-bracket appearances, finals trips, postseason record, and title conversion by owner.
+									if pageData.HasCoOwnedSeasons {
+										<span> Co-owned seasons credit each co-owner.</span>
+									}
+								</p>
 							</div>
 						</div>
 						@StatsPlayoffOwnerTotalsTable(pageData.PlayoffOwnerTotals)

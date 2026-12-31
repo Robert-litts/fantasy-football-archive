@@ -174,12 +174,10 @@ func buildStarterOwnerIdentities(ctx context.Context, espn ownerIdentitiesESPNLi
 				return ownerIdentitiesFile{}, fmt.Errorf("list ESPN teams for league %d: %w", league.ID, err)
 			}
 			for _, team := range teams {
-				name := cleanOwnerIdentityValue(team.Owners)
-				if name == "" {
-					continue
+				for _, name := range splitESPNOwnerNames(team.Owners) {
+					identity := identityForName(identitiesByName, name)
+					identity.ESPN.Names = appendUniqueSorted(identity.ESPN.Names, name)
 				}
-				identity := identityForName(identitiesByName, name)
-				identity.ESPN.Names = appendUniqueSorted(identity.ESPN.Names, name)
 			}
 		}
 	}
@@ -459,6 +457,25 @@ func cleanOwnerIdentityValue(value string) string {
 	return strings.Join(strings.Fields(strings.TrimSpace(value)), " ")
 }
 
+func splitESPNOwnerNames(raw string) []string {
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	seen := make(map[string]bool, len(parts))
+	for _, part := range parts {
+		cleaned := cleanOwnerIdentityValue(part)
+		if cleaned == "" {
+			continue
+		}
+		key := strings.ToLower(cleaned)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, cleaned)
+	}
+	return out
+}
+
 func buildOwnerIdentityDiagnostics(
 	ctx context.Context,
 	espn ownerIdentitiesESPNLister,
@@ -509,23 +526,20 @@ func buildOwnerIdentityDiagnostics(
 					continue
 				}
 				for _, team := range teams {
-					raw := strings.TrimSpace(team.Owners)
-					norm := cleanOwnerIdentityValue(raw)
-					if norm == "" {
-						continue
-					}
-					acc := espnByRaw[raw]
-					if acc == nil {
-						acc = &espnAcc{
-							rawName:        raw,
-							normalizedName: norm,
-							canonicalName:  resolveCanonical(norm),
-							seasons:        make(map[int32]bool),
+					for _, rawPart := range splitESPNOwnerNames(team.Owners) {
+						acc := espnByRaw[rawPart]
+						if acc == nil {
+							acc = &espnAcc{
+								rawName:        rawPart,
+								normalizedName: rawPart,
+								canonicalName:  resolveCanonical(rawPart),
+								seasons:        make(map[int32]bool),
+							}
+							espnByRaw[rawPart] = acc
 						}
-						espnByRaw[raw] = acc
-					}
-					if league.Year > 0 {
-						acc.seasons[league.Year] = true
+						if league.Year > 0 {
+							acc.seasons[league.Year] = true
+						}
 					}
 				}
 			}
