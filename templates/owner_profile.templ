@@ -127,25 +127,27 @@ templ OwnerProfile(profile appstats.OwnerProfile, pageData appstats.PageData) {
 
 		if profile.LuckAndStreaks != nil {
 			{{ ls := profile.LuckAndStreaks }}
+			{{ lsSign := luckSign(ls.LuckWins) }}
 			<div class="superlatives-grid is-four">
 				<article class="superlative-card">
 					<p class="superlative-label">All-Play win %</p>
 					<div class="superlative-num-line">
 						<span class="superlative-num">{ statsPct(ls.AllPlayWinPct) }</span>
 					</div>
-					<div class="superlative-foot mt-auto">{ statsRecordLine(ls.AllPlayWins, ls.AllPlayLosses, ls.AllPlayTies) } vs league weekly</div>
+					<div class="superlative-foot mt-auto">{ appstats.FormatRecordWithTies(ls.AllPlayWins, ls.AllPlayLosses, ls.AllPlayTies) } vs league weekly</div>
 				</article>
 				<article class="superlative-card">
 					<p class="superlative-label">Schedule luck</p>
 					<div class="superlative-num-line">
 						<span class={
 							"superlative-num",
-							templ.KV("ink-positive", ls.LuckWins > 0.05),
-							templ.KV("ink-negative", ls.LuckWins < -0.05),
+							templ.KV("ink-positive", lsSign > 0),
+							templ.KV("ink-negative", lsSign < 0),
+							templ.KV("ink-muted", lsSign == 0),
 						}>{ formatLuckDelta(ls.LuckWins) }</span>
 						<span class="superlative-unit">wins</span>
 					</div>
-					<div class="superlative-foot mt-auto">Actual { statsRecordLine(ls.ActualWins, ls.ActualLosses, ls.ActualTies) } vs { statsNumber(ls.ExpectedWins) } exp.</div>
+					<div class="superlative-foot mt-auto">Actual { appstats.FormatRecordWithTies(ls.ActualWins, ls.ActualLosses, ls.ActualTies) } vs { statsFixed(ls.ExpectedWins, 1) } exp.</div>
 				</article>
 				<article class="superlative-card">
 					<p class="superlative-label">Longest streaks</p>
@@ -153,21 +155,28 @@ templ OwnerProfile(profile appstats.OwnerProfile, pageData appstats.PageData) {
 						<span class="superlative-num ink-positive">{ formatStreakShort(ls.LongestWinStreak) }W</span>
 						<span class="superlative-unit">· { formatStreakShort(ls.LongestLossStreak) }L</span>
 					</div>
-					<div class="superlative-foot mt-auto">
+					<div class="superlative-foot mt-auto space-y-0.5">
 						if ls.LongestWinStreak.Length > 0 {
-							<span>Best: { formatStreakTooltip(ls.LongestWinStreak) }</span>
-						} else {
-							<span>Regular season only</span>
+							<div>Best: { formatStreakTooltip(ls.LongestWinStreak) }</div>
+						}
+						if ls.LongestLossStreak.Length > 0 {
+							<div>Worst: { formatStreakTooltip(ls.LongestLossStreak) }</div>
+						}
+						if ls.CurrentStreakType != "" && ls.CurrentStreakLen > 0 {
+							<div>Current: { formatCurrentStreak(ls.CurrentStreakType, ls.CurrentStreakLen) }</div>
+						}
+						if ls.LongestWinStreak.Length == 0 && ls.LongestLossStreak.Length == 0 {
+							<div>Regular season only</div>
 						}
 					</div>
 				</article>
 				<article class="superlative-card">
 					<p class="superlative-label">Weekly scoring</p>
 					<div class="superlative-num-line">
-						<span class="superlative-num">{ statsNumber(ls.AvgWeeklyScore) }</span>
+						<span class="superlative-num">{ statsFixed(ls.AvgWeeklyScore, 1) }</span>
 						<span class="superlative-unit">avg</span>
 					</div>
-					<div class="superlative-foot mt-auto">±{ statsNumber(ls.ScoreStdDev) } std dev ({ strconv.Itoa(ls.Games) } games)</div>
+					<div class="superlative-foot mt-auto">±{ statsFixed(ls.ScoreStdDev, 1) } std dev ({ strconv.Itoa(ls.Games) } games)</div>
 				</article>
 			</div>
 		}

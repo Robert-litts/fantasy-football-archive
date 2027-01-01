@@ -139,7 +139,13 @@ func TestStatsTemplateRendersLuckAndStreaksChartsWithoutInlineStyles(t *testing.
 	html := output.String()
 	for _, want := range []string{
 		`data-stats-tab-button="luck-streaks"`,
+		`id="stats-tab-luck-streaks"`,
 		`id="stats-panel-luck-streaks"`,
+		`aria-labelledby="stats-tab-luck-streaks"`,
+		`data-luck-sort-btn="luck"`,
+		`data-sortable-table`,
+		`enamel-chart-grid`,
+		`enamel-chart-owner-cell`,
 		`enamel-chart-svg`,
 		`chart-bar-pos`,
 		`chart-bar-neg`,
@@ -147,17 +153,22 @@ func TestStatsTemplateRendersLuckAndStreaksChartsWithoutInlineStyles(t *testing.
 		`chart-dot-allplay`,
 		`Schedule luck (wins vs. expected)`,
 		`Actual vs. All-Play win %`,
+		`Δ pp`,
+		`Win Strk`,
+		`Loss Strk`,
 		`Luck &amp; streak superlatives`,
 		`Trophy case &amp; playoff lore`,
 		`Finish distribution`,
 		`trophy-bar-svg`,
 		`trophy-bar-track`,
 		`trophy-seg-gold`,
-		`chart-owner-link`,
 		`Compare rivalry`,
 		`enamel-btn-primary`,
 	} {
 		assertContains(t, html, want)
+	}
+	if strings.Contains(html, `robbed schedules`) {
+		t.Fatalf("rendered Stats output must not contain robbed schedules slang")
 	}
 	if strings.Contains(html, `is-primary`) {
 		t.Fatalf("rendered Stats output must not reference undefined is-primary class")
@@ -264,6 +275,12 @@ func TestCompiledCSSContainsChartAndCompareClasses(t *testing.T) {
 		".enamel-btn-primary",
 		".back-link",
 		".enamel-chart-panel",
+		".enamel-chart-grid",
+		".enamel-chart-owner-cell",
+		".enamel-chart-val-cell",
+		".chart-sort-btn",
+		".table-sort-btn",
+		".streak-span-sub",
 		".split-spread",
 		".chart-owner-link",
 		".timeline-row",
@@ -271,6 +288,50 @@ func TestCompiledCSSContainsChartAndCompareClasses(t *testing.T) {
 		if !strings.Contains(css, selector) {
 			t.Fatalf("compiled styles.css missing %q (check tailwind.config.js content globs)", selector)
 		}
+	}
+}
+
+func TestStatsTemplateSSRActiveTabAndInvalidNotice(t *testing.T) {
+	var luckOut bytes.Buffer
+	if err := Stats(appstats.PageData{ActiveTab: "luck-streaks"}).Render(context.Background(), &luckOut); err != nil {
+		t.Fatalf("render Stats luck-streaks: %v", err)
+	}
+	luckHTML := luckOut.String()
+	assertContains(t, luckHTML, `id="stats-tab-luck-streaks" class="underline-tab" data-stats-tab-button="luck-streaks" role="tab" aria-controls="stats-panel-luck-streaks" aria-selected="true"`)
+	assertContains(t, luckHTML, `id="stats-panel-luck-streaks" data-stats-tab-panel="luck-streaks" role="tabpanel" aria-labelledby="stats-tab-luck-streaks" class="space-y-8"`)
+
+	var invalidOut bytes.Buffer
+	if err := Stats(appstats.PageData{ActiveTab: "overview", InvalidTab: "bogus"}).Render(context.Background(), &invalidOut); err != nil {
+		t.Fatalf("render Stats invalid tab: %v", err)
+	}
+	assertContains(t, invalidOut.String(), `Unknown tab "bogus"`)
+}
+
+func TestOwnerProfileShowsWorstAndCurrentStreaks(t *testing.T) {
+	pageData := appstats.BuildPageDataFromSeasons([]appstats.SeasonInput{
+		{
+			Year: 2025,
+			Teams: []appstats.TeamInput{
+				{Owner: "Alice", FinalStanding: 1},
+				{Owner: "Bob", FinalStanding: 2},
+			},
+			Matchups: []appstats.MatchupInput{
+				{Week: 1, HomePresent: true, AwayPresent: true, HomeOwner: "Alice", HomeScore: mustTemplatePoints(t, "120"), AwayOwner: "Bob", AwayScore: mustTemplatePoints(t, "100")},
+				{Week: 2, HomePresent: true, AwayPresent: true, HomeOwner: "Bob", HomeScore: mustTemplatePoints(t, "130"), AwayOwner: "Alice", AwayScore: mustTemplatePoints(t, "90")},
+			},
+		},
+	}, nil)
+	profile, ok := pageData.FindOwnerProfile("Alice")
+	if !ok {
+		t.Fatal("missing Alice profile")
+	}
+	var out bytes.Buffer
+	if err := OwnerProfile(profile, pageData).Render(context.Background(), &out); err != nil {
+		t.Fatalf("render OwnerProfile: %v", err)
+	}
+	html := out.String()
+	for _, want := range []string{"Best: 2025 Wk 1", "Worst: 2025 Wk 2", "Current: L1"} {
+		assertContains(t, html, want)
 	}
 }
 

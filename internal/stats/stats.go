@@ -36,6 +36,8 @@ type PageData struct {
 	OwnerProfiles              map[string]OwnerProfile
 	OwnerLookup                map[string]string
 	SeasonLeagueKeys           map[int]string
+	ActiveTab                  string
+	InvalidTab                 string
 }
 
 type TrophyCaseRow struct {
@@ -341,15 +343,16 @@ func (p PageData) FindOwnerProfile(name string) (OwnerProfile, bool) {
 }
 
 type HighlightCard struct {
-	Label     string
-	Value     float64
-	ValueText string
-	Owner     string
-	TeamName  string
-	Opponent  string
-	Year      int
-	Week      int
-	Detail    string
+	Label        string
+	Value        float64
+	ValueDisplay string
+	ValueText    string
+	Owner        string
+	TeamName     string
+	Opponent     string
+	Year         int
+	Week         int
+	Detail       string
 }
 
 type OwnerTotal struct {
@@ -547,6 +550,7 @@ type MatchupInput struct {
 	IsChampionship     bool
 	ChampionshipWinner MatchupWinner
 	MatchupType        string
+	Incomplete         bool
 }
 
 type singleGameRecord struct {
@@ -889,7 +893,7 @@ func BuildPageDataFromSeasons(seasons []SeasonInput, ownerAliases map[string]str
 				updateSideOwnerRecordBook(getOwnerRecordBook(a), g, MatchupWinnerAway, winnerSide, margin, !sharedSide, homeGame.TeamName)
 			}
 
-			if !matchup.IsPlayoff {
+			if !matchup.IsPlayoff && !matchup.Incomplete {
 				seasonWeekEntries[matchup.Week] = append(seasonWeekEntries[matchup.Week],
 					weeklyScoreEntry{owners: homeOwners, score: matchup.HomeScore},
 					weeklyScoreEntry{owners: awayOwners, score: matchup.AwayScore},
@@ -2212,6 +2216,32 @@ func buildPlayoffLore(seasons []SeasonInput, ownerTotals []OwnerTotal) PlayoffLo
 	return lore
 }
 
+// RoundLuckWins rounds a luck-wins delta once to one decimal place and normalizes -0.0 to 0.
+func RoundLuckWins(v float64) float64 {
+	r := math.Round(v*10) / 10
+	if r == 0 {
+		return 0
+	}
+	return r
+}
+
+// FormatLuckWins formats a luck-wins delta consistently from RoundLuckWins.
+func FormatLuckWins(v float64) string {
+	r := RoundLuckWins(v)
+	if r == 0 {
+		return "0.0"
+	}
+	return fmt.Sprintf("%+.1f", r)
+}
+
+// FormatRecordWithTies formats W–L–T when ties > 0, or W–L otherwise.
+func FormatRecordWithTies(wins, losses, ties int) string {
+	if ties > 0 {
+		return fmt.Sprintf("%d–%d–%d", wins, losses, ties)
+	}
+	return fmt.Sprintf("%d–%d", wins, losses)
+}
+
 func buildLuckHighlightCards(rows []OwnerLuckAndStreaks) []HighlightCard {
 	if len(rows) == 0 {
 		return nil
@@ -2221,84 +2251,120 @@ func buildLuckHighlightCards(rows []OwnerLuckAndStreaks) []HighlightCard {
 	luckiest := rows[0]
 	unluckiest := rows[len(rows)-1]
 	cards = append(cards, HighlightCard{
-		Label:     "Luckiest schedule",
-		Value:     luckiest.LuckWins,
-		ValueText: "wins above expected",
-		Owner:     luckiest.Owner,
-		Detail:    fmt.Sprintf("Actual %d–%d vs %.1f exp. wins", luckiest.ActualWins, luckiest.ActualLosses, luckiest.ExpectedWins),
+		Label:        "Luckiest schedule",
+		Value:        RoundLuckWins(luckiest.LuckWins),
+		ValueDisplay: FormatLuckWins(luckiest.LuckWins),
+		ValueText:    "wins vs. expected",
+		Owner:        luckiest.Owner,
+		Detail:       fmt.Sprintf("Actual %s vs %.1f exp. wins", FormatRecordWithTies(luckiest.ActualWins, luckiest.ActualLosses, luckiest.ActualTies), luckiest.ExpectedWins),
 	})
 	if len(rows) > 1 {
 		cards = append(cards, HighlightCard{
-			Label:     "Unluckiest schedule",
-			Value:     unluckiest.LuckWins,
-			ValueText: "wins vs expected",
-			Owner:     unluckiest.Owner,
-			Detail:    fmt.Sprintf("Actual %d–%d vs %.1f exp. wins", unluckiest.ActualWins, unluckiest.ActualLosses, unluckiest.ExpectedWins),
+			Label:        "Unluckiest schedule",
+			Value:        RoundLuckWins(unluckiest.LuckWins),
+			ValueDisplay: FormatLuckWins(unluckiest.LuckWins),
+			ValueText:    "wins vs. expected",
+			Owner:        unluckiest.Owner,
+			Detail:       fmt.Sprintf("Actual %s vs %.1f exp. wins", FormatRecordWithTies(unluckiest.ActualWins, unluckiest.ActualLosses, unluckiest.ActualTies), unluckiest.ExpectedWins),
 		})
 	}
 
 	bestAP := rows[0]
 	for _, r := range rows[1:] {
-		if r.AllPlayWinPct > bestAP.AllPlayWinPct || (r.AllPlayWinPct == bestAP.AllPlayWinPct && r.AllPlayWins > bestAP.AllPlayWins) {
+		if r.AllPlayWinPct > bestAP.AllPlayWinPct ||
+			(r.AllPlayWinPct == bestAP.AllPlayWinPct && r.AllPlayWins > bestAP.AllPlayWins) ||
+			(r.AllPlayWinPct == bestAP.AllPlayWinPct && r.AllPlayWins == bestAP.AllPlayWins && r.AllPlayTies > bestAP.AllPlayTies) ||
+			(r.AllPlayWinPct == bestAP.AllPlayWinPct && r.AllPlayWins == bestAP.AllPlayWins && r.AllPlayTies == bestAP.AllPlayTies && r.Owner < bestAP.Owner) {
 			bestAP = r
 		}
 	}
 	cards = append(cards, HighlightCard{
-		Label:     "Best All-Play win %",
-		Value:     bestAP.AllPlayWinPct * 100,
-		ValueText: "%",
-		Owner:     bestAP.Owner,
-		Detail:    fmt.Sprintf("%d–%d vs entire league weekly", bestAP.AllPlayWins, bestAP.AllPlayLosses),
+		Label:        "Best All-Play win %",
+		Value:        bestAP.AllPlayWinPct * 100,
+		ValueDisplay: fmt.Sprintf("%.1f", bestAP.AllPlayWinPct*100),
+		ValueText:    "%",
+		Owner:        bestAP.Owner,
+		Detail:       fmt.Sprintf("%s vs entire league weekly", FormatRecordWithTies(bestAP.AllPlayWins, bestAP.AllPlayLosses, bestAP.AllPlayTies)),
 	})
 
-	var bestWinStreak, bestLossStreak, mostVolatile *OwnerLuckAndStreaks
+	var bestWinLen, bestLossLen int
+	var winLeaders, lossLeaders []OwnerLuckAndStreaks
+	var mostVolatile *OwnerLuckAndStreaks
 	for i := range rows {
-		r := &rows[i]
+		r := rows[i]
 		if r.LongestWinStreak.Length > 0 {
-			if bestWinStreak == nil || r.LongestWinStreak.Length > bestWinStreak.LongestWinStreak.Length ||
-				(r.LongestWinStreak.Length == bestWinStreak.LongestWinStreak.Length && r.Owner < bestWinStreak.Owner) {
-				bestWinStreak = r
+			if r.LongestWinStreak.Length > bestWinLen {
+				bestWinLen = r.LongestWinStreak.Length
+				winLeaders = []OwnerLuckAndStreaks{r}
+			} else if r.LongestWinStreak.Length == bestWinLen {
+				winLeaders = append(winLeaders, r)
 			}
 		}
 		if r.LongestLossStreak.Length > 0 {
-			if bestLossStreak == nil || r.LongestLossStreak.Length > bestLossStreak.LongestLossStreak.Length ||
-				(r.LongestLossStreak.Length == bestLossStreak.LongestLossStreak.Length && r.Owner < bestLossStreak.Owner) {
-				bestLossStreak = r
+			if r.LongestLossStreak.Length > bestLossLen {
+				bestLossLen = r.LongestLossStreak.Length
+				lossLeaders = []OwnerLuckAndStreaks{r}
+			} else if r.LongestLossStreak.Length == bestLossLen {
+				lossLeaders = append(lossLeaders, r)
 			}
 		}
 		if r.Games >= 2 {
 			if mostVolatile == nil ||
 				(r.Games >= 5 && mostVolatile.Games < 5) ||
-				((r.Games >= 5) == (mostVolatile.Games >= 5) && r.ScoreStdDev > mostVolatile.ScoreStdDev) {
-				mostVolatile = r
+				((r.Games >= 5) == (mostVolatile.Games >= 5) && r.ScoreStdDev > mostVolatile.ScoreStdDev) ||
+				((r.Games >= 5) == (mostVolatile.Games >= 5) && r.ScoreStdDev == mostVolatile.ScoreStdDev && r.AvgWeeklyScore > mostVolatile.AvgWeeklyScore) ||
+				((r.Games >= 5) == (mostVolatile.Games >= 5) && r.ScoreStdDev == mostVolatile.ScoreStdDev && r.AvgWeeklyScore == mostVolatile.AvgWeeklyScore && r.Owner < mostVolatile.Owner) {
+				v := rows[i]
+				mostVolatile = &v
 			}
 		}
 	}
-	if bestWinStreak != nil {
+	if len(winLeaders) > 0 {
+		sort.Slice(winLeaders, func(i, j int) bool { return winLeaders[i].Owner < winLeaders[j].Owner })
+		detail := formatStreakSpan(winLeaders[0].LongestWinStreak)
+		if len(winLeaders) > 1 {
+			others := make([]string, 0, len(winLeaders)-1)
+			for _, o := range winLeaders[1:] {
+				others = append(others, o.Owner)
+			}
+			detail = fmt.Sprintf("%s (tied with %s)", detail, strings.Join(others, ", "))
+		}
 		cards = append(cards, HighlightCard{
-			Label:     "Longest win streak",
-			Value:     float64(bestWinStreak.LongestWinStreak.Length),
-			ValueText: "wins",
-			Owner:     bestWinStreak.Owner,
-			Detail:    formatStreakSpan(bestWinStreak.LongestWinStreak),
+			Label:        "Longest win streak",
+			Value:        float64(bestWinLen),
+			ValueDisplay: strconv.Itoa(bestWinLen),
+			ValueText:    "wins",
+			Owner:        winLeaders[0].Owner,
+			Detail:       detail,
 		})
 	}
-	if bestLossStreak != nil {
+	if len(lossLeaders) > 0 {
+		sort.Slice(lossLeaders, func(i, j int) bool { return lossLeaders[i].Owner < lossLeaders[j].Owner })
+		detail := formatStreakSpan(lossLeaders[0].LongestLossStreak)
+		if len(lossLeaders) > 1 {
+			others := make([]string, 0, len(lossLeaders)-1)
+			for _, o := range lossLeaders[1:] {
+				others = append(others, o.Owner)
+			}
+			detail = fmt.Sprintf("%s (tied with %s)", detail, strings.Join(others, ", "))
+		}
 		cards = append(cards, HighlightCard{
-			Label:     "Longest losing streak",
-			Value:     float64(bestLossStreak.LongestLossStreak.Length),
-			ValueText: "losses",
-			Owner:     bestLossStreak.Owner,
-			Detail:    formatStreakSpan(bestLossStreak.LongestLossStreak),
+			Label:        "Longest losing streak",
+			Value:        float64(bestLossLen),
+			ValueDisplay: strconv.Itoa(bestLossLen),
+			ValueText:    "losses",
+			Owner:        lossLeaders[0].Owner,
+			Detail:       detail,
 		})
 	}
 	if mostVolatile != nil {
 		cards = append(cards, HighlightCard{
-			Label:     "Most boom-or-bust",
-			Value:     mostVolatile.ScoreStdDev,
-			ValueText: "pt std dev",
-			Owner:     mostVolatile.Owner,
-			Detail:    fmt.Sprintf("%.1f avg pts/week (%d games)", mostVolatile.AvgWeeklyScore, mostVolatile.Games),
+			Label:        "Most boom-or-bust",
+			Value:        mostVolatile.ScoreStdDev,
+			ValueDisplay: fmt.Sprintf("%.1f", mostVolatile.ScoreStdDev),
+			ValueText:    "pt std dev",
+			Owner:        mostVolatile.Owner,
+			Detail:       fmt.Sprintf("%.1f avg pts/week (%d games)", mostVolatile.AvgWeeklyScore, mostVolatile.Games),
 		})
 	}
 

@@ -2133,7 +2133,199 @@
 		display: block;
 		width: 100%;
 		height: auto;
-		min-width: 680px;
+	}
+
+	.enamel-chart-ticks-svg,
+	.enamel-chart-row-svg {
+		min-width: 520px;
+	}
+
+	.chart-sort-bar {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 10px 14px;
+	}
+
+	.chart-sort-label {
+		font-size: 12px;
+		font-weight: 700;
+		color: var(--ink-muted);
+		text-transform: uppercase;
+		letter-spacing: 0.05em;
+	}
+
+	.chart-sort-pills {
+		display: inline-flex;
+		flex-wrap: wrap;
+		gap: 6px;
+	}
+
+	.chart-sort-btn {
+		padding: 6px 11px;
+		min-height: 32px;
+		border-radius: 4px;
+		border: 1px solid var(--rule-strong);
+		background: var(--bg-page);
+		color: var(--ink-muted);
+		font-size: 12px;
+		font-weight: 700;
+		cursor: pointer;
+		transition: border-color 120ms ease, color 120ms ease, background-color 120ms ease;
+	}
+
+	.chart-sort-btn:hover {
+		color: #ffffff;
+		border-color: rgba(255, 255, 255, 0.36);
+	}
+
+	.chart-sort-btn[aria-pressed="true"] {
+		color: #000000;
+		background: var(--gold);
+		border-color: var(--gold);
+	}
+
+	.enamel-chart-grid {
+		min-width: 720px;
+	}
+
+	.enamel-chart-grid-head,
+	.enamel-chart-row {
+		display: grid;
+		grid-template-columns: 152px minmax(520px, 1fr) 76px;
+		align-items: center;
+	}
+
+	.enamel-chart-grid-head {
+		padding-bottom: 4px;
+		border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+	}
+
+	.enamel-chart-grid-head.is-foot {
+		padding-top: 4px;
+		padding-bottom: 0;
+		border-bottom: none;
+		border-top: 1px solid rgba(255, 255, 255, 0.14);
+	}
+
+	.enamel-chart-row {
+		border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+	}
+
+	.enamel-chart-row:last-child {
+		border-bottom: none;
+	}
+
+	.enamel-chart-row:hover {
+		background: rgba(255, 255, 255, 0.04);
+	}
+
+	.enamel-chart-owner-cell {
+		position: sticky;
+		left: 0;
+		z-index: 2;
+		background: var(--bg-sign);
+		padding: 0 10px 0 2px;
+		min-height: 32px;
+		display: flex;
+		align-items: center;
+		min-width: 0;
+	}
+
+	.enamel-chart-row:hover .enamel-chart-owner-cell {
+		background: #0d0e11;
+	}
+
+	.enamel-chart-owner-cell.is-head {
+		font-size: 11px;
+		font-weight: 700;
+		text-transform: uppercase;
+		letter-spacing: 0.06em;
+		color: var(--ink-subtle);
+		min-height: 22px;
+	}
+
+	.chart-owner-html-link {
+		display: block;
+		max-width: 100%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-size: 13px;
+		font-weight: 600;
+		line-height: 32px;
+	}
+
+	.enamel-chart-plot-cell {
+		min-width: 0;
+		display: flex;
+		align-items: center;
+	}
+
+	.enamel-chart-val-cell {
+		text-align: right;
+		font-size: 12px;
+		font-weight: 700;
+		white-space: nowrap;
+		padding-left: 8px;
+		padding-right: 2px;
+	}
+
+	.enamel-chart-val-cell.is-head {
+		font-size: 11px;
+		font-weight: 700;
+		text-transform: uppercase;
+		letter-spacing: 0.06em;
+		color: var(--ink-subtle);
+	}
+
+	.table-sort-btn {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		background: none;
+		border: none;
+		padding: 0;
+		color: inherit;
+		font: inherit;
+		text-transform: inherit;
+		letter-spacing: inherit;
+		cursor: pointer;
+	}
+
+	.table-sort-btn:hover {
+		color: #ffffff;
+	}
+
+	th[aria-sort="ascending"] .table-sort-btn,
+	th[aria-sort="descending"] .table-sort-btn {
+		color: var(--gold);
+	}
+
+	th[aria-sort="ascending"] .table-sort-btn::after,
+	th[aria-sort="descending"] .table-sort-btn::after {
+		content: "";
+		display: inline-block;
+		width: 0;
+		height: 0;
+		border-left: 3.5px solid transparent;
+		border-right: 3.5px solid transparent;
+	}
+
+	th[aria-sort="ascending"] .table-sort-btn::after {
+		border-bottom: 4.5px solid var(--gold);
+	}
+
+	th[aria-sort="descending"] .table-sort-btn::after {
+		border-top: 4.5px solid var(--gold);
+	}
+
+	.streak-span-sub {
+		font-size: 11px;
+		line-height: 1.25;
+		color: var(--ink-subtle);
+		font-weight: 400;
+		font-variant-numeric: tabular-nums;
 	}
 
 	.chart-owner-link {
@@ -2186,7 +2378,7 @@
 	}
 
 	.chart-bar-zero {
-		fill: rgba(255, 255, 255, 0.35);
+		fill: rgba(255, 255, 255, 0.45);
 	}
 
 	.chart-val-label {
@@ -2222,19 +2414,19 @@
 	}
 
 	.chart-connector.is-zero {
-		stroke: rgba(255, 255, 255, 0.35);
+		stroke: rgba(255, 255, 255, 0.45);
 	}
 
 	.chart-dot-actual {
 		fill: #ffffff;
 		stroke: #000000;
-		stroke-width: 1.8;
+		stroke-width: 1.4;
 	}
 
 	.chart-dot-allplay {
-		fill: #000000;
+		fill: none;
 		stroke: var(--gold);
-		stroke-width: 2.4;
+		stroke-width: 2.3;
 	}
 
 	/* Owner compare / rivalry visualizations */

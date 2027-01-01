@@ -110,6 +110,11 @@
 		});
 
 		if (opts.syncURL) {
+			var invalidNotice = root.querySelector("[data-stats-invalid-tab]");
+			if (invalidNotice) {
+				invalidNotice.textContent = "";
+				invalidNotice.classList.add("hidden");
+			}
 			try {
 				var url = new URL(window.location.href);
 				if (url.searchParams.get("tab") !== tabName) {
@@ -133,7 +138,7 @@
 		}
 	}
 
-	function readStatsTabFromURL(root) {
+	function readStatsTabInfoFromURL(root) {
 		try {
 			var params = new URLSearchParams(window.location.search);
 			var raw = params.get("tab");
@@ -141,14 +146,33 @@
 				var buttons = root.querySelectorAll("[data-stats-tab-button]");
 				for (var i = 0; i < buttons.length; i++) {
 					if (buttons[i].dataset.statsTabButton === raw) {
-						return raw;
+						return { tab: raw, invalid: null };
 					}
 				}
+				return { tab: root.dataset.defaultTab || "overview", invalid: raw };
 			}
 		} catch (e) {
 			// Ignore malformed URLs.
 		}
-		return root.dataset.defaultTab || "overview";
+		return { tab: root.dataset.defaultTab || "overview", invalid: null };
+	}
+
+	function readStatsTabFromURL(root) {
+		return readStatsTabInfoFromURL(root).tab;
+	}
+
+	function renderStatsInvalidTabNotice(root, invalidValue) {
+		var notice = root.querySelector("[data-stats-invalid-tab]");
+		if (!notice) {
+			return;
+		}
+		if (!invalidValue) {
+			notice.textContent = "";
+			notice.classList.add("hidden");
+			return;
+		}
+		notice.textContent = 'Unknown tab "' + invalidValue + '" — showing Overview instead.';
+		notice.classList.remove("hidden");
 	}
 
 	function syncCompareFormOptions(form) {
@@ -201,7 +225,122 @@
 		if (!root) {
 			return;
 		}
-		setActiveStatsTab(root, readStatsTabFromURL(root), { syncURL: false });
+		var info = readStatsTabInfoFromURL(root);
+		setActiveStatsTab(root, info.tab, { syncURL: false });
+		renderStatsInvalidTabNotice(root, info.invalid);
+	}
+
+	function sortChartRows(group, key) {
+		var attr = "sortLuck";
+		if (key === "allplay") {
+			attr = "sortAllplay";
+		} else if (key === "avg") {
+			attr = "sortAvg";
+		}
+		var containers = group.querySelectorAll("[data-chart-rows]");
+		containers.forEach(function (list) {
+			var rows = Array.prototype.slice.call(list.querySelectorAll("[data-chart-row]"));
+			rows.sort(function (a, b) {
+				var va = parseFloat(a.dataset[attr] || "0");
+				var vb = parseFloat(b.dataset[attr] || "0");
+				if (vb !== va) {
+					return vb - va;
+				}
+				var oa = a.dataset.owner || "";
+				var ob = b.dataset.owner || "";
+				return oa.localeCompare(ob);
+			});
+			rows.forEach(function (row) {
+				list.appendChild(row);
+			});
+		});
+	}
+
+	function initLuckChartSort(scope) {
+		var container = scope && scope.querySelectorAll ? scope : document;
+		var groups = container.querySelectorAll("[data-luck-charts-group]");
+		groups.forEach(function (group) {
+			if (group.dataset.luckSortBound === "true") {
+				return;
+			}
+			group.dataset.luckSortBound = "true";
+			var buttons = group.querySelectorAll("[data-luck-sort-btn]");
+			buttons.forEach(function (btn) {
+				btn.addEventListener("click", function () {
+					var key = btn.dataset.luckSortBtn || "luck";
+					buttons.forEach(function (b) {
+						b.setAttribute("aria-pressed", b === btn ? "true" : "false");
+					});
+					sortChartRows(group, key);
+				});
+			});
+		});
+	}
+
+	function initSortableTables(scope) {
+		var container = scope && scope.querySelectorAll ? scope : document;
+		var tables = container.querySelectorAll("[data-sortable-table]");
+		tables.forEach(function (table) {
+			if (table.dataset.sortBound === "true") {
+				return;
+			}
+			table.dataset.sortBound = "true";
+			var tbody = table.querySelector("tbody");
+			if (!tbody) {
+				return;
+			}
+			var buttons = table.querySelectorAll("thead [data-sort-col]");
+			buttons.forEach(function (btn) {
+				btn.addEventListener("click", function () {
+					var colIdx = parseInt(btn.dataset.sortCol || "0", 10);
+					var sortType = btn.dataset.sortType || "text";
+					var th = btn.closest("th");
+					var current = th ? th.getAttribute("aria-sort") : "none";
+					var nextDir;
+					if (current === "descending") {
+						nextDir = "ascending";
+					} else if (current === "ascending") {
+						nextDir = "descending";
+					} else {
+						nextDir = sortType === "num" ? "descending" : "ascending";
+					}
+					table.querySelectorAll("thead th[aria-sort]").forEach(function (header) {
+						header.setAttribute("aria-sort", header === th ? nextDir : "none");
+					});
+					var rows = Array.prototype.slice.call(tbody.querySelectorAll("tr"));
+					var mult = nextDir === "ascending" ? 1 : -1;
+					rows.sort(function (a, b) {
+						var ca = a.children[colIdx];
+						var cb = b.children[colIdx];
+						var va = ca ? (ca.dataset.sortVal || ca.textContent || "").trim() : "";
+						var vb = cb ? (cb.dataset.sortVal || cb.textContent || "").trim() : "";
+						if (sortType === "num") {
+							var na = parseFloat(va);
+							var nb = parseFloat(vb);
+							if (isNaN(na)) { na = -Infinity; }
+							if (isNaN(nb)) { nb = -Infinity; }
+							if (na !== nb) {
+								return (na - nb) * mult;
+							}
+						} else {
+							var cmp = va.localeCompare(vb);
+							if (cmp !== 0) {
+								return cmp * mult;
+							}
+						}
+						var oa = a.children[1] ? (a.children[1].textContent || "").trim() : "";
+						var ob = b.children[1] ? (b.children[1].textContent || "").trim() : "";
+						return oa.localeCompare(ob);
+					});
+					rows.forEach(function (row, idx) {
+						tbody.appendChild(row);
+						if (row.children[0]) {
+							row.children[0].textContent = String(idx + 1);
+						}
+					});
+				});
+			});
+		});
 	}
 
 	function setPillState(button, active) {
@@ -804,7 +943,9 @@
 			}
 			var statsRoot = document.getElementById("stats-tabs");
 			if (statsRoot) {
-				setActiveStatsTab(statsRoot, readStatsTabFromURL(statsRoot), { syncURL: false });
+				var statsInfo = readStatsTabInfoFromURL(statsRoot);
+				setActiveStatsTab(statsRoot, statsInfo.tab, { syncURL: false });
+				renderStatsInvalidTabNotice(statsRoot, statsInfo.invalid);
 			}
 		});
 
@@ -898,6 +1039,8 @@
 		bindGlobals();
 		initHeaderMenus(document);
 		initStatsTabs(document);
+		initLuckChartSort(document);
+		initSortableTables(document);
 		initCompareForms(document);
 		initDraftFilters(document);
 		initHomeTimeline(document);
@@ -922,10 +1065,24 @@
 		boot();
 	}
 
+	document.addEventListener("htmx:historyRestore", function () {
+		initHeaderMenus(document);
+		initStatsTabs(document);
+		initLuckChartSort(document);
+		initSortableTables(document);
+		initCompareForms(document);
+		initDraftFilters(document);
+		initHomeTimeline(document);
+		initScrollWraps(document);
+		revealActiveTabs(document);
+	});
+
 	document.addEventListener("htmx:afterSwap", function (event) {
 		var target = event.target || document;
 		initHeaderMenus(document);
 		initStatsTabs(target);
+		initLuckChartSort(target);
+		initSortableTables(target);
 		initCompareForms(target);
 		initDraftFilters(target);
 		initHomeTimeline(target);

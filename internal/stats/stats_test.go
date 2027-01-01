@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"math"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/Robert-litts/fantasy-football-archive/internal/db"
@@ -1136,6 +1137,71 @@ func TestBuildPageDataAllPlayLuckVolatilityAndStreaks(t *testing.T) {
 	}
 	if prof, ok := page.FindOwnerProfile("Robbed"); !ok || prof.LuckAndStreaks == nil || prof.LuckAndStreaks.AllPlayWins != 7 {
 		t.Fatalf("expected Robbed OwnerProfile.LuckAndStreaks populated, got %+v", prof.LuckAndStreaks)
+	}
+}
+
+func TestLuckHelpersTiesAndIncompleteMatchups(t *testing.T) {
+	if got := RoundLuckWins(-0.04); got != 0 {
+		t.Fatalf("RoundLuckWins(-0.04) = %v; want 0", got)
+	}
+	if got := FormatLuckWins(0.03); got != "0.0" {
+		t.Fatalf("FormatLuckWins(0.03) = %q; want 0.0", got)
+	}
+	if got := FormatLuckWins(0.05); got != "+0.1" {
+		t.Fatalf("FormatLuckWins(0.05) = %q; want +0.1", got)
+	}
+	if got := FormatLuckWins(-0.05); got != "-0.1" {
+		t.Fatalf("FormatLuckWins(-0.05) = %q; want -0.1", got)
+	}
+	if got := FormatRecordWithTies(5, 3, 0); got != "5–3" {
+		t.Fatalf("FormatRecordWithTies(5,3,0) = %q; want 5–3", got)
+	}
+	if got := FormatRecordWithTies(5, 3, 1); got != "5–3–1" {
+		t.Fatalf("FormatRecordWithTies(5,3,1) = %q; want 5–3–1", got)
+	}
+
+	page := BuildPageDataFromSeasons([]SeasonInput{
+		{
+			Year: 2025,
+			Teams: []TeamInput{
+				{Owner: "Alice"},
+				{Owner: "Bob"},
+				{Owner: "Carol"},
+				{Owner: "Dave"},
+			},
+			Matchups: []MatchupInput{
+				{Week: 1, HomePresent: true, AwayPresent: true, HomeOwner: "Alice", HomeScore: PointsFromWhole(100), AwayOwner: "Bob", AwayScore: PointsFromWhole(100)},
+				{Week: 1, HomePresent: true, AwayPresent: true, HomeOwner: "Carol", HomeScore: PointsFromWhole(120), AwayOwner: "Dave", AwayScore: PointsFromWhole(80)},
+				{Week: 2, HomePresent: true, AwayPresent: true, HomeOwner: "Alice", HomeScore: PointsFromWhole(110), AwayOwner: "Carol", AwayScore: PointsFromWhole(90)},
+				{Week: 2, HomePresent: true, AwayPresent: true, HomeOwner: "Bob", HomeScore: PointsFromWhole(115), AwayOwner: "Dave", AwayScore: PointsFromWhole(85)},
+				// Unplayed future matchup must not affect luck/streaks or add ties.
+				{Week: 3, HomePresent: true, AwayPresent: true, HomeOwner: "Alice", HomeScore: PointsFromWhole(0), AwayOwner: "Dave", AwayScore: PointsFromWhole(0), Incomplete: true},
+			},
+		},
+	}, nil)
+
+	byOwner := make(map[string]OwnerLuckAndStreaks, len(page.LuckAndStreaks))
+	for _, r := range page.LuckAndStreaks {
+		byOwner[r.Owner] = r
+	}
+	if alice := byOwner["Alice"]; alice.Games != 2 || alice.ActualTies != 1 {
+		t.Fatalf("Alice = %+v; want 2 completed games with 1 tie (incomplete game excluded)", alice)
+	}
+
+	var foundWinTie, foundTieRecord bool
+	for _, c := range page.LuckHighlightCards {
+		if c.Label == "Longest win streak" && strings.Contains(c.Detail, "tied with") {
+			foundWinTie = true
+		}
+		if (c.Label == "Luckiest schedule" || c.Label == "Unluckiest schedule") && strings.Contains(c.Detail, "–1 ") {
+			foundTieRecord = true
+		}
+	}
+	if !foundWinTie {
+		t.Fatalf("expected tied Longest win streak detail, got %+v", page.LuckHighlightCards)
+	}
+	if !foundTieRecord {
+		t.Fatalf("expected tie included in luck card record detail, got %+v", page.LuckHighlightCards)
 	}
 }
 

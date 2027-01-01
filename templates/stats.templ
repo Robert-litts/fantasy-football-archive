@@ -36,6 +36,30 @@ func statsNumber(value float64) string {
 	return strconv.FormatFloat(value, 'f', 2, 64)
 }
 
+func statsFixed(value float64, decimals int) string {
+	return strconv.FormatFloat(value, 'f', decimals, 64)
+}
+
+func statsActiveTab(pageData appstats.PageData) string {
+	switch pageData.ActiveTab {
+	case "overview", "regular-season", "playoffs", "head-to-head", "luck-streaks":
+		return pageData.ActiveTab
+	default:
+		return "overview"
+	}
+}
+
+func luckSign(v float64) int {
+	r := appstats.RoundLuckWins(v)
+	if r > 0 {
+		return 1
+	}
+	if r < 0 {
+		return -1
+	}
+	return 0
+}
+
 func statsPct(value float64) string {
 	return strconv.FormatFloat(value*100, 'f', 1, 64) + "%"
 }
@@ -89,16 +113,23 @@ templ Stats(pageData appstats.PageData) {
 			</div>
 		}
 
+		{{ activeTab := statsActiveTab(pageData) }}
 		<div id="stats-tabs" data-default-tab="overview" class="section-block space-y-8">
+			if pageData.InvalidTab != "" {
+				<div role="status" class="enamel-notice is-warning">
+					<p>Unknown tab "{ pageData.InvalidTab }" — showing Overview instead.</p>
+				</div>
+			}
+			<div class="enamel-notice is-warning hidden" role="status" data-stats-invalid-tab></div>
 			<div class="underline-tabs-bar">
 				<div class="hscroll-wrap" data-scroll-wrap>
 					<div class="hscroll" data-scroll-track>
 						<div class="underline-tabs" role="tablist" aria-label="Stats sections">
-							@StatsTabButton("overview", "Overview", true)
-							@StatsTabButton("regular-season", "Regular Season", false)
-							@StatsTabButton("playoffs", "Playoffs", false)
-							@StatsTabButton("head-to-head", "Head-to-Head", false)
-							@StatsTabButton("luck-streaks", "Luck & Streaks", false)
+							@StatsTabButton("overview", "Overview", activeTab == "overview")
+							@StatsTabButton("regular-season", "Regular Season", activeTab == "regular-season")
+							@StatsTabButton("playoffs", "Playoffs", activeTab == "playoffs")
+							@StatsTabButton("head-to-head", "Head-to-Head", activeTab == "head-to-head")
+							@StatsTabButton("luck-streaks", "Luck & Streaks", activeTab == "luck-streaks")
 						</div>
 					</div>
 					<span class="hscroll-fade-left" aria-hidden="true"></span>
@@ -106,7 +137,7 @@ templ Stats(pageData appstats.PageData) {
 				</div>
 			</div>
 
-			<div id="stats-panel-overview" data-stats-tab-panel="overview" role="tabpanel" class="space-y-8">
+			<div id="stats-panel-overview" data-stats-tab-panel="overview" role="tabpanel" aria-labelledby="stats-tab-overview" class={ "space-y-8", templ.KV("hidden", activeTab != "overview") }>
 				if len(pageData.HighlightCards) > 0 {
 					<section aria-label="League superlatives">
 						<div class="section-head">
@@ -148,7 +179,7 @@ templ Stats(pageData appstats.PageData) {
 				</div>
 			</div>
 
-			<div id="stats-panel-regular-season" data-stats-tab-panel="regular-season" role="tabpanel" class="hidden space-y-8">
+			<div id="stats-panel-regular-season" data-stats-tab-panel="regular-season" role="tabpanel" aria-labelledby="stats-tab-regular-season" class={ "space-y-8", templ.KV("hidden", activeTab != "regular-season") }>
 				<section aria-label="Regular season owner totals">
 					<div class="section-head">
 						<div>
@@ -167,7 +198,7 @@ templ Stats(pageData appstats.PageData) {
 				@StatsBestRegularSeasons(pageData.BestRegularSeasons)
 			</div>
 
-			<div id="stats-panel-playoffs" data-stats-tab-panel="playoffs" role="tabpanel" class="hidden space-y-8">
+			<div id="stats-panel-playoffs" data-stats-tab-panel="playoffs" role="tabpanel" aria-labelledby="stats-tab-playoffs" class={ "space-y-8", templ.KV("hidden", activeTab != "playoffs") }>
 				if len(pageData.PlayoffLore.Cards) > 0 || len(pageData.PlayoffLore.TrophyCase) > 0 || len(pageData.PlayoffLore.DefendingChamps) > 0 {
 					<section aria-label="Trophy case and playoff lore" class="space-y-6">
 						<div class="section-head">
@@ -276,7 +307,7 @@ templ Stats(pageData appstats.PageData) {
 				</section>
 			</div>
 
-			<div id="stats-panel-head-to-head" data-stats-tab-panel="head-to-head" role="tabpanel" class="hidden space-y-8">
+			<div id="stats-panel-head-to-head" data-stats-tab-panel="head-to-head" role="tabpanel" aria-labelledby="stats-tab-head-to-head" class={ "space-y-8", templ.KV("hidden", activeTab != "head-to-head") }>
 				<section aria-label="Head-to-head rivalries">
 					<div class="section-head">
 						<div>
@@ -353,7 +384,7 @@ templ Stats(pageData appstats.PageData) {
 				</section>
 			</div>
 
-			<div id="stats-panel-luck-streaks" data-stats-tab-panel="luck-streaks" role="tabpanel" class="hidden space-y-8">
+			<div id="stats-panel-luck-streaks" data-stats-tab-panel="luck-streaks" role="tabpanel" aria-labelledby="stats-tab-luck-streaks" class={ "space-y-8", templ.KV("hidden", activeTab != "luck-streaks") }>
 				if len(pageData.LuckAndStreaks) == 0 {
 					<div class="enamel-notice">No completed regular-season matchups available yet to calculate All-Play, luck, and streak records.</div>
 				} else {
@@ -373,12 +404,21 @@ templ Stats(pageData appstats.PageData) {
 						</section>
 					}
 
-					<div class="grid gap-8 xl:grid-cols-2 items-start">
+					<div class="space-y-8" data-luck-charts-group>
+						<div class="chart-sort-bar" role="group" aria-label="Sort luck and All-Play charts">
+							<span class="chart-sort-label">Sort charts by:</span>
+							<div class="chart-sort-pills">
+								<button type="button" class="chart-sort-btn" data-luck-sort-btn="luck" aria-pressed="true">Schedule luck</button>
+								<button type="button" class="chart-sort-btn" data-luck-sort-btn="allplay" aria-pressed="false">All-Play win %</button>
+								<button type="button" class="chart-sort-btn" data-luck-sort-btn="avg" aria-pressed="false">Avg / Wk</button>
+							</div>
+						</div>
+
 						<section class="min-w-0" aria-label="Schedule luck chart">
 							<div class="section-head">
 								<div>
 									<h2 class="section-title">Schedule luck (wins vs. expected)</h2>
-									<p class="section-sub">Actual wins minus expected wins from weekly All-Play scoring. Positive means a favorable schedule.</p>
+									<p class="section-sub">Actual wins minus expected wins from weekly All-Play scoring. Positive means a favorable schedule. Sorted by schedule luck by default.</p>
 								</div>
 							</div>
 							@StatsLuckBarChart(pageData.LuckAndStreaks)
@@ -388,7 +428,7 @@ templ Stats(pageData appstats.PageData) {
 							<div class="section-head">
 								<div>
 									<h2 class="section-title">Actual vs. All-Play win %</h2>
-									<p class="section-sub">Sorted by true weekly scoring strength (All-Play). Gold rings right of white dots signal robbed schedules.</p>
+									<p class="section-sub">Compares actual win % against weekly All-Play win %. Gold ring right of white dot means fewer actual wins than All-Play predicts.</p>
 								</div>
 							</div>
 							@StatsAllPlayDumbbellChart(pageData.LuckAndStreaks)
@@ -399,7 +439,7 @@ templ Stats(pageData appstats.PageData) {
 						<div class="section-head">
 							<div>
 								<h2 class="section-title">All-Play, luck &amp; streaks ledger</h2>
-								<p class="section-sub">Regular-season completed games only. Streak spans are shown on owner profiles.</p>
+								<p class="section-sub">Regular-season completed games only. Current streaks use W (win), L (loss), or T (tie). Click any column header to sort; full streak spans also appear on owner profiles.</p>
 							</div>
 						</div>
 						@StatsLuckAndStreaksTable(pageData.LuckAndStreaks)
@@ -412,63 +452,93 @@ templ Stats(pageData appstats.PageData) {
 
 templ StatsLuckBarChart(rows []appstats.OwnerLuckAndStreaks) {
 	{{ chart := buildLuckBarChart(rows) }}
-	<div class="enamel-chart-panel">
-		<div class="enamel-chart-legend" aria-hidden="true">
+	<div class="enamel-chart-panel" role="group" aria-label="Diverging bar chart of schedule luck in wins above or below expected">
+		<div class="enamel-chart-legend">
 			<span class="enamel-chart-legend-item">
-				<span class="enamel-chart-swatch is-unlucky"></span>
+				<span class="enamel-chart-swatch is-unlucky" aria-hidden="true"></span>
 				<span>Unlucky (fewer wins than expected)</span>
 			</span>
 			<span class="enamel-chart-legend-item">
-				<span class="enamel-chart-swatch is-lucky"></span>
+				<span class="enamel-chart-swatch is-lucky" aria-hidden="true"></span>
 				<span>Lucky (more wins than expected)</span>
 			</span>
 		</div>
-		<div class="hscroll-wrap" data-scroll-wrap>
+		<div class="hscroll-wrap has-sticky-rail" data-scroll-wrap>
 			<div class="hscroll" data-scroll-track>
-				<svg
-					class="enamel-chart-svg"
-					viewBox={ chart.ViewBox }
-					aria-label="Diverging bar chart of schedule luck in wins above or below expected"
-				>
-					for _, tick := range chart.Ticks {
-						<line class="chart-grid-line" x1={ tick.XStr } y1={ chart.PlotTopStr } x2={ tick.XStr } y2={ chart.PlotBottomStr } aria-hidden="true"></line>
-						<text class="chart-tick-label" x={ tick.XStr } y={ chart.TickYStr } text-anchor="middle">{ tick.Label }</text>
-					}
-					<line class="chart-zero-line" x1={ chart.ZeroXStr } y1={ chart.PlotTopStr } x2={ chart.ZeroXStr } y2={ chart.PlotBottomStr } aria-hidden="true"></line>
-					for _, row := range chart.Rows {
-						<g>
-							<title>{ row.Tooltip }</title>
-							<line class="chart-row-rule" x1="0" y1={ row.RowYStr } x2="760" y2={ row.RowYStr } aria-hidden="true"></line>
-							<a href={ templ.SafeURL(ownerProfileURL(row.Owner)) } class="chart-owner-link">
-								<title>{ row.Owner }</title>
-								<text class="chart-owner-label" x="4" y={ row.LabelYStr }>{ row.ShortOwner }</text>
-							</a>
-							<rect
-								class={
-									templ.KV("chart-bar-pos", row.IsPositive),
-									templ.KV("chart-bar-neg", !row.IsPositive && !row.IsZero),
-									templ.KV("chart-bar-zero", row.IsZero),
+				<div class="enamel-chart-grid">
+					<div class="enamel-chart-grid-head">
+						<div class="enamel-chart-owner-cell is-head">Owner</div>
+						<div class="enamel-chart-plot-cell">
+							<svg class="enamel-chart-svg enamel-chart-ticks-svg" viewBox={ chart.TickRowViewBox } aria-hidden="true">
+								for _, tick := range chart.Ticks {
+									<text class="chart-tick-label" x={ tick.XStr } y="14" text-anchor="middle">{ tick.Label }</text>
 								}
-								x={ row.BarXStr }
-								y={ row.BarYStr }
-								width={ row.BarWStr }
-								height="16"
-								rx="2"
-							></rect>
-							<text
-								class={
-									"chart-val-label",
-									templ.KV("is-pos", row.IsPositive),
-									templ.KV("is-neg", !row.IsPositive && !row.IsZero),
-									templ.KV("is-zero", row.IsZero),
-								}
-								x={ row.ValXStr }
-								y={ row.LabelYStr }
-								text-anchor={ row.ValAnchor }
-							>{ row.ValText }</text>
-						</g>
+							</svg>
+						</div>
+						<div class="enamel-chart-val-cell is-head">Wins</div>
+					</div>
+					<div data-chart-rows>
+						for _, row := range chart.Rows {
+							<div
+								class="enamel-chart-row"
+								data-chart-row
+								data-owner={ row.Owner }
+								data-sort-luck={ row.LuckSort }
+								data-sort-allplay={ row.AllPlaySort }
+								data-sort-avg={ row.AvgSort }
+							>
+								<div class="enamel-chart-owner-cell">
+									@OwnerProfileLink(row.Owner, "archive-link chart-owner-html-link")
+								</div>
+								<div class="enamel-chart-plot-cell" title={ row.Tooltip }>
+									<svg class="enamel-chart-svg enamel-chart-row-svg" viewBox={ chart.ViewBox } aria-hidden="true">
+										for _, tick := range chart.Ticks {
+											<line class="chart-grid-line" x1={ tick.XStr } y1="0" x2={ tick.XStr } y2="32"></line>
+										}
+										<line class="chart-zero-line" x1={ chart.ZeroXStr } y1="0" x2={ chart.ZeroXStr } y2="32"></line>
+										if row.IsZero {
+											<rect class="chart-bar-zero" x={ row.ZeroTickXStr } y="8" width="3" height="16" rx="1"></rect>
+										} else {
+											<rect
+												class={
+													templ.KV("chart-bar-pos", row.IsPositive),
+													templ.KV("chart-bar-neg", row.IsNegative),
+												}
+												x={ row.BarXStr }
+												y="8"
+												width={ row.BarWStr }
+												height="16"
+												rx="2"
+											></rect>
+										}
+									</svg>
+								</div>
+								<div class={
+									"enamel-chart-val-cell tabular-nums",
+									templ.KV("ink-positive", row.IsPositive),
+									templ.KV("ink-negative", row.IsNegative),
+									templ.KV("ink-muted", row.IsZero),
+								}>
+									<span>{ row.ValText }</span>
+									<span class="sr-only"> — { row.Tooltip }</span>
+								</div>
+							</div>
+						}
+					</div>
+					if chart.ShowBotTicks {
+						<div class="enamel-chart-grid-head is-foot">
+							<div class="enamel-chart-owner-cell is-head"></div>
+							<div class="enamel-chart-plot-cell">
+								<svg class="enamel-chart-svg enamel-chart-ticks-svg" viewBox={ chart.TickRowViewBox } aria-hidden="true">
+									for _, tick := range chart.Ticks {
+										<text class="chart-tick-label" x={ tick.XStr } y="14" text-anchor="middle">{ tick.Label }</text>
+									}
+								</svg>
+							</div>
+							<div class="enamel-chart-val-cell is-head"></div>
+						</div>
 					}
-				</svg>
+				</div>
 			</div>
 			<span class="hscroll-fade-left" aria-hidden="true"></span>
 			<span class="hscroll-fade-right" aria-hidden="true"></span>
@@ -479,64 +549,94 @@ templ StatsLuckBarChart(rows []appstats.OwnerLuckAndStreaks) {
 
 templ StatsAllPlayDumbbellChart(rows []appstats.OwnerLuckAndStreaks) {
 	{{ chart := buildAllPlayDumbbellChart(rows) }}
-	<div class="enamel-chart-panel">
-		<div class="enamel-chart-legend" aria-hidden="true">
+	<div class="enamel-chart-panel" role="group" aria-label="Dumbbell chart comparing actual win percentage to All-Play expected win percentage">
+		<div class="enamel-chart-legend">
 			<span class="enamel-chart-legend-item">
-				<span class="enamel-chart-swatch is-actual"></span>
+				<span class="enamel-chart-swatch is-actual" aria-hidden="true"></span>
 				<span>Actual win %</span>
 			</span>
 			<span class="enamel-chart-legend-item">
-				<span class="enamel-chart-swatch is-allplay"></span>
+				<span class="enamel-chart-swatch is-allplay" aria-hidden="true"></span>
 				<span>All-Play (expected) win %</span>
 			</span>
 		</div>
-		<div class="hscroll-wrap" data-scroll-wrap>
+		<div class="hscroll-wrap has-sticky-rail" data-scroll-wrap>
 			<div class="hscroll" data-scroll-track>
-				<svg
-					class="enamel-chart-svg"
-					viewBox={ chart.ViewBox }
-					aria-label="Dumbbell chart comparing actual win percentage to All-Play expected win percentage"
-				>
-					for _, tick := range chart.Ticks {
-						<line class="chart-grid-line" x1={ tick.XStr } y1={ chart.PlotTopStr } x2={ tick.XStr } y2={ chart.PlotBottomStr } aria-hidden="true"></line>
-						<text class="chart-tick-label" x={ tick.XStr } y={ chart.TickYStr } text-anchor="middle">{ tick.Label }</text>
-					}
-					for _, row := range chart.Rows {
-						<g>
-							<title>{ row.Tooltip }</title>
-							<line class="chart-row-rule" x1="0" y1={ row.RowYStr } x2="760" y2={ row.RowYStr } aria-hidden="true"></line>
-							<a href={ templ.SafeURL(ownerProfileURL(row.Owner)) } class="chart-owner-link">
-								<title>{ row.Owner }</title>
-								<text class="chart-owner-label" x="4" y={ row.LabelYStr }>{ row.ShortOwner }</text>
-							</a>
-							<line
-								class={
-									"chart-connector",
-									templ.KV("is-pos", row.IsLucky),
-									templ.KV("is-neg", !row.IsLucky && !row.IsNeutral),
-									templ.KV("is-zero", row.IsNeutral),
+				<div class="enamel-chart-grid">
+					<div class="enamel-chart-grid-head">
+						<div class="enamel-chart-owner-cell is-head">Owner</div>
+						<div class="enamel-chart-plot-cell">
+							<svg class="enamel-chart-svg enamel-chart-ticks-svg" viewBox={ chart.TickRowViewBox } aria-hidden="true">
+								for _, tick := range chart.Ticks {
+									<text class="chart-tick-label" x={ tick.XStr } y="14" text-anchor="middle">{ tick.Label }</text>
 								}
-								x1={ row.LineX1Str }
-								y1={ row.MidYStr }
-								x2={ row.LineX2Str }
-								y2={ row.MidYStr }
-							></line>
-							<circle class="chart-dot-allplay" cx={ row.AllPlayXStr } cy={ row.MidYStr } r="5"></circle>
-							<circle class="chart-dot-actual" cx={ row.ActualXStr } cy={ row.MidYStr } r="4.5"></circle>
-							<text
-								class={
-									"chart-val-label",
-									templ.KV("is-pos", row.IsLucky),
-									templ.KV("is-neg", !row.IsLucky && !row.IsNeutral),
-									templ.KV("is-zero", row.IsNeutral),
-								}
-								x={ row.GapXStr }
-								y={ row.LabelYStr }
-								text-anchor="start"
-							>{ row.GapText }</text>
-						</g>
+							</svg>
+						</div>
+						<div class="enamel-chart-val-cell is-head">Δ pp</div>
+					</div>
+					<div data-chart-rows>
+						for _, row := range chart.Rows {
+							<div
+								class="enamel-chart-row"
+								data-chart-row
+								data-owner={ row.Owner }
+								data-sort-luck={ row.LuckSort }
+								data-sort-allplay={ row.AllPlaySort }
+								data-sort-avg={ row.AvgSort }
+							>
+								<div class="enamel-chart-owner-cell">
+									@OwnerProfileLink(row.Owner, "archive-link chart-owner-html-link")
+								</div>
+								<div class="enamel-chart-plot-cell" title={ row.Tooltip }>
+									<svg class="enamel-chart-svg enamel-chart-row-svg" viewBox={ chart.ViewBox } aria-hidden="true">
+										for _, tick := range chart.Ticks {
+											<line class="chart-grid-line" x1={ tick.XStr } y1="0" x2={ tick.XStr } y2="32"></line>
+										}
+										if chart.HasFiftyLine {
+											<line class="chart-zero-line" x1={ chart.FiftyXStr } y1="0" x2={ chart.FiftyXStr } y2="32"></line>
+										}
+										<line
+											class={
+												"chart-connector",
+												templ.KV("is-pos", row.IsLucky),
+												templ.KV("is-neg", row.IsNegative),
+												templ.KV("is-zero", row.IsNeutral),
+											}
+											x1={ row.LineX1Str }
+											y1="16"
+											x2={ row.LineX2Str }
+											y2="16"
+										></line>
+										<circle class="chart-dot-actual" cx={ row.ActualXStr } cy="16" r="3.8"></circle>
+										<circle class="chart-dot-allplay" cx={ row.AllPlayXStr } cy="16" r="6.2"></circle>
+									</svg>
+								</div>
+								<div class={
+									"enamel-chart-val-cell tabular-nums",
+									templ.KV("ink-positive", row.IsLucky),
+									templ.KV("ink-negative", row.IsNegative),
+									templ.KV("ink-muted", row.IsNeutral),
+								}>
+									<span>{ row.GapText }</span>
+									<span class="sr-only"> — { row.Tooltip }</span>
+								</div>
+							</div>
+						}
+					</div>
+					if chart.ShowBotTicks {
+						<div class="enamel-chart-grid-head is-foot">
+							<div class="enamel-chart-owner-cell is-head"></div>
+							<div class="enamel-chart-plot-cell">
+								<svg class="enamel-chart-svg enamel-chart-ticks-svg" viewBox={ chart.TickRowViewBox } aria-hidden="true">
+									for _, tick := range chart.Ticks {
+										<text class="chart-tick-label" x={ tick.XStr } y="14" text-anchor="middle">{ tick.Label }</text>
+									}
+								</svg>
+							</div>
+							<div class="enamel-chart-val-cell is-head"></div>
+						</div>
 					}
-				</svg>
+				</div>
 			</div>
 			<span class="hscroll-fade-left" aria-hidden="true"></span>
 			<span class="hscroll-fade-right" aria-hidden="true"></span>
@@ -546,47 +646,78 @@ templ StatsAllPlayDumbbellChart(rows []appstats.OwnerLuckAndStreaks) {
 }
 
 templ StatsLuckAndStreaksTable(rows []appstats.OwnerLuckAndStreaks) {
-	<div class="hscroll-wrap" data-scroll-wrap>
+	<div class="hscroll-wrap has-sticky-rail" data-scroll-wrap>
 		<div class="hscroll" data-scroll-track>
-			<table class="ledger-table is-compact">
+			<table class="ledger-table is-compact" data-sortable-table>
 				<thead>
 					<tr>
 						<th scope="col" class="num-col">#</th>
-						<th scope="col">Owner</th>
-						<th scope="col" class="num-col">Games</th>
-						<th scope="col" class="num-col">Actual</th>
-						<th scope="col" class="num-col">All-Play</th>
-						<th scope="col" class="num-col">Exp. W</th>
-						<th scope="col" class="num-col">Luck</th>
-						<th scope="col" class="num-col">Best W</th>
-						<th scope="col" class="num-col">Worst L</th>
+						<th scope="col" class="sticky-col" aria-sort="none">
+							<button type="button" class="table-sort-btn" data-sort-col="1" data-sort-type="text">Owner</button>
+						</th>
+						<th scope="col" class="num-col" aria-sort="none">
+							<button type="button" class="table-sort-btn" data-sort-col="2" data-sort-type="num">Games</button>
+						</th>
+						<th scope="col" class="num-col" aria-sort="none">
+							<button type="button" class="table-sort-btn" data-sort-col="3" data-sort-type="num">Actual</button>
+						</th>
+						<th scope="col" class="num-col" aria-sort="none">
+							<button type="button" class="table-sort-btn" data-sort-col="4" data-sort-type="num">All-Play</button>
+						</th>
+						<th scope="col" class="num-col" aria-sort="none">
+							<button type="button" class="table-sort-btn" data-sort-col="5" data-sort-type="num">Exp. W</button>
+						</th>
+						<th scope="col" class="num-col" aria-sort="descending">
+							<button type="button" class="table-sort-btn" data-sort-col="6" data-sort-type="num">Luck</button>
+						</th>
+						<th scope="col" class="num-col" aria-sort="none">
+							<button type="button" class="table-sort-btn" data-sort-col="7" data-sort-type="num">Win Strk</button>
+						</th>
+						<th scope="col" class="num-col" aria-sort="none">
+							<button type="button" class="table-sort-btn" data-sort-col="8" data-sort-type="num">Loss Strk</button>
+						</th>
 						<th scope="col" class="num-col">Curr</th>
-						<th scope="col" class="num-col">Avg / Wk</th>
-						<th scope="col" class="num-col">Std Dev</th>
+						<th scope="col" class="num-col" aria-sort="none">
+							<button type="button" class="table-sort-btn" data-sort-col="10" data-sort-type="num">Avg / Wk</button>
+						</th>
+						<th scope="col" class="num-col" aria-sort="none">
+							<button type="button" class="table-sort-btn" data-sort-col="11" data-sort-type="num">Std Dev</button>
+						</th>
 					</tr>
 				</thead>
 				<tbody>
 					for _, row := range rows {
+						{{ sign := luckSign(row.LuckWins) }}
 						<tr>
 							<td class="num-col ink-muted">{ strconv.Itoa(row.Rank) }</td>
-							<td class="whitespace-nowrap">
+							<th scope="row" class="sticky-col whitespace-nowrap font-normal" data-sort-val={ row.Owner }>
 								@OwnerProfileLink(row.Owner, "archive-link")
-							</td>
-							<td class="num-col">{ strconv.Itoa(row.Games) }</td>
-							<td class="num-col whitespace-nowrap">{ statsRecordLine(row.ActualWins, row.ActualLosses, row.ActualTies) }</td>
-							<td class="num-col whitespace-nowrap ink-muted">{ statsRecordLine(row.AllPlayWins, row.AllPlayLosses, row.AllPlayTies) }</td>
-							<td class="num-col ink-muted">{ statsNumber(row.ExpectedWins) }</td>
+							</th>
+							<td class="num-col" data-sort-val={ strconv.Itoa(row.Games) }>{ strconv.Itoa(row.Games) }</td>
+							<td class="num-col whitespace-nowrap" data-sort-val={ statsFixed(row.ActualWinPct, 6) }>{ statsRecordLine(row.ActualWins, row.ActualLosses, row.ActualTies) }</td>
+							<td class="num-col whitespace-nowrap ink-muted" data-sort-val={ statsFixed(row.AllPlayWinPct, 6) }>{ statsRecordLine(row.AllPlayWins, row.AllPlayLosses, row.AllPlayTies) }</td>
+							<td class="num-col ink-muted" data-sort-val={ statsFixed(row.ExpectedWins, 4) }>{ statsFixed(row.ExpectedWins, 1) }</td>
 							<td class={
 								"num-col font-semibold whitespace-nowrap",
-								templ.KV("ink-positive", row.LuckWins > 0.05),
-								templ.KV("ink-negative", row.LuckWins < -0.05),
-								templ.KV("ink-muted", row.LuckWins >= -0.05 && row.LuckWins <= 0.05),
-							}>{ formatLuckDelta(row.LuckWins) }</td>
-							<td class="num-col ink-positive" title={ formatStreakTooltip(row.LongestWinStreak) }>{ formatStreakShort(row.LongestWinStreak) }</td>
-							<td class="num-col ink-negative" title={ formatStreakTooltip(row.LongestLossStreak) }>{ formatStreakShort(row.LongestLossStreak) }</td>
-							<td class="num-col ink-muted">{ formatCurrentStreak(row.CurrentStreakType, row.CurrentStreakLen) }</td>
-							<td class="num-col">{ statsNumber(row.AvgWeeklyScore) }</td>
-							<td class="num-col ink-muted">{ statsNumber(row.ScoreStdDev) }</td>
+								templ.KV("ink-positive", sign > 0),
+								templ.KV("ink-negative", sign < 0),
+								templ.KV("ink-muted", sign == 0),
+							} data-sort-val={ statsFixed(row.LuckWins, 4) }>{ formatLuckDelta(row.LuckWins) }</td>
+							<td class="num-col whitespace-nowrap" data-sort-val={ strconv.Itoa(row.LongestWinStreak.Length) }>
+								<span class="ink-positive font-semibold">{ formatStreakShort(row.LongestWinStreak) }</span>
+								if row.LongestWinStreak.Length > 0 {
+									<div class="streak-span-sub">{ formatStreakTooltip(row.LongestWinStreak) }</div>
+								}
+							</td>
+							<td class="num-col whitespace-nowrap" data-sort-val={ strconv.Itoa(row.LongestLossStreak.Length) }>
+								<span class="ink-negative font-semibold">{ formatStreakShort(row.LongestLossStreak) }</span>
+								if row.LongestLossStreak.Length > 0 {
+									<div class="streak-span-sub">{ formatStreakTooltip(row.LongestLossStreak) }</div>
+								}
+							</td>
+							<td class="num-col ink-muted whitespace-nowrap">{ formatCurrentStreak(row.CurrentStreakType, row.CurrentStreakLen) }</td>
+							<td class="num-col" data-sort-val={ statsFixed(row.AvgWeeklyScore, 4) }>{ statsFixed(row.AvgWeeklyScore, 1) }</td>
+							<td class="num-col ink-muted" data-sort-val={ statsFixed(row.ScoreStdDev, 4) }>{ statsFixed(row.ScoreStdDev, 1) }</td>
 						</tr>
 					}
 				</tbody>
@@ -601,6 +732,7 @@ templ StatsLuckAndStreaksTable(rows []appstats.OwnerLuckAndStreaks) {
 templ StatsTabButton(value string, label string, isDefault bool) {
 	<button
 		type="button"
+		id={ "stats-tab-" + value }
 		class="underline-tab"
 		data-stats-tab-button={ value }
 		role="tab"
@@ -898,7 +1030,11 @@ templ StatsHighlightCardEx(card appstats.HighlightCard, showOwner bool) {
 	<article class="superlative-card">
 		<p class="superlative-label">{ card.Label }</p>
 		<div class="superlative-num-line">
-			<span class="superlative-num">{ statsNumber(card.Value) }</span>
+			if card.ValueDisplay != "" {
+				<span class="superlative-num">{ card.ValueDisplay }</span>
+			} else {
+				<span class="superlative-num">{ statsNumber(card.Value) }</span>
+			}
 			if card.ValueText != "" {
 				<span class="superlative-unit">{ card.ValueText }</span>
 			}
