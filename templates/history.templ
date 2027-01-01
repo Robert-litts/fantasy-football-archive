@@ -9,9 +9,14 @@ import (
 templ SeasonResults(page archive.SeasonResultList) {
 	{{ leaders := buildTrophyLeaders(page.Seasons) }}
 	{{ descSeasons := sortSeasonsDesc(page.Seasons) }}
+	{{ reigningSeason := latestCompletedSeason(descSeasons) }}
+	{{ defaultSeason := reigningSeason }}
+	if defaultSeason == 0 && len(descSeasons) > 0 {
+		{{ defaultSeason = descSeasons[0].Season }}
+	}
 	{{ latestStr := "" }}
-	if len(descSeasons) > 0 {
-		{{ latestStr = strconv.Itoa(int(descSeasons[0].Season)) }}
+	if defaultSeason > 0 {
+		{{ latestStr = strconv.Itoa(int(defaultSeason)) }}
 	}
 	if page.SleeperMessage != "" {
 		<div class="season-notice" role="status">
@@ -26,11 +31,11 @@ templ SeasonResults(page archive.SeasonResultList) {
 	</div>
 	<section class="record-spread">
 		<div class="final-col">
-			for i, season := range descSeasons {
+			for _, season := range descSeasons {
 				{{ yrStr := strconv.Itoa(int(season.Season)) }}
 				{{ leagueKey := archiveLeagueKey(season.Provider, season.LeagueID) }}
 				<article
-					class={ finalPanelClass(i == 0) }
+					class={ finalPanelClass(season.Season == defaultSeason) }
 					data-season-panel={ yrStr }
 					data-summary={ formatSeasonSummary(season) }
 				>
@@ -41,14 +46,24 @@ templ SeasonResults(page archive.SeasonResultList) {
 									<span class={ "era-dot", templ.KV("is-sleeper", season.Provider == archive.ProviderSleeper), templ.KV("is-espn", season.Provider != archive.ProviderSleeper) } aria-hidden="true"></span>
 									<span class="final-year">{ yrStr }</span>
 								</span>
-								<span class="final-heading-text">Championship Final</span>
+								if season.InProgress {
+									<span class="final-heading-text">Season</span>
+								} else {
+									<span class="final-heading-text">Championship Final</span>
+								}
 							</h2>
-							if i == 0 {
+							if season.InProgress {
+								<span class="live-tag">In Progress</span>
+							} else if season.Season == reigningSeason && reigningSeason > 0 {
 								<span class="reigning-tag">Reigning</span>
 							}
 						</div>
 						<div class="final-meta">
-							if season.FinalWeek > 0 {
+							if season.InProgress {
+								if season.CurrentWeek > 0 {
+									<span>Week { strconv.Itoa(int(season.CurrentWeek)) } · </span>
+								}
+							} else if season.FinalWeek > 0 {
 								<span>Week { strconv.Itoa(int(season.FinalWeek)) } · </span>
 							}
 							<span>{ providerTitleLabel(season.Provider) }</span>
@@ -57,7 +72,63 @@ templ SeasonResults(page archive.SeasonResultList) {
 							}
 						</div>
 					</div>
-					<div class="scoreboard">
+					if season.InProgress {
+						<div class="scoreboard">
+							<div class="score-row">
+								<div class="team-col">
+									<div class="team-name-line">
+										<span class="team-winner">{ inProgressStatusLabel(season) }</span>
+									</div>
+									<div class="team-sub">
+										Champion and final standings will be recorded once Sleeper marks the { yrStr } season complete.
+									</div>
+								</div>
+							</div>
+							if season.LastCompletedWeek > 0 {
+								<div class="score-row">
+									<div class="team-col">
+										<div class="team-name-line">
+											<a
+												href={ templ.SafeURL(leagueMatchupsURL(leagueKey) + "&week=" + strconv.Itoa(int(season.LastCompletedWeek))) }
+												hx-get={ leagueMatchupsURL(leagueKey) + "&week=" + strconv.Itoa(int(season.LastCompletedWeek)) }
+												hx-target="#app-main"
+												hx-swap="innerHTML"
+												hx-push-url="true"
+												class="team-link team-runner"
+											>{ completedWeeksLinkLabel(season) }</a>
+											<span class="runner-tag">Final</span>
+										</div>
+										<div class="team-sub">
+											Included in all-time stats and owner records.
+										</div>
+									</div>
+								</div>
+							}
+							if season.CurrentWeek > 0 || upcomingWeeksRangeLabel(season) != "" {
+								<div class="score-row">
+									<div class="team-col">
+										<div class="team-name-line">
+											if season.CurrentWeek > 0 {
+												<a
+													href={ templ.SafeURL(leagueMatchupsURL(leagueKey) + "&week=" + strconv.Itoa(int(season.CurrentWeek))) }
+													hx-get={ leagueMatchupsURL(leagueKey) + "&week=" + strconv.Itoa(int(season.CurrentWeek)) }
+													hx-target="#app-main"
+													hx-swap="innerHTML"
+													hx-push-url="true"
+													class="team-link team-runner"
+												>Week { strconv.Itoa(int(season.CurrentWeek)) }</a>
+												<span class="live-tag">In Progress</span>
+											}
+											if upcomingWeeksRangeLabel(season) != "" {
+												<span class="runner-tag">{ upcomingWeeksRangeLabel(season) }</span>
+											}
+										</div>
+									</div>
+								</div>
+							}
+						</div>
+					} else {
+						<div class="scoreboard">
 						<div class="score-row">
 							<div class="team-col">
 								<div class="team-name-line">
@@ -176,6 +247,7 @@ templ SeasonResults(page archive.SeasonResultList) {
 								</span>
 							}
 						</div>
+					}
 					}
 					if season.LeagueID > 0 && season.Provider != "" {
 						<nav class="scoped-bar" aria-label={ yrStr + " season pages" }>

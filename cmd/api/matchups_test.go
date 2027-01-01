@@ -886,3 +886,73 @@ func (s matchupsLineupsFullSleeperStub) ListRosterEntriesByLeagueWeekAndRoster(c
 func sqlNullInt32(v int32) sql.NullInt32 {
 	return sql.NullInt32{Int32: v, Valid: true}
 }
+
+func TestBuildMatchupsPageDataHandlesInProgressSeason(t *testing.T) {
+	sleeper := matchupsLineupsFullSleeperStub{
+		teams: []sleeperdb.Team{
+			{RosterID: 1, TeamName: "Seed One", FinalStanding: 1},
+			{RosterID: 2, TeamName: "Seed Two", FinalStanding: 2},
+		},
+		matchups: []sleeperdb.Matchup{
+			{Week: 14, MatchupID: 1, RosterID: 1, OpponentRosterID: sqlNullInt32(2), Points: "120.00", IsPlayoff: false, MatchupType: "REGULAR"},
+			{Week: 14, MatchupID: 1, RosterID: 2, OpponentRosterID: sqlNullInt32(1), Points: "100.00", IsPlayoff: false, MatchupType: "REGULAR"},
+			{Week: 15, MatchupID: 1, RosterID: 1, OpponentRosterID: sqlNullInt32(2), Points: "12.00", IsPlayoff: true, MatchupType: "WINNERS_BRACKET"},
+			{Week: 15, MatchupID: 1, RosterID: 2, OpponentRosterID: sqlNullInt32(1), Points: "18.00", IsPlayoff: true, MatchupType: "WINNERS_BRACKET"},
+		},
+		brackets: []sleeperdb.PlayoffBracketMatchup{
+			{BracketType: "WINNERS_BRACKET", RoundNum: 1, MatchupID: 1, Placement: sqlNullInt32(1), Slot1RosterID: sqlNullInt32(1), Slot2RosterID: sqlNullInt32(2), WinnerRosterID: sqlNullInt32(2), LoserRosterID: sqlNullInt32(1)},
+		},
+	}
+
+	page, err := buildMatchupsPageData(
+		context.Background(),
+		matchupsArchiveStub{
+			leagueList: archive.LeagueList{
+				Leagues: []archive.LeagueSummary{{
+					Provider:          archive.ProviderSleeper,
+					ID:                5001,
+					Season:            2026,
+					Name:              "Main 2026",
+					Status:            "in_season",
+					InProgress:        true,
+					LastCompletedWeek: 14,
+					CurrentWeek:       15,
+					TotalWeeks:        17,
+				}},
+				SleeperAvailable: true,
+			},
+		},
+		nil,
+		sleeper,
+		sleeper,
+		sleeper,
+		"sleeper:5001",
+		0,
+	)
+	if err != nil {
+		t.Fatalf("buildMatchupsPageData: %v", err)
+	}
+	if page.ActiveWeek != 15 {
+		t.Fatalf("ActiveWeek = %d; want 15 (current live week)", page.ActiveWeek)
+	}
+	for _, m := range page.Matchups {
+		if m.IsChampionship {
+			t.Fatalf("in-progress matchup should not be marked IsChampionship: %+v", m)
+		}
+		if m.Week == 15 && (!m.IsInProgress || m.HomeWinner || m.AwayWinner) {
+			t.Fatalf("live week 15 matchup should be IsInProgress with no winners: %+v", m)
+		}
+	}
+	if len(page.Weeks) != 4 {
+		t.Fatalf("len(Weeks) = %d; want 4 (14, 15, 16, 17): %+v", len(page.Weeks), page.Weeks)
+	}
+	if !page.Weeks[1].IsInProgress || !page.Weeks[2].IsUpcoming || !page.Weeks[3].IsUpcoming {
+		t.Fatalf("unexpected week tab statuses: %+v", page.Weeks)
+	}
+	if len(page.Brackets.Winners) == 1 && len(page.Brackets.Winners[0].Matchups) == 1 {
+		card := page.Brackets.Winners[0].Matchups[0]
+		if card.Slot1Winner || card.Slot2Winner {
+			t.Fatalf("in-progress championship bracket card should not mark a winner: %+v", card)
+		}
+	}
+}

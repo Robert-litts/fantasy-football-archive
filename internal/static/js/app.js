@@ -379,7 +379,15 @@
 		}
 	}
 
-	function readSeasonFromURL(years) {
+	function defaultHomeSeason(root, years) {
+		if (root && root.dataset && root.dataset.defaultSeason && years.indexOf(root.dataset.defaultSeason) !== -1) {
+			return root.dataset.defaultSeason;
+		}
+		return years[years.length - 1] || "";
+	}
+
+	function readSeasonFromURL(root, years) {
+		var fallback = defaultHomeSeason(root, years);
 		try {
 			var params = new URLSearchParams(window.location.search);
 			if (params.has("season")) {
@@ -387,12 +395,12 @@
 				if (raw && years.indexOf(raw) !== -1) {
 					return { year: raw, invalid: null };
 				}
-				return { year: years[years.length - 1] || "", invalid: raw };
+				return { year: fallback, invalid: raw };
 			}
 		} catch (e) {
 			// Ignore malformed location URLs.
 		}
-		return { year: years[years.length - 1] || "", invalid: null };
+		return { year: fallback, invalid: null };
 	}
 
 	function writeSeasonToURL(yr, push) {
@@ -456,7 +464,7 @@
 
 		var oldIdx = years.indexOf(currentHomeSeason);
 		if (years.indexOf(yr) === -1) {
-			yr = years[years.length - 1];
+			yr = defaultHomeSeason(root, years);
 		}
 		var newIdx = years.indexOf(yr);
 		var dir = oldIdx === -1 || newIdx === oldIdx ? "" : (newIdx > oldIdx ? "fwd" : "back");
@@ -562,7 +570,7 @@
 		initScrollWraps(root);
 
 		var years = getHomeYears(root);
-		var initRes = readSeasonFromURL(years);
+		var initRes = readSeasonFromURL(root, years);
 		currentHomeSeason = initRes.year;
 		// Preserve invalid ?season= URL on initial load so visitors can see or edit typos.
 		selectHomeSeason(root, currentHomeSeason, {
@@ -734,7 +742,7 @@
 		window.addEventListener("popstate", function () {
 			var root = getHomeRoot();
 			if (root) {
-				var res = readSeasonFromURL(getHomeYears(root));
+				var res = readSeasonFromURL(root, getHomeYears(root));
 				selectHomeSeason(root, res.year, {
 					announce: res.invalid === null,
 					syncURL: false,

@@ -176,13 +176,24 @@ func TestNormalizeSleeperTeamRow(t *testing.T) {
 		PointsFor:     "1600.75",
 		PointsAgainst: "1201.25",
 		FinalStanding: 1,
-	})
+	}, false)
 
 	if got.OwnerLabel != "Jordan" {
 		t.Fatalf("OwnerLabel = %q, want Jordan", got.OwnerLabel)
 	}
 	if got.TeamLabel != "Sunday Funday" {
 		t.Fatalf("TeamLabel = %q, want Sunday Funday", got.TeamLabel)
+	}
+
+	inProg := normalizeSleeperTeamRow(sleeperdb.Team{
+		RosterID:      7,
+		DisplayName:   sqlNullString("Jordan"),
+		TeamName:      "Sunday Funday",
+		Standing:      3,
+		FinalStanding: 1, // stale standing should be suppressed
+	}, true)
+	if !inProg.InProgress || inProg.Standing != 3 || inProg.FinalStanding != 0 {
+		t.Fatalf("inProg = %+v; want InProgress=true Standing=3 FinalStanding=0", inProg)
 	}
 	if got.PointsFor != "1600.75" || got.PointsAgainst != "1201.25" {
 		t.Fatalf("points = %#v, want original string values", got)

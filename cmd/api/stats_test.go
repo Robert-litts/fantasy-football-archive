@@ -569,3 +569,81 @@ func TestBuildStatsPageDataFallsBackToSleeperDisplayNameOrUsername(t *testing.T)
 		t.Fatalf("PatS HeadToHead = %#v; want opponent user_only", prof.HeadToHead)
 	}
 }
+
+func TestBuildStatsPageDataIncludesOnlyCompletedWeeksForInProgressSeason(t *testing.T) {
+	sleeper := statsSleeperCombinedStub{
+		teams: map[int64][]sleeperdb.Team{
+			4001: {
+				// Stale final standings and inflated mid-week roster totals should be ignored.
+				{LeagueID: 4001, RosterID: 1, OwnerID: "u1", DisplayName: sqlNullString("Alice"), TeamName: "Aces", Wins: 10, Losses: 0, PointsFor: "9999.00", PointsAgainst: "9999.00", FinalStanding: 1},
+				{LeagueID: 4001, RosterID: 2, OwnerID: "u2", DisplayName: sqlNullString("Bob"), TeamName: "Bears", Wins: 0, Losses: 10, PointsFor: "9999.00", PointsAgainst: "9999.00", FinalStanding: 2},
+			},
+		},
+		matchups: map[int64][]sleeperdb.Matchup{
+			4001: {
+				// Week 14 (completed regular season)
+				{LeagueID: 4001, Week: 14, MatchupID: 1, RosterID: 1, OpponentRosterID: sqlNullInt32(2), Points: "120.00", IsPlayoff: false, MatchupType: "REGULAR"},
+				{LeagueID: 4001, Week: 14, MatchupID: 1, RosterID: 2, OpponentRosterID: sqlNullInt32(1), Points: "100.00", IsPlayoff: false, MatchupType: "REGULAR"},
+				// Week 17 (live in progress — partial low scores must be excluded!)
+				{LeagueID: 4001, Week: 17, MatchupID: 1, RosterID: 1, OpponentRosterID: sqlNullInt32(2), Points: "12.50", IsPlayoff: true, MatchupType: "WINNERS_BRACKET"},
+				{LeagueID: 4001, Week: 17, MatchupID: 1, RosterID: 2, OpponentRosterID: sqlNullInt32(1), Points: "18.00", IsPlayoff: true, MatchupType: "WINNERS_BRACKET"},
+			},
+		},
+		brackets: map[int64][]sleeperdb.PlayoffBracketMatchup{
+			4001: {
+				{LeagueID: 4001, BracketType: "WINNERS_BRACKET", Placement: sqlNullInt32(1), Slot1RosterID: sqlNullInt32(1), Slot2RosterID: sqlNullInt32(2), WinnerRosterID: sqlNullInt32(2), LoserRosterID: sqlNullInt32(1)},
+			},
+		},
+	}
+
+	page, err := buildStatsPageData(
+		context.Background(),
+		statsArchiveStub{
+			leagueList: archive.LeagueList{
+				Leagues: []archive.LeagueSummary{{
+					Provider:          archive.ProviderSleeper,
+					ID:                4001,
+					Season:            2026,
+					Name:              "Sleeper 2026",
+					Status:            "in_season",
+					InProgress:        true,
+					LastCompletedWeek: 16,
+					CurrentWeek:       17,
+					TotalWeeks:        17,
+				}},
+				SleeperAvailable: true,
+			},
+		},
+		statsESPNStub{},
+		sleeper,
+		sleeper,
+		sleeper,
+		nil,
+	)
+	if err != nil {
+		t.Fatalf("buildStatsPageData: %v", err)
+	}
+
+	if len(page.Champions) != 0 {
+		t.Fatalf("expected 0 champions for in-progress season, got %+v", page.Champions)
+	}
+	if page.MatchupCount != 1 {
+		t.Fatalf("MatchupCount = %d; want 1 (completed week 14 only)", page.MatchupCount)
+	}
+	alice := requireStatsOwnerTotal(t, page.OwnerTotals, "Alice")
+	if alice.Wins != 1 || alice.Losses != 0 || alice.Titles != 0 || alice.PointsFor.String() != "120" {
+		t.Fatalf("Alice totals = %+v; want 1-0, 0 titles, 120 PF from completed regular-season matchup", alice)
+	}
+	bob := requireStatsOwnerTotal(t, page.OwnerTotals, "Bob")
+	if bob.Wins != 0 || bob.Losses != 1 || bob.Titles != 0 || bob.PointsFor.String() != "100" {
+		t.Fatalf("Bob totals = %+v; want 0-1, 0 titles, 100 PF from completed regular-season matchup", bob)
+	}
+	for _, card := range page.HighlightCards {
+		if card.Label == "Lowest weekly score" && card.Value < 100 {
+			t.Fatalf("live week 17 score leaked into Lowest weekly score: %+v", card)
+		}
+	}
+	if prof, ok := page.FindOwnerProfile("Alice"); !ok || len(prof.Seasons) != 1 || !prof.Seasons[0].InProgress || prof.Seasons[0].FinalStanding != 0 {
+		t.Fatalf("expected Alice 2026 season marked InProgress with FinalStanding=0, got %+v", prof.Seasons)
+	}
+}

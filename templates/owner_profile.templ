@@ -257,9 +257,15 @@ templ OwnerProfile(profile appstats.OwnerProfile, pageData appstats.PageData) {
 									</td>
 									<td class="num-col owner-season-cell-finish">
 										<span class="mobile-cell-label">Finish</span>
-										<span>{ strconv.Itoa(season.FinalStanding) }</span>
-										if season.FinalStanding == 1 {
-											<span class="enamel-tag is-gold ml-2">Champion</span>
+										if season.InProgress {
+											<span class="enamel-tag is-sleeper">In Progress</span>
+										} else if season.FinalStanding <= 0 {
+											<span class="ink-subtle">—</span>
+										} else {
+											<span>{ strconv.Itoa(season.FinalStanding) }</span>
+											if season.FinalStanding == 1 {
+												<span class="enamel-tag is-gold ml-2">Champion</span>
+											}
 										}
 									</td>
 								</tr>

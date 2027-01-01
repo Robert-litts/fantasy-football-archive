@@ -51,6 +51,8 @@ type WeekTab struct {
 	Week           int32
 	IsPlayoff      bool
 	IsChampionship bool
+	IsInProgress   bool
+	IsUpcoming     bool
 }
 
 type MatchupRow struct {
@@ -70,6 +72,7 @@ type MatchupRow struct {
 	AwayWinner        bool
 	IsPlayoff         bool
 	IsChampionship    bool
+	IsInProgress      bool
 	MatchupType       string
 	TypeLabel         string
 	CanInspectLineups bool

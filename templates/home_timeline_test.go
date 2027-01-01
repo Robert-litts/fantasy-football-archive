@@ -267,3 +267,47 @@ func TestPluralize(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildHomeTimelineViewDefaultsToLatestCompletedAndRendersLiveStop(t *testing.T) {
+	seasons := []archive.SeasonResult{
+		{Provider: archive.ProviderSleeper, LeagueID: 3, Season: 2025, Champion: "S25", ChampionOwner: "Alice"},
+		{
+			Provider:          archive.ProviderSleeper,
+			LeagueID:          4,
+			Season:            2026,
+			Status:            "in_season",
+			InProgress:        true,
+			LastCompletedWeek: 16,
+			CurrentWeek:       17,
+			TotalWeeks:        17,
+			Champion:          "Should Not Count",
+			ChampionOwner:     "FakeWinner",
+		},
+	}
+
+	view := buildHomeTimelineView(archive.SeasonResultList{Seasons: seasons})
+	if view.DefaultSeason != 2025 || view.DefaultPos != 1 || view.IsDefaultLast {
+		t.Fatalf("DefaultSeason=%d DefaultPos=%d IsDefaultLast=%t; want 2025, 1, false", view.DefaultSeason, view.DefaultPos, view.IsDefaultLast)
+	}
+	if !view.Stops[0].DefaultSelected || view.Stops[1].DefaultSelected {
+		t.Fatalf("expected 2025 selected and 2026 unselected: %+v", view.Stops)
+	}
+	if !view.Stops[1].IsInProgress || view.Stops[1].OwnerLabel != "Live" {
+		t.Fatalf("expected 2026 live stop label, got %+v", view.Stops[1])
+	}
+	if !strings.Contains(view.Stops[1].AriaLabel, "Week 17") {
+		t.Fatalf("expected Week 17 in aria-label, got %q", view.Stops[1].AriaLabel)
+	}
+
+	leaders := buildTrophyLeaders(seasons)
+	if len(leaders) != 1 || leaders[0].Label != "Alice" || leaders[0].Wins != 1 {
+		t.Fatalf("in-progress 2026 leaked into trophy leaders: %+v", leaders)
+	}
+
+	if got := completedWeeksLinkLabel(seasons[1]); got != "Weeks 1–16 completed" {
+		t.Fatalf("completedWeeksLinkLabel = %q; want Weeks 1–16 completed", got)
+	}
+	if got := upcomingWeeksRangeLabel(archive.SeasonResult{InProgress: true, LastCompletedWeek: 14, CurrentWeek: 15, TotalWeeks: 17}); got != "Weeks 16–17 · TBD" {
+		t.Fatalf("upcomingWeeksRangeLabel = %q; want Weeks 16–17 · TBD", got)
+	}
+}

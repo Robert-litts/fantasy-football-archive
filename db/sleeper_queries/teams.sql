@@ -63,3 +63,8 @@ WHERE league_id = $1
 UPDATE teams
 SET final_standing = standing
 WHERE league_id = $1;
+
+-- name: ClearLeagueFinalStandings :exec
+UPDATE teams
+SET final_standing = 0
+WHERE league_id = $1;

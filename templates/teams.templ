@@ -76,8 +76,19 @@ templ TeamsTable(page teamsview.PageData) {
 		if page.SelectedLeague.Name != "" {
 			<div class="flex flex-wrap items-center justify-between gap-2">
 				<div>
-					<h2 class="section-title">{ page.SelectedLeague.Name } Standings</h2>
-					<p class="section-sub">{ providerTitleLabel(page.SelectedLeague.Provider) } · { strconv.Itoa(int(page.SelectedLeague.Season)) } · { pluralize(len(page.Teams), "team", "teams") }</p>
+					<h2 class="section-title">
+						if page.SelectedLeague.InProgress {
+							{ page.SelectedLeague.Name } Current Standings
+						} else {
+							{ page.SelectedLeague.Name } Standings
+						}
+					</h2>
+					<p class="section-sub">
+						{ providerTitleLabel(page.SelectedLeague.Provider) } · { strconv.Itoa(int(page.SelectedLeague.Season)) } · { pluralize(len(page.Teams), "team", "teams") }
+						if page.SelectedLeague.InProgress {
+							<span> · In Progress</span>
+						}
+					</p>
 				</div>
 				@SeasonQuickLinks(page.SelectedLeague.Provider, page.SelectedLeague.ID, "teams")
 			</div>
@@ -100,17 +111,29 @@ templ TeamsTable(page teamsview.PageData) {
 					<div class="standings-entry">
 						<div class="standings-row">
 							<div class="standings-cell-rank">
-								<span class={ "standings-rank", templ.KV("is-champ", team.FinalStanding == 1) }>
-									{ strconv.Itoa(int(team.FinalStanding)) }
-								</span>
+								if team.InProgress {
+									<span class="standings-rank">
+										if team.Standing > 0 {
+											{ strconv.Itoa(int(team.Standing)) }
+										} else {
+											—
+										}
+									</span>
+								} else {
+									<span class={ "standings-rank", templ.KV("is-champ", team.FinalStanding == 1) }>
+										{ strconv.Itoa(int(team.FinalStanding)) }
+									</span>
+								}
 							</div>
 							<div class="standings-cell-team min-w-0">
 								<div class="flex flex-wrap items-center gap-2">
 									@OwnerProfileLink(team.OwnerLabel, "archive-link text-sm font-bold")
-									if team.FinalStanding == 1 {
-										<span class="enamel-tag is-gold">Champion</span>
-									} else if team.FinalStanding == 2 {
-										<span class="enamel-tag">Runner-Up</span>
+									if !team.InProgress {
+										if team.FinalStanding == 1 {
+											<span class="enamel-tag is-gold">Champion</span>
+										} else if team.FinalStanding == 2 {
+											<span class="enamel-tag">Runner-Up</span>
+										}
 									}
 								</div>
 								if team.TeamLabel != "" {

@@ -341,11 +341,26 @@ func loadTeamsForLeague(
 		teams := make([]teamsview.TeamRow, 0, len(rows))
 		leagueKey := archiveLeagueSelectionKey(league)
 		for _, row := range rows {
-			team := normalizeSleeperTeamRow(row)
+			team := normalizeSleeperTeamRow(row, league.InProgress)
 			team.LeagueKey = leagueKey
 			team.TeamID = int64(row.RosterID)
 			team.CanInspectRoster = row.RosterID > 0
 			teams = append(teams, team)
+		}
+		if league.InProgress {
+			sort.SliceStable(teams, func(i, j int) bool {
+				li, lj := teams[i].Standing, teams[j].Standing
+				if li <= 0 {
+					li = 1 << 30
+				}
+				if lj <= 0 {
+					lj = 1 << 30
+				}
+				if li != lj {
+					return li < lj
+				}
+				return teams[i].TeamID < teams[j].TeamID
+			})
 		}
 		return teams, "", nil
 	default:
@@ -366,14 +381,20 @@ func normalizeESPNTeamRow(row db.GetTeamsByLeagueYearRow) teamsview.TeamRow {
 	}
 }
 
-func normalizeSleeperTeamRow(row sleeperdb.Team) teamsview.TeamRow {
+func normalizeSleeperTeamRow(row sleeperdb.Team, inProgress bool) teamsview.TeamRow {
+	finalStanding := row.FinalStanding
+	if inProgress {
+		finalStanding = 0
+	}
 	return teamsview.TeamRow{
 		OwnerLabel:    sleeperTeamOwnerLabel(row),
 		TeamLabel:     sleeperTeamLabel(row),
 		Wins:          row.Wins,
 		Losses:        row.Losses,
 		Ties:          row.Ties,
-		FinalStanding: row.FinalStanding,
+		Standing:      row.Standing,
+		FinalStanding: finalStanding,
+		InProgress:    inProgress,
 		PointsFor:     row.PointsFor,
 		PointsAgainst: row.PointsAgainst,
 	}

@@ -170,7 +170,11 @@ templ matchupWeekTab(week matchupsview.WeekTab, activeWeek int32, showWeekActive
 		tabindex={ tabIndexForSelected(isSelected) }
 	>
 		<span>Week { strconv.Itoa(int(week.Week)) }</span>
-		if week.IsChampionship {
+		if week.IsInProgress {
+			<span class="enamel-tag is-sleeper">Live</span>
+		} else if week.IsUpcoming {
+			<span class="enamel-tag">TBD</span>
+		} else if week.IsChampionship {
 			<span class="enamel-tag is-gold">Title</span>
 		} else if week.IsPlayoff {
 			<span class="enamel-tag is-sleeper">Playoffs</span>
@@ -188,13 +192,18 @@ templ WeekTable(weekMatchups []matchupsview.MatchupRow) {
 			for _, matchup := range weekMatchups {
 				<article class="matchup-card">
 					<div class="matchup-card-head">
-						<span class={
-							"enamel-tag",
-							templ.KV("is-gold", matchup.IsChampionship),
-							templ.KV("is-sleeper", matchup.IsPlayoff && !matchup.IsChampionship),
-						}>
-							{ matchup.TypeLabel }
-						</span>
+						<div class="flex flex-wrap items-center gap-2">
+							<span class={
+								"enamel-tag",
+								templ.KV("is-gold", matchup.IsChampionship),
+								templ.KV("is-sleeper", matchup.IsPlayoff && !matchup.IsChampionship),
+							}>
+								{ matchup.TypeLabel }
+							</span>
+							if matchup.IsInProgress {
+								<span class="enamel-tag is-sleeper">In Progress</span>
+							}
+						</div>
 						if matchup.CanInspectLineups {
 							<button
 								type="button"

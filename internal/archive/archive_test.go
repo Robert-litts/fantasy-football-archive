@@ -836,3 +836,87 @@ func TestNormalizeOwnerSplitsAndResolvesCoOwners(t *testing.T) {
 		t.Fatalf("normalizeOwner = %q; want %q", got, "Robert Litts, Nathanael Geraci")
 	}
 }
+
+func TestResolveSleeperWeekProgressAndInProgressSuppression(t *testing.T) {
+	inProg, lastDone, cur, total := resolveSleeperWeekProgress(
+		"in_season",
+		[]byte(`{"playoff_week_start":15,"playoff_teams":6,"leg":17,"last_scored_leg":16}`),
+		3,
+		17,
+	)
+	if !inProg || lastDone != 16 || cur != 17 || total != 17 {
+		t.Fatalf("week 17 live = (%t,%d,%d,%d); want (true,16,17,17)", inProg, lastDone, cur, total)
+	}
+
+	inProg, lastDone, cur, total = resolveSleeperWeekProgress(
+		"in_season",
+		[]byte(`{"playoff_week_start":15,"playoff_teams":6,"leg":15,"last_scored_leg":14}`),
+		3,
+		15,
+	)
+	if !inProg || lastDone != 14 || cur != 15 || total != 17 {
+		t.Fatalf("week 15 live = (%t,%d,%d,%d); want (true,14,15,17)", inProg, lastDone, cur, total)
+	}
+
+	inProg, lastDone, cur, total = resolveSleeperWeekProgress(
+		"pre_draft",
+		[]byte(`{"playoff_week_start":15,"playoff_teams":6}`),
+		0,
+		0,
+	)
+	if !inProg || lastDone != 0 || cur != 0 || total != 17 {
+		t.Fatalf("pre_draft = (%t,%d,%d,%d); want (true,0,0,17)", inProg, lastDone, cur, total)
+	}
+
+	inProg, lastDone, cur, total = resolveSleeperWeekProgress(
+		"in_season",
+		[]byte(`{"playoff_week_start":15,"leg":17,"last_scored_leg":17}`),
+		3,
+		17,
+	)
+	if !inProg || lastDone != 17 || cur != 0 || total != 17 {
+		t.Fatalf("awaiting finalization = (%t,%d,%d,%d); want (true,17,0,17)", inProg, lastDone, cur, total)
+	}
+
+	// Ensure ListSeasonResults never leaks stale champion/runner-up/last-place for in_season.
+	svc := New(
+		espnStub{},
+		nil,
+		sleeperStub{reports: []sleeperdb.ListLeagueReportsRow{
+			{
+				LeagueID:             4,
+				SleeperLeagueID:      "main-2026",
+				CanonicalLeagueID:    "main-2025",
+				Season:               2026,
+				Name:                 "Dem Boys 2026",
+				Status:               "in_season",
+				LeagueSettings:       []byte(`{"playoff_week_start":15,"playoff_teams":6,"leg":17,"last_scored_leg":16}`),
+				MatchupMaxWeek:       17,
+				WinnersBracketRounds: 3,
+				ChampionTeamName:     "Stale Seed One",
+				RunnerUpTeamName:     "Stale Seed Two",
+			},
+		}},
+		sleeperTeamsStub{teams: []sleeperdb.Team{
+			{RosterID: 1, OwnerID: "u1", TeamName: "Stale Seed One", FinalStanding: 1, PointsFor: "1800.00"},
+			{RosterID: 2, OwnerID: "u2", TeamName: "Stale Seed Two", FinalStanding: 2, PointsFor: "1700.00"},
+			{RosterID: 3, OwnerID: "u3", TeamName: "Last Place Team", FinalStanding: 3, PointsFor: "1200.00"},
+		}},
+		nil,
+		"main-2025",
+	)
+	res, err := svc.ListSeasonResults(context.Background())
+	if err != nil {
+		t.Fatalf("ListSeasonResults: %v", err)
+	}
+	if len(res.Seasons) != 1 {
+		t.Fatalf("len(Seasons) = %d; want 1", len(res.Seasons))
+	}
+	s := res.Seasons[0]
+	if !s.InProgress || s.LastCompletedWeek != 16 || s.CurrentWeek != 17 || s.TotalWeeks != 17 {
+		t.Fatalf("unexpected progress fields: %+v", s)
+	}
+	if s.Champion != "" || s.ChampionOwner != "" || s.RunnerUp != "" || s.RunnerUpOwner != "" || s.HasLastPlace {
+		t.Fatalf("in-progress season leaked final results: %+v", s)
+	}
+}
