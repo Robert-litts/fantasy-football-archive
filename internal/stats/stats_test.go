@@ -1138,3 +1138,45 @@ func TestBuildPageDataAllPlayLuckVolatilityAndStreaks(t *testing.T) {
 		t.Fatalf("expected Robbed OwnerProfile.LuckAndStreaks populated, got %+v", prof.LuckAndStreaks)
 	}
 }
+
+func TestBuildRivalryComparisonNormalizesPerspectiveAndTracksPlayoffsAndStreaks(t *testing.T) {
+	page := BuildPageDataFromSeasons([]SeasonInput{
+		{
+			Year: 2024,
+			Teams: []TeamInput{
+				{Owner: "Alice", Wins: 10, Losses: 4, FinalStanding: 1},
+				{Owner: "Bob", Wins: 8, Losses: 6, FinalStanding: 2},
+			},
+			Matchups: []MatchupInput{
+				{Week: 2, HomePresent: true, AwayPresent: true, HomeOwner: "Alice", HomeTeamName: "Aces", HomeScore: PointsFromWhole(120), AwayOwner: "Bob", AwayTeamName: "Bears", AwayScore: PointsFromWhole(100)},
+				{Week: 10, HomePresent: true, AwayPresent: true, HomeOwner: "Bob", HomeTeamName: "Bears", HomeScore: PointsFromWhole(140), AwayOwner: "Alice", AwayTeamName: "Aces", AwayScore: PointsFromWhole(110)},
+				{Week: 16, HomePresent: true, AwayPresent: true, HomeOwner: "Alice", HomeTeamName: "Aces", HomeScore: PointsFromWhole(130), AwayOwner: "Bob", AwayTeamName: "Bears", AwayScore: PointsFromWhole(128), IsPlayoff: true, IsChampionship: true, ChampionshipWinner: MatchupWinnerHome, MatchupType: "WINNERS_BRACKET"},
+				// Consolation game excluded from H2H
+				{Week: 17, HomePresent: true, AwayPresent: true, HomeOwner: "Bob", HomeTeamName: "Bears", HomeScore: PointsFromWhole(150), AwayOwner: "Alice", AwayTeamName: "Aces", AwayScore: PointsFromWhole(90), IsPlayoff: true, MatchupType: "LOSERS_BRACKET"},
+			},
+		},
+	}, nil)
+
+	comp, ok := page.BuildRivalryComparison("Bob", "Alice")
+	if !ok {
+		t.Fatal("expected valid comparison for Bob vs Alice")
+	}
+	if comp.Games != 3 || comp.WinsA != 1 || comp.WinsB != 2 || comp.PlayoffWinsB != 1 || comp.ChampWinsB != 1 {
+		t.Fatalf("unexpected series totals: %+v", comp)
+	}
+	if comp.CurrentStreak != "Alice W1" {
+		t.Fatalf("CurrentStreak = %q; want Alice W1", comp.CurrentStreak)
+	}
+	if comp.BiggestWinA == nil || comp.BiggestWinA.Margin.String() != "30" {
+		t.Fatalf("BiggestWinA = %+v; want margin 30", comp.BiggestWinA)
+	}
+	if comp.BiggestWinB == nil || comp.BiggestWinB.Margin.String() != "-20" {
+		t.Fatalf("BiggestWinB = %+v; want margin -20 (from Bob perspective)", comp.BiggestWinB)
+	}
+	if comp.ClosestGame == nil || comp.ClosestGame.Week != 16 {
+		t.Fatalf("ClosestGame = %+v; want week 16", comp.ClosestGame)
+	}
+	if _, ok := page.BuildRivalryComparison("Alice", "Alice"); ok {
+		t.Fatal("self comparison should return false")
+	}
+}

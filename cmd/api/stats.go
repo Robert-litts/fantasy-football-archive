@@ -96,6 +96,41 @@ func (app *application) ownerProfileHandler(w http.ResponseWriter, r *http.Reque
 	app.renderAppPage(w, r, "/app/stats", templates.OwnerProfile(profile, pageData))
 }
 
+func (app *application) compareOwnersHandler(w http.ResponseWriter, r *http.Request) {
+	pageData, err := app.loadStatsPageData(r.Context())
+	if err != nil {
+		app.serverErrorResponse(w, r, err)
+		return
+	}
+	for _, warning := range pageData.Warnings {
+		app.logger.Warn("stats aggregation warning", "warning", warning)
+	}
+
+	qs := r.URL.Query()
+	ownerA := strings.TrimSpace(qs.Get("a"))
+	ownerB := strings.TrimSpace(qs.Get("b"))
+	if ownerA == "" || ownerB == "" {
+		if len(pageData.RivalryHighlights) > 0 {
+			if ownerA == "" {
+				ownerA = pageData.RivalryHighlights[0].OwnerA
+			}
+			if ownerB == "" {
+				ownerB = pageData.RivalryHighlights[0].OwnerB
+			}
+		} else if len(pageData.HeadToHeadOwners) >= 2 {
+			if ownerA == "" {
+				ownerA = pageData.HeadToHeadOwners[0]
+			}
+			if ownerB == "" {
+				ownerB = pageData.HeadToHeadOwners[1]
+			}
+		}
+	}
+
+	comp, hasComp := pageData.BuildRivalryComparison(ownerA, ownerB)
+	app.renderAppPage(w, r, "/app/stats", templates.OwnerCompare(comp, hasComp, ownerA, ownerB, pageData))
+}
+
 type statsPageBuild struct {
 	PageData appstats.PageData
 	Warnings []error
