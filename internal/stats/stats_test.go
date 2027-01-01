@@ -1180,3 +1180,58 @@ func TestBuildRivalryComparisonNormalizesPerspectiveAndTracksPlayoffsAndStreaks(
 		t.Fatal("self comparison should return false")
 	}
 }
+
+func TestBuildPlayoffLoreTracksTrophyCaseTopSeedAndDefendingChamp(t *testing.T) {
+	page := BuildPageDataFromSeasons([]SeasonInput{
+		{
+			Year: 2024,
+			Teams: []TeamInput{
+				{Owner: "Alice", Wins: 11, Losses: 3, FinalStanding: 2, PointsFor: PointsFromWhole(1650)},
+				{Owner: "Bob", Wins: 9, Losses: 5, FinalStanding: 1, PointsFor: PointsFromWhole(1500)},
+				{Owner: "Carol", Wins: 7, Losses: 7, FinalStanding: 3, PointsFor: PointsFromWhole(1400)},
+				{Owner: "Dave", Wins: 4, Losses: 10, FinalStanding: 4, PointsFor: PointsFromWhole(1200)},
+			},
+			Matchups: []MatchupInput{
+				{Week: 15, HomePresent: true, AwayPresent: true, HomeOwner: "Bob", HomeScore: PointsFromWhole(130), AwayOwner: "Carol", AwayScore: PointsFromWhole(100), IsPlayoff: true, MatchupType: "WINNERS_BRACKET"},
+			},
+		},
+		{
+			Year: 2025,
+			Teams: []TeamInput{
+				{Owner: "Alice", Wins: 10, Losses: 4, FinalStanding: 2, PointsFor: PointsFromWhole(1600)},
+				{Owner: "Bob", Wins: 5, Losses: 9, FinalStanding: 4, PointsFor: PointsFromWhole(1250)},
+				{Owner: "Carol", Wins: 10, Losses: 4, FinalStanding: 1, PointsFor: PointsFromWhole(1620)},
+				{Owner: "Dave", Wins: 6, Losses: 8, FinalStanding: 3, PointsFor: PointsFromWhole(1350)},
+			},
+			Matchups: []MatchupInput{
+				{Week: 15, HomePresent: true, AwayPresent: true, HomeOwner: "Carol", HomeScore: PointsFromWhole(140), AwayOwner: "Alice", AwayScore: PointsFromWhole(120), IsPlayoff: true, MatchupType: "WINNERS_BRACKET"},
+			},
+		},
+		{
+			// In-progress 2026 must be excluded from Trophy Case & defending champ lore!
+			Year:       2026,
+			InProgress: true,
+			Teams: []TeamInput{
+				{Owner: "Dave", Wins: 12, Losses: 2, FinalStanding: 1, PointsFor: PointsFromWhole(1700)},
+			},
+		},
+	}, nil)
+
+	lore := page.PlayoffLore
+	if lore.TopSeedSeasons != 2 || lore.TopSeedTitles != 1 {
+		t.Fatalf("TopSeed = %d/%d; want 1/2", lore.TopSeedTitles, lore.TopSeedSeasons)
+	}
+	if len(lore.DefendingChamps) != 1 || lore.DefendingChamps[0].Owner != "Bob" || lore.DefendingChamps[0].DefenseFinish != 4 || lore.DefendingChamps[0].MadePlayoffs {
+		t.Fatalf("DefendingChamps = %+v; want Bob finished 4th in 2025 (missed)", lore.DefendingChamps)
+	}
+	byOwner := make(map[string]TrophyCaseRow, len(lore.TrophyCase))
+	for _, r := range lore.TrophyCase {
+		byOwner[r.Owner] = r
+	}
+	if byOwner["Alice"].RunnerUps != 2 || byOwner["Bob"].Titles != 1 || byOwner["Bob"].LastPlaces != 1 || byOwner["Dave"].Titles != 0 {
+		t.Fatalf("unexpected TrophyCase: %+v", byOwner)
+	}
+	if len(lore.Cards) < 4 {
+		t.Fatalf("expected >=4 lore cards, got %+v", lore.Cards)
+	}
+}

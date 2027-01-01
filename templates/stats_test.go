@@ -118,10 +118,10 @@ func TestStatsTemplateRendersLuckAndStreaksChartsWithoutInlineStyles(t *testing.
 		{
 			Year: 2025,
 			Teams: []appstats.TeamInput{
-				{Owner: "Alice"},
-				{Owner: "Bob"},
-				{Owner: "Carol"},
-				{Owner: "Dave"},
+				{Owner: "Alice", FinalStanding: 1},
+				{Owner: "Bob", FinalStanding: 2},
+				{Owner: "Carol", FinalStanding: 3},
+				{Owner: "Dave", FinalStanding: 4},
 			},
 			Matchups: []appstats.MatchupInput{
 				{Week: 1, HomePresent: true, AwayPresent: true, HomeOwner: "Alice", HomeScore: mustTemplatePoints(t, "140"), AwayOwner: "Bob", AwayScore: mustTemplatePoints(t, "130")},
@@ -148,6 +148,9 @@ func TestStatsTemplateRendersLuckAndStreaksChartsWithoutInlineStyles(t *testing.
 		`Schedule luck (wins vs. expected)`,
 		`Actual vs. All-Play win %`,
 		`Luck &amp; streak superlatives`,
+		`Trophy case &amp; playoff lore`,
+		`trophy-seg-gold`,
+		`Compare rivalry`,
 	} {
 		assertContains(t, html, want)
 	}
@@ -182,6 +185,8 @@ func TestOwnerCompareTemplateRendersChartsAndMeetingLogWithoutInlineStyles(t *te
 	html := output.String()
 	for _, want := range []string{
 		"Alice vs. Bob",
+		"data-copy-url=",
+		"Copy link",
 		"compare-tug-svg",
 		"tug-seg-po",
 		"tug-center-split",

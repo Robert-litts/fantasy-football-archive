@@ -2495,6 +2495,50 @@
 		text-underline-offset: 2px;
 	}
 
+	/* Trophy Case & Playoff Lore + Quick Compare Picker */
+	.compare-quick-form {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: flex-end;
+		gap: 10px 14px;
+	}
+
+	.trophy-seg-gold {
+		fill: var(--gold);
+	}
+
+	.trophy-seg-silver {
+		fill: #cbd5e1;
+	}
+
+	.trophy-seg-bronze {
+		fill: #c27849;
+	}
+
+	.trophy-seg-last {
+		fill: var(--espn);
+	}
+
+	.enamel-chart-swatch.is-trophy-gold {
+		background: var(--gold);
+		border-radius: 2px;
+	}
+
+	.enamel-chart-swatch.is-trophy-silver {
+		background: #cbd5e1;
+		border-radius: 2px;
+	}
+
+	.enamel-chart-swatch.is-trophy-bronze {
+		background: #c27849;
+		border-radius: 2px;
+	}
+
+	.enamel-chart-swatch.is-trophy-last {
+		background: var(--espn);
+		border-radius: 2px;
+	}
+
 	.superlative-card {
 		background: var(--bg-sign);
 		border: 1px solid var(--rule);

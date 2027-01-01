@@ -32,9 +32,38 @@ type PageData struct {
 	RivalryHighlights          []RivalryHighlight
 	LuckAndStreaks             []OwnerLuckAndStreaks
 	LuckHighlightCards         []HighlightCard
+	PlayoffLore                PlayoffLore
 	OwnerProfiles              map[string]OwnerProfile
 	OwnerLookup                map[string]string
 	SeasonLeagueKeys           map[int]string
+}
+
+type TrophyCaseRow struct {
+	Owner       string
+	Titles      int
+	RunnerUps   int
+	ThirdPlaces int
+	LastPlaces  int
+	Total       int
+}
+
+type DefendingChampionResult struct {
+	Owner         string
+	TitleYear     int
+	DefenseYear   int
+	DefenseFinish int
+	TeamCount     int
+	MadePlayoffs  bool
+	Repeated      bool
+}
+
+type PlayoffLore struct {
+	TopSeedSeasons  int
+	TopSeedTitles   int
+	TopSeedWinRate  float64
+	Cards           []HighlightCard
+	TrophyCase      []TrophyCaseRow
+	DefendingChamps []DefendingChampionResult
 }
 
 type StreakSpan struct {
@@ -671,6 +700,7 @@ func BuildPageDataFromSeasons(seasons []SeasonInput, ownerAliases map[string]str
 
 	resolvedByRawOwner, latestFallbackByOwner := buildCrossSeasonOwnerFallbacks(seasons, ownerAliases)
 	hasCoOwnedSeasons := false
+	canonicalSeasons := make([]SeasonInput, 0, len(seasons))
 	type weeklyScoreEntry struct {
 		owners []string
 		score  Points
@@ -694,6 +724,7 @@ func BuildPageDataFromSeasons(seasons []SeasonInput, ownerAliases map[string]str
 
 	for _, inputSeason := range seasons {
 		season := canonicalizeSeason(inputSeason, ownerAliases, resolvedByRawOwner, latestFallbackByOwner)
+		canonicalSeasons = append(canonicalSeasons, season)
 		seasonWeekEntries := make(map[int][]weeklyScoreEntry)
 		for i, team := range season.Teams {
 			owners := team.Owners
@@ -1204,6 +1235,7 @@ func BuildPageDataFromSeasons(seasons []SeasonInput, ownerAliases map[string]str
 		}
 	}
 	luckHighlights := buildLuckHighlightCards(luckRows)
+	playoffLore := buildPlayoffLore(canonicalSeasons, ownerTotals)
 	for canonical := range ownerProfiles {
 		registerLookup(canonical, canonical)
 	}
@@ -1233,6 +1265,7 @@ func BuildPageDataFromSeasons(seasons []SeasonInput, ownerAliases map[string]str
 		RivalryHighlights:          rivalryHighlights,
 		LuckAndStreaks:             luckRows,
 		LuckHighlightCards:         luckHighlights,
+		PlayoffLore:                playoffLore,
 		OwnerProfiles:              ownerProfiles,
 		OwnerLookup:                ownerLookup,
 	}
@@ -1921,6 +1954,262 @@ func applyPlayoffResult(getPlayoffOwnerTotal func(string) *PlayoffOwnerTotal, ma
 			}
 		}
 	}
+}
+
+func buildPlayoffLore(seasons []SeasonInput, ownerTotals []OwnerTotal) PlayoffLore {
+	completed := make([]SeasonInput, 0, len(seasons))
+	for _, s := range seasons {
+		if !s.InProgress && len(s.Teams) > 0 {
+			completed = append(completed, s)
+		}
+	}
+	sort.Slice(completed, func(i, j int) bool {
+		return completed[i].Year < completed[j].Year
+	})
+
+	canonicalOwnerKey := func(owner string) string {
+		if owner == "" {
+			return "Unknown"
+		}
+		return owner
+	}
+	trophyByOwner := make(map[string]*TrophyCaseRow)
+	getTrophy := func(owner string) *TrophyCaseRow {
+		owner = canonicalOwnerKey(owner)
+		if row, ok := trophyByOwner[owner]; ok {
+			return row
+		}
+		row := &TrophyCaseRow{Owner: owner}
+		trophyByOwner[owner] = row
+		return row
+	}
+
+	var topSeedSeasons, topSeedTitles int
+	defending := make([]DefendingChampionResult, 0)
+
+	for i, s := range completed {
+		maxFinish := 0
+		hasStandings := false
+		for _, t := range s.Teams {
+			if t.FinalStanding > 0 {
+				hasStandings = true
+				if t.FinalStanding > maxFinish {
+					maxFinish = t.FinalStanding
+				}
+			}
+		}
+		if hasStandings {
+			for _, t := range s.Teams {
+				if t.FinalStanding <= 0 {
+					continue
+				}
+				for _, owner := range effectiveOwners(t.Owners) {
+					row := getTrophy(owner)
+					switch t.FinalStanding {
+					case 1:
+						row.Titles++
+					case 2:
+						row.RunnerUps++
+					case 3:
+						row.ThirdPlaces++
+					}
+					if len(s.Teams) >= 4 && maxFinish >= 4 && t.FinalStanding == maxFinish {
+						row.LastPlaces++
+					}
+				}
+			}
+
+			// Determine regular-season #1 seed among teams with finalized standing.
+			topIdx := -1
+			topPct := -1.0
+			for ti, t := range s.Teams {
+				if t.FinalStanding <= 0 {
+					continue
+				}
+				pct := calculateWinPct(t.Wins, t.Losses, t.Ties)
+				if topIdx == -1 ||
+					pct > topPct+1e-9 ||
+					(math.Abs(pct-topPct) <= 1e-9 && t.Wins > s.Teams[topIdx].Wins) ||
+					(math.Abs(pct-topPct) <= 1e-9 && t.Wins == s.Teams[topIdx].Wins && t.PointsFor > s.Teams[topIdx].PointsFor) {
+					topIdx = ti
+					topPct = pct
+				}
+			}
+			if topIdx >= 0 && (s.Teams[topIdx].Wins+s.Teams[topIdx].Losses+s.Teams[topIdx].Ties) > 0 {
+				topSeedSeasons++
+				if s.Teams[topIdx].FinalStanding == 1 {
+					topSeedTitles++
+				}
+			}
+		}
+
+		// Defending champion check against immediately preceding completed season.
+		if i > 0 && hasStandings {
+			prev := completed[i-1]
+			playoffOwners := collectPlayoffOwners(s.Matchups)
+			finishByOwner := make(map[string]int)
+			for _, t := range s.Teams {
+				if t.FinalStanding <= 0 {
+					continue
+				}
+				for _, owner := range effectiveOwners(t.Owners) {
+					key := canonicalOwnerKey(owner)
+					if prevFinish, ok := finishByOwner[key]; !ok || t.FinalStanding < prevFinish {
+						finishByOwner[key] = t.FinalStanding
+					}
+				}
+			}
+			for _, pt := range prev.Teams {
+				if pt.FinalStanding != 1 {
+					continue
+				}
+				for _, owner := range effectiveOwners(pt.Owners) {
+					key := canonicalOwnerKey(owner)
+					finish, ok := finishByOwner[key]
+					if !ok {
+						continue
+					}
+					_, madePO := playoffOwners[key]
+					defending = append(defending, DefendingChampionResult{
+						Owner:         key,
+						TitleYear:     prev.Year,
+						DefenseYear:   s.Year,
+						DefenseFinish: finish,
+						TeamCount:     len(s.Teams),
+						MadePlayoffs:  madePO || finish <= 2,
+						Repeated:      finish == 1,
+					})
+				}
+			}
+		}
+	}
+
+	trophyRows := make([]TrophyCaseRow, 0, len(trophyByOwner))
+	for _, r := range trophyByOwner {
+		r.Total = r.Titles + r.RunnerUps + r.ThirdPlaces + r.LastPlaces
+		if r.Total > 0 {
+			trophyRows = append(trophyRows, *r)
+		}
+	}
+	sort.Slice(trophyRows, func(i, j int) bool {
+		if trophyRows[i].Titles != trophyRows[j].Titles {
+			return trophyRows[i].Titles > trophyRows[j].Titles
+		}
+		if trophyRows[i].RunnerUps != trophyRows[j].RunnerUps {
+			return trophyRows[i].RunnerUps > trophyRows[j].RunnerUps
+		}
+		if trophyRows[i].ThirdPlaces != trophyRows[j].ThirdPlaces {
+			return trophyRows[i].ThirdPlaces > trophyRows[j].ThirdPlaces
+		}
+		if trophyRows[i].LastPlaces != trophyRows[j].LastPlaces {
+			return trophyRows[i].LastPlaces < trophyRows[j].LastPlaces
+		}
+		return trophyRows[i].Owner < trophyRows[j].Owner
+	})
+
+	sort.Slice(defending, func(i, j int) bool {
+		if defending[i].DefenseYear != defending[j].DefenseYear {
+			return defending[i].DefenseYear > defending[j].DefenseYear
+		}
+		return defending[i].Owner < defending[j].Owner
+	})
+
+	lore := PlayoffLore{
+		TopSeedSeasons:  topSeedSeasons,
+		TopSeedTitles:   topSeedTitles,
+		TopSeedWinRate:  calculateRatio(topSeedTitles, topSeedSeasons),
+		TrophyCase:      trophyRows,
+		DefendingChamps: defending,
+	}
+
+	cards := make([]HighlightCard, 0, 6)
+	var bestNoTitle *OwnerTotal
+	for i := range ownerTotals {
+		t := &ownerTotals[i]
+		if t.Titles == 0 && (bestNoTitle == nil || t.PointsFor > bestNoTitle.PointsFor) {
+			bestNoTitle = t
+		}
+	}
+	if bestNoTitle != nil {
+		cards = append(cards, HighlightCard{
+			Label:     "Most points, no title",
+			Value:     bestNoTitle.PointsFor.Float64(),
+			ValueText: "points",
+			Owner:     bestNoTitle.Owner,
+			Detail:    fmt.Sprintf("%d seasons without a ring", bestNoTitle.Seasons),
+		})
+	}
+	if topSeedSeasons > 0 {
+		cards = append(cards, HighlightCard{
+			Label:     "#1 seed title rate",
+			Value:     lore.TopSeedWinRate * 100,
+			ValueText: "%",
+			Detail:    fmt.Sprintf("%d of %d regular-season #1 seeds won it", topSeedTitles, topSeedSeasons),
+		})
+	}
+
+	var mostRunner, mostThird, mostLast *TrophyCaseRow
+	for i := range trophyRows {
+		r := &trophyRows[i]
+		if r.RunnerUps > 0 && (mostRunner == nil || r.RunnerUps > mostRunner.RunnerUps || (r.RunnerUps == mostRunner.RunnerUps && r.Owner < mostRunner.Owner)) {
+			mostRunner = r
+		}
+		if r.ThirdPlaces > 0 && (mostThird == nil || r.ThirdPlaces > mostThird.ThirdPlaces || (r.ThirdPlaces == mostThird.ThirdPlaces && r.Owner < mostThird.Owner)) {
+			mostThird = r
+		}
+		if r.LastPlaces > 0 && (mostLast == nil || r.LastPlaces > mostLast.LastPlaces || (r.LastPlaces == mostLast.LastPlaces && r.Owner < mostLast.Owner)) {
+			mostLast = r
+		}
+	}
+	if mostRunner != nil {
+		cards = append(cards, HighlightCard{
+			Label:     "Most runner-ups",
+			Value:     float64(mostRunner.RunnerUps),
+			ValueText: "finals losses",
+			Owner:     mostRunner.Owner,
+			Detail:    "2nd-place finishes",
+		})
+	}
+	if mostThird != nil {
+		cards = append(cards, HighlightCard{
+			Label:     "Most 3rd-place finishes",
+			Value:     float64(mostThird.ThirdPlaces),
+			ValueText: "bronzes",
+			Owner:     mostThird.Owner,
+			Detail:    "3rd-place finishes",
+		})
+	}
+	if mostLast != nil {
+		cards = append(cards, HighlightCard{
+			Label:     "Most last-place finishes",
+			Value:     float64(mostLast.LastPlaces),
+			ValueText: "last places",
+			Owner:     mostLast.Owner,
+			Detail:    "Cellar finishes in completed seasons",
+		})
+	}
+
+	var worstDefense *DefendingChampionResult
+	for i := range defending {
+		d := &defending[i]
+		if worstDefense == nil ||
+			d.DefenseFinish > worstDefense.DefenseFinish ||
+			(d.DefenseFinish == worstDefense.DefenseFinish && d.DefenseYear > worstDefense.DefenseYear) {
+			worstDefense = d
+		}
+	}
+	if worstDefense != nil {
+		cards = append(cards, HighlightCard{
+			Label:     "Worst title defense",
+			Value:     float64(worstDefense.DefenseFinish),
+			ValueText: fmt.Sprintf("of %d", worstDefense.TeamCount),
+			Owner:     worstDefense.Owner,
+			Detail:    fmt.Sprintf("After winning %d, finished #%d in %d", worstDefense.TitleYear, worstDefense.DefenseFinish, worstDefense.DefenseYear),
+		})
+	}
+
+	lore.Cards = cards
+	return lore
 }
 
 func buildLuckHighlightCards(rows []OwnerLuckAndStreaks) []HighlightCard {

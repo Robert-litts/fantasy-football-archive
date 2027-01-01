@@ -41,6 +41,13 @@ templ OwnerCompare(comp appstats.RivalryComparison, hasComp bool, selectedA stri
 						if comp.CurrentStreak != "" {
 							<p class="sign-draft-note">Streak: { comp.CurrentStreak }</p>
 						}
+						<button
+							type="button"
+							class="enamel-btn mt-2"
+							data-copy-url={ compareOwnersURL(comp.OwnerA, comp.OwnerB) }
+						>
+							Copy link
+						</button>
 					</div>
 				}
 			</div>
