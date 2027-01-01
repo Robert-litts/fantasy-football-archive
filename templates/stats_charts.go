@@ -3,7 +3,6 @@ package templates
 import (
 	"fmt"
 	"math"
-	"sort"
 	"strconv"
 
 	appstats "github.com/Robert-litts/fantasy-football-archive/internal/stats"
@@ -15,30 +14,27 @@ type luckBarChartTick struct {
 }
 
 type luckBarChartRow struct {
-	Owner      string
-	ShortOwner string
-	RowYStr    string
-	LabelYStr  string
-	BarXStr    string
-	BarYStr    string
-	BarWStr    string
-	ValXStr    string
-	ValAnchor  string
-	ValText    string
-	IsPositive bool
-	IsZero     bool
-	Tooltip    string
+	Owner        string
+	BarXStr      string
+	BarWStr      string
+	ZeroTickXStr string
+	ValText      string
+	IsPositive   bool
+	IsNegative   bool
+	IsZero       bool
+	LuckSort     string
+	AllPlaySort  string
+	AvgSort      string
+	Tooltip      string
 }
 
 type luckBarChartView struct {
-	ViewBox       string
-	PlotTopStr    string
-	PlotBottomStr string
-	ZeroXStr      string
-	TickYStr      string
-	Ticks         []luckBarChartTick
-	Rows          []luckBarChartRow
-	RowHeight     int
+	ViewBox        string
+	ZeroXStr       string
+	Ticks          []luckBarChartTick
+	ShowBotTicks   bool
+	Rows           []luckBarChartRow
+	TickRowViewBox string
 }
 
 func buildLuckBarChart(rows []appstats.OwnerLuckAndStreaks) luckBarChartView {
@@ -47,21 +43,18 @@ func buildLuckBarChart(rows []appstats.OwnerLuckAndStreaks) luckBarChartView {
 	}
 
 	const (
-		vw        = 760
-		labelW    = 152
-		rightPad  = 54
-		plotLeft  = float64(labelW)
-		plotRight = float64(vw - rightPad)
+		vw        = 720
+		plotLeft  = 24.0
+		plotRight = 696.0
 		plotW     = plotRight - plotLeft
-		topPad    = 28
-		rowH      = 30
+		rowH      = 32
 		barH      = 16
-		botPad    = 14
+		tickH     = 22
 	)
 
 	maxAbs := 1.0
 	for _, r := range rows {
-		if a := math.Abs(r.LuckWins); a > maxAbs {
+		if a := math.Abs(appstats.RoundLuckWins(r.LuckWins)); a > maxAbs {
 			maxAbs = a
 		}
 	}
@@ -72,18 +65,16 @@ func buildLuckBarChart(rows []appstats.OwnerLuckAndStreaks) luckBarChartView {
 	}
 	zeroX := plotLeft + plotW/2.0
 	scale := (plotW / 2.0) / domain
-	plotTop := topPad
-	plotBottom := topPad + len(rows)*rowH
-	vh := plotBottom + botPad
 
-	ticks := make([]luckBarChartTick, 0, 5)
+	ticks := make([]luckBarChartTick, 0, 7)
 	for v := -domain; v <= domain+0.001; v += step {
 		x := zeroX + v*scale
 		label := "0"
-		if v > 0.001 {
-			label = fmt.Sprintf("+%g", math.Round(v*10)/10)
-		} else if v < -0.001 {
-			label = fmt.Sprintf("%g", math.Round(v*10)/10)
+		rounded := math.Round(v*10) / 10
+		if rounded > 0 {
+			label = fmt.Sprintf("+%g", rounded)
+		} else if rounded < 0 {
+			label = fmt.Sprintf("%g", rounded)
 		}
 		ticks = append(ticks, luckBarChartTick{
 			XStr:  fmt.Sprintf("%.1f", x),
@@ -92,56 +83,51 @@ func buildLuckBarChart(rows []appstats.OwnerLuckAndStreaks) luckBarChartView {
 	}
 
 	chartRows := make([]luckBarChartRow, 0, len(rows))
-	for i, r := range rows {
-		yTop := topPad + i*rowH
-		barY := yTop + (rowH-barH)/2
-		labelY := yTop + rowH/2 + 4
-		barW := math.Abs(r.LuckWins) * scale
-		if barW < 1 && math.Abs(r.LuckWins) > 0.01 {
-			barW = 1
-		}
-		isPos := r.LuckWins > 0.005
-		isZero := math.Abs(r.LuckWins) <= 0.005
+	for _, r := range rows {
+		rounded := appstats.RoundLuckWins(r.LuckWins)
+		isPos := rounded > 0
+		isNeg := rounded < 0
+		isZero := rounded == 0
 
-		var barX, valX float64
-		var valAnchor string
-		if r.LuckWins >= 0 {
-			barX = zeroX
-			valX = zeroX + barW + 6
-			valAnchor = "start"
-		} else {
+		barW := math.Abs(rounded) * scale
+		if barW < 2 && !isZero {
+			barW = 2
+		}
+
+		barX := zeroX
+		if isNeg {
 			barX = zeroX - barW
-			valX = barX - 6
-			valAnchor = "end"
+		} else if isZero {
+			barX = zeroX - 1.5
+			barW = 3
 		}
 
-		valText := formatLuckDelta(r.LuckWins)
+		valText := appstats.FormatLuckWins(r.LuckWins)
+		rec := appstats.FormatRecordWithTies(r.ActualWins, r.ActualLosses, r.ActualTies)
 		chartRows = append(chartRows, luckBarChartRow{
-			Owner:      r.Owner,
-			ShortOwner: truncateRunes(r.Owner, 18),
-			RowYStr:    strconv.Itoa(yTop + rowH),
-			LabelYStr:  strconv.Itoa(labelY),
-			BarXStr:    fmt.Sprintf("%.1f", barX),
-			BarYStr:    strconv.Itoa(barY),
-			BarWStr:    fmt.Sprintf("%.1f", barW),
-			ValXStr:    fmt.Sprintf("%.1f", valX),
-			ValAnchor:  valAnchor,
-			ValText:    valText,
-			IsPositive: isPos,
-			IsZero:     isZero,
-			Tooltip:    fmt.Sprintf("%s: %s wins vs expected (Actual %d–%d, Exp %.1f)", r.Owner, valText, r.ActualWins, r.ActualLosses, r.ExpectedWins),
+			Owner:        r.Owner,
+			BarXStr:      fmt.Sprintf("%.1f", barX),
+			BarWStr:      fmt.Sprintf("%.1f", barW),
+			ZeroTickXStr: fmt.Sprintf("%.1f", zeroX-1.5),
+			ValText:      valText,
+			IsPositive:   isPos,
+			IsNegative:   isNeg,
+			IsZero:       isZero,
+			LuckSort:     fmt.Sprintf("%.4f", r.LuckWins),
+			AllPlaySort:  fmt.Sprintf("%.6f", r.AllPlayWinPct),
+			AvgSort:      fmt.Sprintf("%.4f", r.AvgWeeklyScore),
+			Tooltip:      fmt.Sprintf("%s: %s wins vs expected (Actual %s, Exp %.1f)", r.Owner, valText, rec, r.ExpectedWins),
 		})
 	}
 
+	_ = barH
 	return luckBarChartView{
-		ViewBox:       fmt.Sprintf("0 0 %d %d", vw, vh),
-		PlotTopStr:    strconv.Itoa(plotTop),
-		PlotBottomStr: strconv.Itoa(plotBottom),
-		ZeroXStr:      fmt.Sprintf("%.1f", zeroX),
-		TickYStr:      strconv.Itoa(plotTop - 10),
-		Ticks:         ticks,
-		Rows:          chartRows,
-		RowHeight:     rowH,
+		ViewBox:        fmt.Sprintf("0 0 %d %d", vw, rowH),
+		ZeroXStr:       fmt.Sprintf("%.1f", zeroX),
+		Ticks:          ticks,
+		ShowBotTicks:   len(rows) >= 10,
+		Rows:           chartRows,
+		TickRowViewBox: fmt.Sprintf("0 0 %d %d", vw, tickH),
 	}
 }
 
@@ -151,29 +137,29 @@ type dumbbellChartTick struct {
 }
 
 type dumbbellChartRow struct {
-	Owner      string
-	ShortOwner string
-	RowYStr    string
-	MidYStr    string
-	LabelYStr  string
-	ActualXStr string
+	Owner       string
+	ActualXStr  string
 	AllPlayXStr string
-	LineX1Str  string
-	LineX2Str  string
-	IsLucky    bool
-	IsNeutral  bool
-	GapText    string
-	GapXStr    string
-	Tooltip    string
+	LineX1Str   string
+	LineX2Str   string
+	IsLucky     bool
+	IsNegative  bool
+	IsNeutral   bool
+	GapText     string
+	LuckSort    string
+	AllPlaySort string
+	AvgSort     string
+	Tooltip     string
 }
 
 type dumbbellChartView struct {
-	ViewBox       string
-	PlotTopStr    string
-	PlotBottomStr string
-	TickYStr      string
-	Ticks         []dumbbellChartTick
-	Rows          []dumbbellChartRow
+	ViewBox        string
+	TickRowViewBox string
+	HasFiftyLine   bool
+	FiftyXStr      string
+	Ticks          []dumbbellChartTick
+	ShowBotTicks   bool
+	Rows           []dumbbellChartRow
 }
 
 func buildAllPlayDumbbellChart(rows []appstats.OwnerLuckAndStreaks) dumbbellChartView {
@@ -183,23 +169,16 @@ func buildAllPlayDumbbellChart(rows []appstats.OwnerLuckAndStreaks) dumbbellChar
 
 	sorted := make([]appstats.OwnerLuckAndStreaks, len(rows))
 	copy(sorted, rows)
-	sort.Slice(sorted, func(i, j int) bool {
-		if sorted[i].AllPlayWinPct != sorted[j].AllPlayWinPct {
-			return sorted[i].AllPlayWinPct > sorted[j].AllPlayWinPct
-		}
-		return sorted[i].Owner < sorted[j].Owner
-	})
+	// Preserve incoming schedule-luck order so both charts align row-for-row on load;
+	// the shared sort toolbar switches both charts to All-Play win % or Avg / Wk.
 
 	const (
-		vw        = 760
-		labelW    = 152
-		rightPad  = 78
-		plotLeft  = float64(labelW)
-		plotRight = float64(vw - rightPad)
+		vw        = 720
+		plotLeft  = 24.0
+		plotRight = 696.0
 		plotW     = plotRight - plotLeft
-		topPad    = 28
-		rowH      = 30
-		botPad    = 14
+		rowH      = 32
+		tickH     = 22
 	)
 
 	minPct, maxPct := 1.0, 0.0
@@ -232,11 +211,7 @@ func buildAllPlayDumbbellChart(rows []appstats.OwnerLuckAndStreaks) dumbbellChar
 		return plotLeft + ((pct-lo)/(hi-lo))*plotW
 	}
 
-	plotTop := topPad
-	plotBottom := topPad + len(sorted)*rowH
-	vh := plotBottom + botPad
-
-	ticks := make([]dumbbellChartTick, 0, 6)
+	ticks := make([]dumbbellChartTick, 0, 11)
 	for p := lo; p <= hi+0.001; p += 0.1 {
 		ticks = append(ticks, dumbbellChartTick{
 			XStr:  fmt.Sprintf("%.1f", xFor(p)),
@@ -244,45 +219,53 @@ func buildAllPlayDumbbellChart(rows []appstats.OwnerLuckAndStreaks) dumbbellChar
 		})
 	}
 
+	hasFifty := lo <= 0.501 && hi >= 0.499
+	fiftyX := ""
+	if hasFifty {
+		fiftyX = fmt.Sprintf("%.1f", xFor(0.5))
+	}
+
 	chartRows := make([]dumbbellChartRow, 0, len(sorted))
-	for i, r := range sorted {
-		yTop := topPad + i*rowH
-		midY := yTop + rowH/2
+	for _, r := range sorted {
 		ax := xFor(r.ActualWinPct)
 		ex := xFor(r.AllPlayWinPct)
 		x1, x2 := math.Min(ax, ex), math.Max(ax, ex)
-		diff := (r.ActualWinPct - r.AllPlayWinPct) * 100
-		isLucky := diff > 0.05
-		isNeutral := math.Abs(diff) <= 0.05
-		gapText := fmt.Sprintf("%+.1f%%", diff)
+		diff := math.Round((r.ActualWinPct-r.AllPlayWinPct)*1000) / 10
+		if diff == 0 {
+			diff = 0
+		}
+		isLucky := diff > 0
+		isNeg := diff < 0
+		isNeutral := diff == 0
+		gapText := fmt.Sprintf("%+.1f pp", diff)
 		if isNeutral {
-			gapText = "0.0%"
+			gapText = "0.0 pp"
 		}
 		chartRows = append(chartRows, dumbbellChartRow{
 			Owner:       r.Owner,
-			ShortOwner:  truncateRunes(r.Owner, 18),
-			RowYStr:     strconv.Itoa(yTop + rowH),
-			MidYStr:     strconv.Itoa(midY),
-			LabelYStr:   strconv.Itoa(midY + 4),
 			ActualXStr:  fmt.Sprintf("%.1f", ax),
 			AllPlayXStr: fmt.Sprintf("%.1f", ex),
 			LineX1Str:   fmt.Sprintf("%.1f", x1),
 			LineX2Str:   fmt.Sprintf("%.1f", x2),
 			IsLucky:     isLucky,
+			IsNegative:  isNeg,
 			IsNeutral:   isNeutral,
 			GapText:     gapText,
-			GapXStr:     fmt.Sprintf("%.1f", plotRight+12),
+			LuckSort:    fmt.Sprintf("%.4f", r.LuckWins),
+			AllPlaySort: fmt.Sprintf("%.6f", r.AllPlayWinPct),
+			AvgSort:     fmt.Sprintf("%.4f", r.AvgWeeklyScore),
 			Tooltip:     fmt.Sprintf("%s: Actual %.1f%% vs All-Play %.1f%% (%s)", r.Owner, r.ActualWinPct*100, r.AllPlayWinPct*100, gapText),
 		})
 	}
 
 	return dumbbellChartView{
-		ViewBox:       fmt.Sprintf("0 0 %d %d", vw, vh),
-		PlotTopStr:    strconv.Itoa(plotTop),
-		PlotBottomStr: strconv.Itoa(plotBottom),
-		TickYStr:      strconv.Itoa(plotTop - 10),
-		Ticks:         ticks,
-		Rows:          chartRows,
+		ViewBox:        fmt.Sprintf("0 0 %d %d", vw, rowH),
+		TickRowViewBox: fmt.Sprintf("0 0 %d %d", vw, tickH),
+		HasFiftyLine:   hasFifty,
+		FiftyXStr:      fiftyX,
+		Ticks:          ticks,
+		ShowBotTicks:   len(sorted) >= 10,
+		Rows:           chartRows,
 	}
 }
 
@@ -296,16 +279,19 @@ func niceLuckStep(maxAbs float64) float64 {
 		return 2
 	case maxAbs <= 20:
 		return 5
-	default:
+	case maxAbs <= 50:
 		return 10
+	case maxAbs <= 100:
+		return 20
+	case maxAbs <= 250:
+		return 50
+	default:
+		return math.Pow(10, math.Floor(math.Log10(maxAbs))-1) * 5
 	}
 }
 
 func formatLuckDelta(v float64) string {
-	if math.Abs(v) < 0.05 {
-		return "0.0"
-	}
-	return fmt.Sprintf("%+.1f", v)
+	return appstats.FormatLuckWins(v)
 }
 
 func formatStreakShort(s appstats.StreakSpan) string {

@@ -68,6 +68,16 @@ func (app *application) statsHandler(w http.ResponseWriter, r *http.Request) {
 		app.logger.Warn("stats aggregation warning", "warning", warning)
 	}
 
+	rawTab := strings.TrimSpace(r.URL.Query().Get("tab"))
+	pageData.ActiveTab = "overview"
+	switch rawTab {
+	case "":
+	case "overview", "regular-season", "playoffs", "head-to-head", "luck-streaks":
+		pageData.ActiveTab = rawTab
+	default:
+		pageData.InvalidTab = rawTab
+	}
+
 	app.renderAppPage(w, r, "/app/stats", templates.Stats(pageData))
 }
 
