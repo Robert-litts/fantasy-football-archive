@@ -138,7 +138,7 @@ templ Stats(pageData appstats.PageData) {
 					@StatsOwnerTotalsTable(pageData.OwnerTotals, true, true)
 				</section>
 
-				<div class="grid gap-8 xl:grid-cols-[minmax(0,1.65fr)_minmax(280px,0.85fr)] items-start">
+				<div class="split-spread">
 					<div class="min-w-0">
 						@StatsBestRegularSeasons(pageData.BestRegularSeasons)
 					</div>
@@ -168,21 +168,72 @@ templ Stats(pageData appstats.PageData) {
 			</div>
 
 			<div id="stats-panel-playoffs" data-stats-tab-panel="playoffs" role="tabpanel" class="hidden space-y-8">
-				<section aria-label="Playoff archive">
-					<div class="section-head">
-						<div>
-							<h2 class="section-title">Playoff archive</h2>
-							<p class="section-sub">Postseason stats include all winners-bracket participation across every playoff round. Championships are shown only for explicitly identified title games with a verified winner.</p>
+				if len(pageData.PlayoffLore.Cards) > 0 || len(pageData.PlayoffLore.TrophyCase) > 0 || len(pageData.PlayoffLore.DefendingChamps) > 0 {
+					<section aria-label="Trophy case and playoff lore" class="space-y-6">
+						<div class="section-head">
+							<div>
+								<h2 class="section-title">Trophy case &amp; playoff lore</h2>
+								<p class="section-sub">Final podium finishes, last-place finishes, #1 seed title rate, and defending champion outcomes across completed seasons.</p>
+							</div>
 						</div>
-					</div>
-				</section>
+						if len(pageData.PlayoffLore.Cards) > 0 {
+							<div class="superlatives-grid">
+								for _, card := range pageData.PlayoffLore.Cards {
+									@StatsHighlightCard(card)
+								}
+							</div>
+						}
+						if len(pageData.PlayoffLore.TrophyCase) > 0 && len(pageData.PlayoffLore.DefendingChamps) > 0 {
+							<div class="split-spread">
+								<div class="min-w-0">
+									<div class="section-head">
+										<div>
+											<h3 class="section-title">Finish distribution</h3>
+											<p class="section-sub">Podium bars (1st / 2nd / 3rd) tracked separately from last-place finishes.</p>
+										</div>
+									</div>
+									@StatsTrophyCaseChart(pageData.PlayoffLore.TrophyCase)
+								</div>
+								<div class="min-w-0">
+									<div class="section-head">
+										<div>
+											<h3 class="section-title">Defending champions</h3>
+											<p class="section-sub">Next-season finish for the prior year's champion.</p>
+										</div>
+									</div>
+									@StatsDefendingChampsTable(pageData.PlayoffLore.DefendingChamps)
+								</div>
+							</div>
+						} else if len(pageData.PlayoffLore.TrophyCase) > 0 {
+							<div class="min-w-0">
+								<div class="section-head">
+									<div>
+										<h3 class="section-title">Finish distribution</h3>
+										<p class="section-sub">Podium bars (1st / 2nd / 3rd) tracked separately from last-place finishes.</p>
+									</div>
+								</div>
+								@StatsTrophyCaseChart(pageData.PlayoffLore.TrophyCase)
+							</div>
+						} else if len(pageData.PlayoffLore.DefendingChamps) > 0 {
+							<div class="min-w-0">
+								<div class="section-head">
+									<div>
+										<h3 class="section-title">Defending champions</h3>
+										<p class="section-sub">Next-season finish for the prior year's champion.</p>
+									</div>
+								</div>
+								@StatsDefendingChampsTable(pageData.PlayoffLore.DefendingChamps)
+							</div>
+						}
+					</section>
+				}
 
 				if len(pageData.PlayoffHighlightCards) > 0 {
 					<section aria-label="Playoff superlatives">
 						<div class="section-head">
 							<div>
 								<h2 class="section-title">Playoff superlatives</h2>
-								<p class="section-sub">The biggest winners-bracket moments: scoring eruptions, brutal exits, and the strongest postseason resumes.</p>
+								<p class="section-sub">Winners-bracket scoring eruptions, brutal exits, and the strongest postseason resumes.</p>
 							</div>
 						</div>
 						<div class="superlatives-grid">
@@ -209,56 +260,20 @@ templ Stats(pageData appstats.PageData) {
 					</section>
 				}
 
-				if len(pageData.PlayoffLore.Cards) > 0 || len(pageData.PlayoffLore.TrophyCase) > 0 {
-					<section aria-label="Trophy case and playoff lore" class="space-y-6">
-						<div class="section-head">
-							<div>
-								<h2 class="section-title">Trophy case &amp; playoff lore</h2>
-								<p class="section-sub">Final podium finishes, last-place penalties, #1 seed conversions, and defending champion results across completed seasons.</p>
-							</div>
-						</div>
-						if len(pageData.PlayoffLore.Cards) > 0 {
-							<div class="superlatives-grid">
-								for _, card := range pageData.PlayoffLore.Cards {
-									@StatsHighlightCard(card)
+				<section class="min-w-0" aria-label="Playoff owner totals">
+					<div class="section-head">
+						<div>
+							<h2 class="section-title">Playoff owner totals</h2>
+							<p class="section-sub">
+								Winners-bracket appearances, finals trips, postseason record, and title conversion by owner.
+								if pageData.HasCoOwnedSeasons {
+									<span> Co-owned seasons credit each co-owner.</span>
 								}
-							</div>
-						}
-						<div class="grid gap-8 xl:grid-cols-[minmax(0,1.35fr)_minmax(280px,0.9fr)] items-start">
-							if len(pageData.PlayoffLore.TrophyCase) > 0 {
-								<div class="min-w-0">
-									@StatsTrophyCaseChart(pageData.PlayoffLore.TrophyCase)
-								</div>
-							}
-							if len(pageData.PlayoffLore.DefendingChamps) > 0 {
-								<div class="min-w-0">
-									@StatsDefendingChampsTable(pageData.PlayoffLore.DefendingChamps)
-								</div>
-							}
+							</p>
 						</div>
-					</section>
-				}
-
-				<div class="grid gap-8 xl:grid-cols-[minmax(0,1.55fr)_minmax(280px,0.85fr)] items-start">
-					<section class="min-w-0" aria-label="Playoff owner totals">
-						<div class="section-head">
-							<div>
-								<h2 class="section-title">Playoff owner totals</h2>
-								<p class="section-sub">
-									Winners-bracket appearances, finals trips, postseason record, and title conversion by owner.
-									if pageData.HasCoOwnedSeasons {
-										<span> Co-owned seasons credit each co-owner.</span>
-									}
-								</p>
-							</div>
-						</div>
-						@StatsPlayoffOwnerTotalsTable(pageData.PlayoffOwnerTotals)
-					</section>
-
-					<div class="min-w-0">
-						@StatsChampionshipTimeline(pageData.Champions, "Championship timeline", "Verified championship results from explicitly identified title games.")
 					</div>
-				</div>
+					@StatsPlayoffOwnerTotalsTable(pageData.PlayoffOwnerTotals)
+				</section>
 			</div>
 
 			<div id="stats-panel-head-to-head" data-stats-tab-panel="head-to-head" role="tabpanel" class="hidden space-y-8">
@@ -272,6 +287,7 @@ templ Stats(pageData appstats.PageData) {
 					if len(pageData.HeadToHeadOwners) >= 2 {
 						<form
 							class="enamel-chart-panel compare-quick-form mt-4"
+							data-compare-form="true"
 							hx-get="/app/stats/compare"
 							hx-target="#app-main"
 							hx-swap="innerHTML"
@@ -285,7 +301,7 @@ templ Stats(pageData appstats.PageData) {
 									}
 								</select>
 							</div>
-							<span class="compare-vs-label" aria-hidden="true">vs</span>
+							<button type="button" class="enamel-btn" data-compare-swap="true" aria-label="Swap Owner A and Owner B">⇄</button>
 							<div>
 								<label for="h2h-compare-b" class="enamel-label">Owner B</label>
 								<select id="h2h-compare-b" name="b" class="enamel-select">
@@ -294,7 +310,7 @@ templ Stats(pageData appstats.PageData) {
 									}
 								</select>
 							</div>
-							<button type="submit" class="enamel-btn is-primary">Compare rivalry</button>
+							<button type="submit" class="enamel-btn-primary">Compare rivalry</button>
 						</form>
 					}
 					if len(pageData.RivalryHighlights) > 0 {
@@ -383,7 +399,7 @@ templ Stats(pageData appstats.PageData) {
 						<div class="section-head">
 							<div>
 								<h2 class="section-title">All-Play, luck &amp; streaks ledger</h2>
-								<p class="section-sub">Regular-season completed games only. Hover streak numbers for exact year/week spans.</p>
+								<p class="section-sub">Regular-season completed games only. Streak spans are shown on owner profiles.</p>
 							</div>
 						</div>
 						@StatsLuckAndStreaksTable(pageData.LuckAndStreaks)
@@ -412,7 +428,6 @@ templ StatsLuckBarChart(rows []appstats.OwnerLuckAndStreaks) {
 				<svg
 					class="enamel-chart-svg"
 					viewBox={ chart.ViewBox }
-					role="img"
 					aria-label="Diverging bar chart of schedule luck in wins above or below expected"
 				>
 					for _, tick := range chart.Ticks {
@@ -424,7 +439,10 @@ templ StatsLuckBarChart(rows []appstats.OwnerLuckAndStreaks) {
 						<g>
 							<title>{ row.Tooltip }</title>
 							<line class="chart-row-rule" x1="0" y1={ row.RowYStr } x2="760" y2={ row.RowYStr } aria-hidden="true"></line>
-							<text class="chart-owner-label" x="4" y={ row.LabelYStr }>{ row.ShortOwner }</text>
+							<a href={ templ.SafeURL(ownerProfileURL(row.Owner)) } class="chart-owner-link">
+								<title>{ row.Owner }</title>
+								<text class="chart-owner-label" x="4" y={ row.LabelYStr }>{ row.ShortOwner }</text>
+							</a>
 							<rect
 								class={
 									templ.KV("chart-bar-pos", row.IsPositive),
@@ -477,7 +495,6 @@ templ StatsAllPlayDumbbellChart(rows []appstats.OwnerLuckAndStreaks) {
 				<svg
 					class="enamel-chart-svg"
 					viewBox={ chart.ViewBox }
-					role="img"
 					aria-label="Dumbbell chart comparing actual win percentage to All-Play expected win percentage"
 				>
 					for _, tick := range chart.Ticks {
@@ -488,7 +505,10 @@ templ StatsAllPlayDumbbellChart(rows []appstats.OwnerLuckAndStreaks) {
 						<g>
 							<title>{ row.Tooltip }</title>
 							<line class="chart-row-rule" x1="0" y1={ row.RowYStr } x2="760" y2={ row.RowYStr } aria-hidden="true"></line>
-							<text class="chart-owner-label" x="4" y={ row.LabelYStr }>{ row.ShortOwner }</text>
+							<a href={ templ.SafeURL(ownerProfileURL(row.Owner)) } class="chart-owner-link">
+								<title>{ row.Owner }</title>
+								<text class="chart-owner-label" x="4" y={ row.LabelYStr }>{ row.ShortOwner }</text>
+							</a>
 							<line
 								class={
 									"chart-connector",
@@ -684,7 +704,7 @@ templ StatsPlayoffOwnerTotalsTable(owners []appstats.PlayoffOwnerTotal) {
 }
 
 templ StatsTrophyCaseChart(rows []appstats.TrophyCaseRow) {
-	{{ chart := buildTrophyCaseChart(rows) }}
+	{{ ledger := buildTrophyLedgerRows(rows) }}
 	<div class="enamel-chart-panel">
 		<div class="enamel-chart-legend" aria-hidden="true">
 			<span class="enamel-chart-legend-item">
@@ -701,45 +721,54 @@ templ StatsTrophyCaseChart(rows []appstats.TrophyCaseRow) {
 			</span>
 			<span class="enamel-chart-legend-item">
 				<span class="enamel-chart-swatch is-trophy-last"></span>
-				<span>Last place</span>
+				<span>Last place (separate column)</span>
 			</span>
 		</div>
 		<div class="hscroll-wrap" data-scroll-wrap>
 			<div class="hscroll" data-scroll-track>
-				<svg
-					class="enamel-chart-svg"
-					viewBox={ chart.ViewBox }
-					role="img"
-					aria-label="Stacked horizontal bar chart of podium and last-place finishes by owner"
-				>
-					for _, row := range chart.Rows {
-						<g>
-							<line class="chart-row-rule" x1="0" y1={ row.RowYStr } x2="700" y2={ row.RowYStr } aria-hidden="true"></line>
-							<text class="chart-owner-label" x="4" y={ row.LabelYStr }>{ row.ShortOwner }</text>
-							for _, seg := range row.Segments {
-								<g>
-									<title>{ seg.Tooltip }</title>
-									<rect class={ seg.RectClass } x={ seg.XStr } y={ strconv.Itoa(mustParseInt(row.LabelYStr) - 12) } width={ seg.WStr } height="16" rx="2"></rect>
-									if seg.ShowCount {
-										<text class={ seg.TextClass } x={ seg.CountXStr } y={ row.LabelYStr } text-anchor="middle">{ seg.CountText }</text>
-									}
-								</g>
-							}
-							<text class="chart-tick-label" x={ chart.RightXStr } y={ row.LabelYStr } text-anchor="end">{ row.TotalText }</text>
-						</g>
-					}
-				</svg>
+				<table class="ledger-table is-compact">
+					<thead>
+						<tr>
+							<th scope="col">Owner</th>
+							<th scope="col">Podium finishes</th>
+							<th scope="col" class="num-col">1st</th>
+							<th scope="col" class="num-col">2nd</th>
+							<th scope="col" class="num-col">3rd</th>
+							<th scope="col" class="num-col">Podiums</th>
+							<th scope="col" class="num-col">Last</th>
+						</tr>
+					</thead>
+					<tbody>
+						for _, row := range ledger {
+							<tr>
+								<td class="whitespace-nowrap">
+									@OwnerProfileLink(row.Owner, "archive-link")
+								</td>
+								<td class="w-48">
+									<svg class="trophy-bar-svg" viewBox="0 0 240 20" aria-hidden="true">
+										<rect class="trophy-bar-track" x="0" y="2" width="240" height="16" rx="2"></rect>
+										for _, seg := range row.BarSegments {
+											<rect class={ seg.RectClass } x={ seg.XStr } y="2" width={ seg.WStr } height="16" rx="2">
+												<title>{ seg.Tooltip }</title>
+											</rect>
+										}
+									</svg>
+								</td>
+								<td class={ "num-col font-semibold", templ.KV("ink-gold", row.Titles > 0), templ.KV("ink-subtle", row.Titles == 0) }>{ strconv.Itoa(row.Titles) }</td>
+								<td class={ "num-col", templ.KV("text-white", row.RunnerUps > 0), templ.KV("ink-subtle", row.RunnerUps == 0) }>{ strconv.Itoa(row.RunnerUps) }</td>
+								<td class={ "num-col", templ.KV("ink-muted", row.ThirdPlaces > 0), templ.KV("ink-subtle", row.ThirdPlaces == 0) }>{ strconv.Itoa(row.ThirdPlaces) }</td>
+								<td class="num-col font-semibold text-white">{ strconv.Itoa(row.Podiums) }</td>
+								<td class={ "num-col font-semibold", templ.KV("ink-negative", row.LastPlaces > 0), templ.KV("ink-subtle", row.LastPlaces == 0) }>{ strconv.Itoa(row.LastPlaces) }</td>
+							</tr>
+						}
+					</tbody>
+				</table>
 			</div>
 			<span class="hscroll-fade-left" aria-hidden="true"></span>
 			<span class="hscroll-fade-right" aria-hidden="true"></span>
-			<div class="hscroll-cue" aria-hidden="true">Scroll chart sideways</div>
+			<div class="hscroll-cue" aria-hidden="true">Scroll table sideways to view all columns</div>
 		</div>
 	</div>
-}
-
-func mustParseInt(s string) int {
-	v, _ := strconv.Atoi(s)
-	return v
 }
 
 templ StatsDefendingChampsTable(rows []appstats.DefendingChampionResult) {
@@ -748,7 +777,7 @@ templ StatsDefendingChampsTable(rows []appstats.DefendingChampionResult) {
 			<table class="ledger-table is-compact">
 				<thead>
 					<tr>
-						<th scope="col">Defense</th>
+						<th scope="col">Season</th>
 						<th scope="col">Champion</th>
 						<th scope="col" class="num-col">Finish</th>
 						<th scope="col">Result</th>
@@ -757,7 +786,7 @@ templ StatsDefendingChampsTable(rows []appstats.DefendingChampionResult) {
 				<tbody>
 					for _, row := range rows {
 						<tr>
-							<td class="whitespace-nowrap font-semibold text-white">{ strconv.Itoa(row.DefenseYear) }</td>
+							<td class="whitespace-nowrap font-semibold text-white tabular-nums">{ formatDefenseSpan(row.TitleYear, row.DefenseYear) }</td>
 							<td class="whitespace-nowrap">
 								@OwnerProfileLink(row.Owner, "archive-link")
 							</td>
@@ -792,7 +821,7 @@ templ StatsChampionshipTimeline(champions []appstats.ChampionRecord, title strin
 		</div>
 		<div>
 			for _, champion := range champions {
-				<div class="flex items-start justify-between gap-4 border-b border-white/15 py-3">
+				<div class="flex items-start justify-between gap-4 timeline-row py-3">
 					<div class="min-w-0">
 						@OwnerProfileLink(champion.Owner, "archive-link text-sm")
 						<div class="mt-0.5 text-xs ink-muted">{ champion.TeamName } vs { champion.Opponent }</div>
@@ -944,7 +973,7 @@ templ StatsHeadToHeadMatrix(owners []string, rows []appstats.HeadToHeadRow) {
 											>
 												<div class="font-semibold">{ statsH2HRecord(cell) }</div>
 												if cell.PlayoffWins + cell.PlayoffLosses > 0 {
-													<div class="mt-0.5 text-[11px] ink-gold">PO { strconv.Itoa(cell.PlayoffWins) }-{ strconv.Itoa(cell.PlayoffLosses) }</div>
+													<div class="mt-0.5 text-[11px] ink-gold">PO { strconv.Itoa(cell.PlayoffWins) }–{ strconv.Itoa(cell.PlayoffLosses) }</div>
 												}
 											</a>
 										}

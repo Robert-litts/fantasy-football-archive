@@ -6,6 +6,12 @@ import (
 	appstats "github.com/Robert-litts/fantasy-football-archive/internal/stats"
 )
 
+templ crownIconSVG(x, y, size string, cls string) {
+	<svg x={ x } y={ y } width={ size } height={ size } viewBox="0 0 16 16" class={ cls } aria-hidden="true">
+		<path d="M2 12.5L1 4.5l3.8 3L8 2.5l3.2 5 3.8-3-1 8H2z"></path>
+	</svg>
+}
+
 templ OwnerCompare(comp appstats.RivalryComparison, hasComp bool, selectedA string, selectedB string, pageData appstats.PageData) {
 	<div class="page-wrap">
 		<section class="enamel-sign" aria-label="Owner rivalry comparison">
@@ -41,19 +47,30 @@ templ OwnerCompare(comp appstats.RivalryComparison, hasComp bool, selectedA stri
 						if comp.CurrentStreak != "" {
 							<p class="sign-draft-note">Streak: { comp.CurrentStreak }</p>
 						}
-						<button
-							type="button"
-							class="enamel-btn mt-2"
-							data-copy-url={ compareOwnersURL(comp.OwnerA, comp.OwnerB) }
-						>
-							Copy link
-						</button>
+						<div class="compare-copy-wrap mt-2">
+							<button
+								type="button"
+								class="enamel-btn"
+								data-copy-url={ compareOwnersURL(comp.OwnerA, comp.OwnerB) }
+							>
+								Copy link
+							</button>
+							<span class="sr-only" aria-live="polite" data-copy-status="true"></span>
+							<input
+								type="text"
+								readonly
+								class="enamel-input compare-copy-fallback hidden"
+								data-copy-fallback="true"
+								aria-label="Shareable rivalry link"
+							/>
+						</div>
 					</div>
 				}
 			</div>
 
 			<form
 				class="sign-toolbar compare-toolbar"
+				data-compare-form="true"
 				hx-get="/app/stats/compare"
 				hx-target="#app-main"
 				hx-swap="innerHTML"
@@ -63,20 +80,28 @@ templ OwnerCompare(comp appstats.RivalryComparison, hasComp bool, selectedA stri
 					<label for="compare-owner-a" class="enamel-label">Owner A</label>
 					<select id="compare-owner-a" name="a" class="enamel-select">
 						for _, owner := range pageData.HeadToHeadOwners {
-							<option value={ owner } selected?={ owner == selectedA || (hasComp && owner == comp.OwnerA) }>{ owner }</option>
+							if hasComp {
+								<option value={ owner } selected?={ owner == comp.OwnerA }>{ owner }</option>
+							} else {
+								<option value={ owner } selected?={ owner == selectedA }>{ owner }</option>
+							}
 						}
 					</select>
 				</div>
-				<span class="compare-vs-label" aria-hidden="true">vs</span>
+				<button type="button" class="enamel-btn" data-compare-swap="true" aria-label="Swap Owner A and Owner B">⇄</button>
 				<div>
 					<label for="compare-owner-b" class="enamel-label">Owner B</label>
 					<select id="compare-owner-b" name="b" class="enamel-select">
 						for _, owner := range pageData.HeadToHeadOwners {
-							<option value={ owner } selected?={ owner == selectedB || (hasComp && owner == comp.OwnerB) }>{ owner }</option>
+							if hasComp {
+								<option value={ owner } selected?={ owner == comp.OwnerB }>{ owner }</option>
+							} else {
+								<option value={ owner } selected?={ owner == selectedB }>{ owner }</option>
+							}
 						}
 					</select>
 				</div>
-				<button type="submit" class="enamel-btn is-primary">Compare</button>
+				<button type="submit" class="enamel-btn-primary">Compare</button>
 			</form>
 
 			if hasComp && comp.Games > 0 {
@@ -99,66 +124,70 @@ templ OwnerCompare(comp appstats.RivalryComparison, hasComp bool, selectedA stri
 							@OwnerProfileLink(comp.OwnerB, "archive-link text-sm font-bold")
 						</div>
 					</div>
-					<svg class="compare-tug-svg" viewBox={ tug.ViewBox } role="img" aria-label={ comp.OwnerA + " " + strconv.Itoa(comp.WinsA) + " wins (" + strconv.Itoa(comp.PlayoffWinsA) + " playoff, " + strconv.Itoa(comp.ChampWinsA) + " championship), " + comp.OwnerB + " " + strconv.Itoa(comp.WinsB) + " wins (" + strconv.Itoa(comp.PlayoffWinsB) + " playoff, " + strconv.Itoa(comp.ChampWinsB) + " championship)" }>
-						for _, seg := range tug.Segments {
-							<g>
-								<title>{ seg.Tooltip }</title>
-								if seg.ShowCrown {
-									<text class="tug-crown-icon" x={ seg.CrownXStr } y="10" text-anchor="middle" aria-hidden="true">
-										if seg.CrownCount > 1 {
-											♛×{ strconv.Itoa(seg.CrownCount) }
-										} else {
-											♛
+					<div class="hscroll-wrap" data-scroll-wrap>
+						<div class="hscroll" data-scroll-track>
+							<svg class="compare-tug-svg" viewBox={ tug.ViewBox } role="img" aria-label={ tug.AriaLabel }>
+								for _, seg := range tug.Segments {
+									<g>
+										<title>{ seg.Tooltip }</title>
+										if seg.ShowCrown {
+											@crownIconSVG(strconv.Itoa(mustParseFloatRounded(seg.CrownXStr)-6), "2", "12", "tug-crown-mark")
+											if seg.CrownCount > 1 {
+												<text class="tug-crown-count" x={ strconv.Itoa(mustParseFloatRounded(seg.CrownXStr) + 8) } y="11" text-anchor="start">×{ strconv.Itoa(seg.CrownCount) }</text>
+											}
 										}
-									</text>
+										<rect class={ seg.RectClass } x={ seg.XStr } y="18" width={ seg.WStr } height="24"></rect>
+										if seg.ShowLabel {
+											<text class={ seg.LabelClass } x={ seg.LabelXStr } y="30" text-anchor="middle" dominant-baseline="central">{ seg.Label }</text>
+										}
+									</g>
 								}
-								<rect class={ seg.RectClass } x={ seg.XStr } y="14" width={ seg.WStr } height="24"></rect>
-								if seg.AccentClass != "" {
-									<rect class={ seg.AccentClass } x={ seg.XStr } y="35" width={ seg.WStr } height="3"></rect>
+								for _, dx := range tug.Dividers {
+									<line class="tug-divider" x1={ dx } y1="18" x2={ dx } y2="42" aria-hidden="true"></line>
 								}
-								if seg.ShowLabel {
-									<text class={ seg.LabelClass } x={ seg.LabelXStr } y="30" text-anchor="middle">{ seg.Label }</text>
+								for _, cx := range tug.CenterLines {
+									<line class="tug-center-split" x1={ cx } y1="12" x2={ cx } y2="48" aria-hidden="true"></line>
 								}
-							</g>
-						}
-						for _, dx := range tug.Dividers {
-							<line class="tug-divider" x1={ dx } y1="14" x2={ dx } y2="38" aria-hidden="true"></line>
-						}
-						for _, cx := range tug.CenterLines {
-							<line class="tug-center-split" x1={ cx } y1="8" x2={ cx } y2="44" aria-hidden="true"></line>
-						}
-						if comp.WinsA > 0 {
-							<rect class="tug-accent-a" x={ tug.SideAXStr } y="41" width={ tug.SideAWStr } height="2.5" rx="1"></rect>
-						}
-						if comp.WinsB > 0 {
-							<rect class="tug-accent-b" x={ tug.SideBXStr } y="41" width={ tug.SideBWStr } height="2.5" rx="1"></rect>
-						}
-					</svg>
-					<div class="compare-tug-legend" aria-hidden="true">
+								if comp.WinsA > 0 {
+									<rect class="tug-accent-a" x={ tug.SideAXStr } y="45" width={ tug.SideAWStr } height="2.5" rx="1"></rect>
+								}
+								if comp.WinsB > 0 {
+									<rect class="tug-accent-b" x={ tug.SideBXStr } y="45" width={ tug.SideBWStr } height="2.5" rx="1"></rect>
+								}
+							</svg>
+						</div>
+						<span class="hscroll-fade-left" aria-hidden="true"></span>
+						<span class="hscroll-fade-right" aria-hidden="true"></span>
+					</div>
+					<div class="compare-tug-legend">
 						<span class="enamel-chart-legend-item">
-							<span class="enamel-chart-swatch is-side-a"></span>
+							<span class="enamel-chart-swatch is-side-a" aria-hidden="true"></span>
 							<span>{ comp.OwnerA } regular season</span>
 						</span>
 						if tug.HasPlayoffs {
 							<span class="enamel-chart-legend-item">
-								<span class="enamel-chart-swatch is-po-gold"></span>
+								<span class="enamel-chart-swatch is-po-gold" aria-hidden="true"></span>
 								<span>{ tug.PlayoffLabel }</span>
 							</span>
 						}
 						if tug.HasChamps {
 							<span class="enamel-chart-legend-item">
-								<span class="tug-crown-legend">♛</span>
+								<span class="tug-crown-legend" aria-hidden="true">
+									<svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+										<path d="M2 12.5L1 4.5l3.8 3L8 2.5l3.2 5 3.8-3-1 8H2z"></path>
+									</svg>
+								</span>
 								<span>{ tug.ChampLabel }</span>
 							</span>
 						}
 						if comp.Ties > 0 {
 							<span class="enamel-chart-legend-item">
-								<span class="enamel-chart-swatch is-tie"></span>
+								<span class="enamel-chart-swatch is-tie" aria-hidden="true"></span>
 								<span>Ties ({ strconv.Itoa(comp.Ties) })</span>
 							</span>
 						}
 						<span class="enamel-chart-legend-item">
-							<span class="enamel-chart-swatch is-side-b"></span>
+							<span class="enamel-chart-swatch is-side-b" aria-hidden="true"></span>
 							<span>{ comp.OwnerB } regular season</span>
 						</span>
 					</div>
@@ -199,7 +228,7 @@ templ OwnerCompare(comp appstats.RivalryComparison, hasComp bool, selectedA stri
 							<span class="superlative-num">{ formatMeetingMargin(*comp.BiggestWinB) }</span>
 							<span class="superlative-unit">pt margin</span>
 						</div>
-						<div class="superlative-foot mt-auto">{ strconv.Itoa(comp.BiggestWinB.Year) } · Wk { strconv.Itoa(comp.BiggestWinB.Week) } ({ comp.BiggestWinB.ScoreB.String() }–{ comp.BiggestWinB.ScoreA.String() })</div>
+						<div class="superlative-foot mt-auto">{ strconv.Itoa(comp.BiggestWinB.Year) } · Wk { strconv.Itoa(comp.BiggestWinB.Week) } ({ comp.BiggestWinB.ScoreA.String() }–{ comp.BiggestWinB.ScoreB.String() })</div>
 					} else {
 						<div class="superlative-num-line"><span class="superlative-num ink-subtle">—</span></div>
 					}
@@ -211,14 +240,20 @@ templ OwnerCompare(comp appstats.RivalryComparison, hasComp bool, selectedA stri
 							<span class="superlative-num">{ formatMeetingMargin(*comp.ClosestGame) }</span>
 							<span class="superlative-unit">pt margin</span>
 						</div>
-						<div class="superlative-foot mt-auto">{ strconv.Itoa(comp.ClosestGame.Year) } · Wk { strconv.Itoa(comp.ClosestGame.Week) } ({ comp.ClosestGame.Winner } won)</div>
+						<div class="superlative-foot mt-auto">
+							if comp.ClosestGame.Winner != "" {
+								<span>{ strconv.Itoa(comp.ClosestGame.Year) } · Wk { strconv.Itoa(comp.ClosestGame.Week) } ({ comp.ClosestGame.Winner } won)</span>
+							} else {
+								<span>{ strconv.Itoa(comp.ClosestGame.Year) } · Wk { strconv.Itoa(comp.ClosestGame.Week) } (Tie)</span>
+							}
+						</div>
 					} else {
 						<div class="superlative-num-line"><span class="superlative-num ink-subtle">—</span></div>
 					}
 				</article>
 			</div>
 
-			<div class="section-block grid gap-8 xl:grid-cols-[minmax(0,1.4fr)_minmax(280px,0.9fr)] items-start">
+			<div class="section-block split-spread">
 				<section class="min-w-0" aria-label="Meeting margin timeline">
 					<div class="section-head">
 						<div>
@@ -267,14 +302,16 @@ templ OwnerCompare(comp appstats.RivalryComparison, hasComp bool, selectedA stri
 										<td class="whitespace-nowrap font-semibold text-white">{ strconv.Itoa(m.Year) }</td>
 										<td class="num-col ink-muted">{ strconv.Itoa(m.Week) }</td>
 										<td class="whitespace-nowrap">
-											if m.IsPlayoff {
-												<span class="enamel-tag is-gold">Playoffs</span>
+											if m.IsChampionship {
+												<span class="enamel-tag is-gold">Final</span>
+											} else if m.IsPlayoff {
+												<span class="enamel-tag is-sleeper">Playoffs</span>
 											} else {
 												<span class="ink-muted text-xs">Regular</span>
 											}
 										</td>
 										<td class={ "whitespace-nowrap", templ.KV("font-bold text-white", m.Winner == comp.OwnerA), templ.KV("ink-muted", m.Winner != comp.OwnerA) }>{ m.TeamA }</td>
-										<td class="text-center whitespace-nowrap font-mono text-xs tabular-nums">
+										<td class="text-center whitespace-nowrap tabular-nums">
 											<span class={ templ.KV("font-bold text-white", m.Winner == comp.OwnerA), templ.KV("ink-muted", m.Winner != comp.OwnerA) }>{ m.ScoreA.String() }</span>
 											<span class="mx-1.5 ink-subtle">–</span>
 											<span class={ templ.KV("font-bold text-white", m.Winner == comp.OwnerB), templ.KV("ink-muted", m.Winner != comp.OwnerB) }>{ m.ScoreB.String() }</span>
@@ -293,6 +330,23 @@ templ OwnerCompare(comp appstats.RivalryComparison, hasComp bool, selectedA stri
 			</section>
 		}
 	</div>
+}
+
+func mustParseFloatRounded(s string) int {
+	var f float64
+	if _, err := parseFloatSimple(s, &f); err != nil {
+		return 0
+	}
+	return int(f + 0.5)
+}
+
+func parseFloatSimple(s string, dst *float64) (int, error) {
+	v, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		return 0, err
+	}
+	*dst = v
+	return 1, nil
 }
 
 templ CompareMarginStemChart(comp appstats.RivalryComparison) {
@@ -317,7 +371,6 @@ templ CompareMarginStemChart(comp appstats.RivalryComparison) {
 				<svg
 					class="enamel-chart-svg"
 					viewBox={ chart.ViewBox }
-					role="img"
 					aria-label={ "Margin timeline for " + comp.OwnerA + " vs " + comp.OwnerB }
 				>
 					for _, tick := range chart.Ticks {

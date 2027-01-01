@@ -3,6 +3,7 @@ package templates
 import (
 	"bytes"
 	"context"
+	"os"
 	"strings"
 	"testing"
 
@@ -60,7 +61,6 @@ func TestStatsTemplateRendersTabbedSectionsAndFixtureData(t *testing.T) {
 	assertContains(t, html, "Regular Season")
 	assertContains(t, html, "Playoffs")
 	assertContains(t, html, "League superlatives")
-	assertContains(t, html, "Playoff archive")
 	assertContains(t, html, "Playoff owner totals")
 	assertContains(t, html, "Championship game records")
 	assertContains(t, html, "Avg PF/Season")
@@ -74,12 +74,12 @@ func TestStatsTemplateRendersTabbedSectionsAndFixtureData(t *testing.T) {
 	assertContains(t, html, "130.25 - 125.1")
 	assertContains(t, html, "Sleeper archive unavailable")
 	assertContains(t, html, "Sleeper archive is temporarily unavailable")
-	assertContains(t, html, "all winners-bracket participation")
-	assertContains(t, html, "verified winner")
+	assertContains(t, html, "Winners-bracket appearances, finals trips")
+	assertContains(t, html, "Title-game performances")
 	assertContains(t, html, "Head-to-Head")
 	assertContains(t, html, "Head-to-head matrix")
 	assertContains(t, html, "Most played rivalry")
-	assertContains(t, html, "PO 1-0")
+	assertContains(t, html, "PO 1–0")
 	assertContains(t, html, `href="/app/stats/owners/Alice"`)
 }
 
@@ -149,10 +149,27 @@ func TestStatsTemplateRendersLuckAndStreaksChartsWithoutInlineStyles(t *testing.
 		`Actual vs. All-Play win %`,
 		`Luck &amp; streak superlatives`,
 		`Trophy case &amp; playoff lore`,
+		`Finish distribution`,
+		`trophy-bar-svg`,
+		`trophy-bar-track`,
 		`trophy-seg-gold`,
+		`chart-owner-link`,
 		`Compare rivalry`,
+		`enamel-btn-primary`,
 	} {
 		assertContains(t, html, want)
+	}
+	if strings.Contains(html, `is-primary`) {
+		t.Fatalf("rendered Stats output must not reference undefined is-primary class")
+	}
+	if playoffsStart := strings.Index(html, `id="stats-panel-playoffs"`); playoffsStart >= 0 {
+		playoffsPanel := html[playoffsStart:]
+		if nextPanel := strings.Index(playoffsPanel, `id="stats-panel-head-to-head"`); nextPanel >= 0 {
+			playoffsPanel = playoffsPanel[:nextPanel]
+		}
+		if strings.Contains(playoffsPanel, "Championship timeline") {
+			t.Fatalf("Playoffs panel must not duplicate Championship timeline")
+		}
 	}
 	if strings.Contains(html, `style="`) {
 		t.Fatalf("rendered Stats output must not contain inline style attributes")
@@ -190,7 +207,12 @@ func TestOwnerCompareTemplateRendersChartsAndMeetingLogWithoutInlineStyles(t *te
 		"compare-tug-svg",
 		"tug-seg-po",
 		"tug-center-split",
-		"tug-crown-icon",
+		"tug-crown-mark",
+		"tug-label-on-",
+		"enamel-btn-primary",
+		`data-compare-form="true"`,
+		`data-compare-swap="true"`,
+		`data-copy-fallback="true"`,
 		"Playoff wins (Alice 0–1 Bob)",
 		"Championship (Alice 0–1 Bob)",
 		"stem-playoff-ring",
@@ -201,8 +223,54 @@ func TestOwnerCompareTemplateRendersChartsAndMeetingLogWithoutInlineStyles(t *te
 	} {
 		assertContains(t, html, want)
 	}
-	if strings.Contains(html, `style="`) {
-		t.Fatalf("rendered OwnerCompare output must not contain inline style attributes")
+	for _, forbidden := range []string{"♛", "tug-crown-icon", "is-primary", "font-mono", `style="`} {
+		if strings.Contains(html, forbidden) {
+			t.Fatalf("rendered OwnerCompare output must not contain %q", forbidden)
+		}
+	}
+}
+
+func TestCompiledCSSContainsChartAndCompareClasses(t *testing.T) {
+	cssBytes, err := os.ReadFile("../internal/static/css/styles.css")
+	if err != nil {
+		t.Fatalf("read compiled CSS (run `make css/build` first): %v", err)
+	}
+	css := string(cssBytes)
+	for _, selector := range []string{
+		".trophy-bar-svg",
+		".trophy-bar-track",
+		".trophy-seg-gold",
+		".trophy-seg-silver",
+		".trophy-seg-bronze",
+		".compare-tug-svg",
+		".tug-seg-a",
+		".tug-seg-b",
+		".tug-seg-po",
+		".tug-seg-tie",
+		".tug-label-on-dark",
+		".tug-label-on-light",
+		".tug-crown-mark",
+		".tug-crown-count",
+		".tug-crown-legend",
+		".tug-center-split",
+		".tug-accent-a",
+		".tug-accent-b",
+		".stem-line",
+		".stem-dot",
+		".stem-playoff-ring",
+		".tape-owner",
+		".compare-copy-wrap",
+		".compare-copy-fallback",
+		".enamel-btn-primary",
+		".back-link",
+		".enamel-chart-panel",
+		".split-spread",
+		".chart-owner-link",
+		".timeline-row",
+	} {
+		if !strings.Contains(css, selector) {
+			t.Fatalf("compiled styles.css missing %q (check tailwind.config.js content globs)", selector)
+		}
 	}
 }
 

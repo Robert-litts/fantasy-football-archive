@@ -2,6 +2,7 @@
 module.exports = {
     content: [
       "./templates/**/*.templ",
+      "./templates/**/*.go",
       "./templates/**/*.html",
       "./internal/static/**/*.html",
       "./internal/static/js/**/*.js",
