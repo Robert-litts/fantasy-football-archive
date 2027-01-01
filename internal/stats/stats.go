@@ -29,9 +29,41 @@ type PageData struct {
 	HeadToHeadOwners           []string
 	HeadToHeadRows             []HeadToHeadRow
 	RivalryHighlights          []RivalryHighlight
+	LuckAndStreaks             []OwnerLuckAndStreaks
+	LuckHighlightCards         []HighlightCard
 	OwnerProfiles              map[string]OwnerProfile
 	OwnerLookup                map[string]string
 	SeasonLeagueKeys           map[int]string
+}
+
+type StreakSpan struct {
+	Length    int
+	YearStart int
+	WeekStart int
+	YearEnd   int
+	WeekEnd   int
+}
+
+type OwnerLuckAndStreaks struct {
+	Rank              int
+	Owner             string
+	Games             int
+	ActualWins        int
+	ActualLosses      int
+	ActualTies        int
+	ActualWinPct      float64
+	AllPlayWins       int
+	AllPlayLosses     int
+	AllPlayTies       int
+	AllPlayWinPct     float64
+	ExpectedWins      float64
+	LuckWins          float64
+	AvgWeeklyScore    float64
+	ScoreStdDev       float64
+	LongestWinStreak  StreakSpan
+	LongestLossStreak StreakSpan
+	CurrentStreakType string
+	CurrentStreakLen  int
 }
 
 type HeadToHeadCell struct {
@@ -75,6 +107,7 @@ type OwnerProfile struct {
 	ClosestWin       *HighlightCard
 	Nemesis          *HeadToHeadCell
 	FavoriteOpponent *HeadToHeadCell
+	LuckAndStreaks   *OwnerLuckAndStreaks
 }
 
 func (p PageData) FindOwnerProfile(name string) (OwnerProfile, bool) {
@@ -459,9 +492,30 @@ func BuildPageDataFromSeasons(seasons []SeasonInput, ownerAliases map[string]str
 
 	resolvedByRawOwner, latestFallbackByOwner := buildCrossSeasonOwnerFallbacks(seasons, ownerAliases)
 	hasCoOwnedSeasons := false
+	type weeklyScoreEntry struct {
+		owners []string
+		score  Points
+	}
+	type ownerGameOutcome struct {
+		year   int
+		week   int
+		score  Points
+		result string
+	}
+	ownerOutcomes := make(map[string][]ownerGameOutcome)
+	allPlayByOwner := make(map[string]*[3]int) // [0]=wins, [1]=losses, [2]=ties
+	addAllPlay := func(owner string, idx int) {
+		rec, ok := allPlayByOwner[owner]
+		if !ok {
+			rec = &[3]int{}
+			allPlayByOwner[owner] = rec
+		}
+		rec[idx]++
+	}
 
 	for _, inputSeason := range seasons {
 		season := canonicalizeSeason(inputSeason, ownerAliases, resolvedByRawOwner, latestFallbackByOwner)
+		seasonWeekEntries := make(map[int][]weeklyScoreEntry)
 		for i, team := range season.Teams {
 			owners := team.Owners
 			if len(owners) == 0 {
@@ -625,6 +679,40 @@ func BuildPageDataFromSeasons(seasons []SeasonInput, ownerAliases map[string]str
 				updateSideOwnerRecordBook(getOwnerRecordBook(a), g, MatchupWinnerAway, winnerSide, margin, !sharedSide, homeGame.TeamName)
 			}
 
+			if !matchup.IsPlayoff {
+				seasonWeekEntries[matchup.Week] = append(seasonWeekEntries[matchup.Week],
+					weeklyScoreEntry{owners: homeOwners, score: matchup.HomeScore},
+					weeklyScoreEntry{owners: awayOwners, score: matchup.AwayScore},
+				)
+				homeRes, awayRes := "T", "T"
+				switch winnerSide {
+				case MatchupWinnerHome:
+					homeRes, awayRes = "W", "L"
+				case MatchupWinnerAway:
+					homeRes, awayRes = "L", "W"
+				}
+				for _, h := range homeOwners {
+					if _, shared := awaySet[h]; !shared {
+						ownerOutcomes[canonicalOwnerKey(h)] = append(ownerOutcomes[canonicalOwnerKey(h)], ownerGameOutcome{
+							year:   season.Year,
+							week:   matchup.Week,
+							score:  matchup.HomeScore,
+							result: homeRes,
+						})
+					}
+				}
+				for _, a := range awayOwners {
+					if _, shared := homeSet[a]; !shared {
+						ownerOutcomes[canonicalOwnerKey(a)] = append(ownerOutcomes[canonicalOwnerKey(a)], ownerGameOutcome{
+							year:   season.Year,
+							week:   matchup.Week,
+							score:  matchup.AwayScore,
+							result: awayRes,
+						})
+					}
+				}
+			}
+
 			if countsTowardHeadToHead(matchup) {
 				for _, h := range homeOwners {
 					for _, a := range awayOwners {
@@ -668,6 +756,34 @@ func BuildPageDataFromSeasons(seasons []SeasonInput, ownerAliases map[string]str
 			if matchup.IsPlayoff && matchup.MatchupType == "WINNERS_BRACKET" {
 				updateRecordBook(playoffRecords, matchup, homeGame, awayGame)
 				applyPlayoffResult(getPlayoffOwnerTotal, matchup, homeOwners, awayOwners)
+			}
+		}
+
+		for _, entries := range seasonWeekEntries {
+			for i := range entries {
+				for j := range entries {
+					if i == j {
+						continue
+					}
+					otherSet := make(map[string]struct{}, len(entries[j].owners))
+					for _, o := range entries[j].owners {
+						otherSet[canonicalOwnerKey(o)] = struct{}{}
+					}
+					for _, o := range entries[i].owners {
+						ok := canonicalOwnerKey(o)
+						if _, shared := otherSet[ok]; shared {
+							continue
+						}
+						switch {
+						case entries[i].score > entries[j].score:
+							addAllPlay(ok, 0)
+						case entries[i].score < entries[j].score:
+							addAllPlay(ok, 1)
+						default:
+							addAllPlay(ok, 2)
+						}
+					}
+				}
 			}
 		}
 	}
@@ -777,9 +893,115 @@ func BuildPageDataFromSeasons(seasons []SeasonInput, ownerAliases map[string]str
 		playoffTotalsByOwner[total.Owner] = total
 	}
 
+	luckRows := make([]OwnerLuckAndStreaks, 0, len(ownerOutcomes))
+	for owner, outcomes := range ownerOutcomes {
+		if len(outcomes) == 0 {
+			continue
+		}
+		sort.SliceStable(outcomes, func(i, j int) bool {
+			if outcomes[i].year != outcomes[j].year {
+				return outcomes[i].year < outcomes[j].year
+			}
+			return outcomes[i].week < outcomes[j].week
+		})
+		row := OwnerLuckAndStreaks{
+			Owner: owner,
+			Games: len(outcomes),
+		}
+		var (
+			sumScore float64
+			curWin   StreakSpan
+			curLoss  StreakSpan
+			curType  string
+			curLen   int
+		)
+		for _, g := range outcomes {
+			sumScore += g.score.Float64()
+			switch g.result {
+			case "W":
+				row.ActualWins++
+				if curWin.Length == 0 {
+					curWin = StreakSpan{Length: 1, YearStart: g.year, WeekStart: g.week, YearEnd: g.year, WeekEnd: g.week}
+				} else {
+					curWin.Length++
+					curWin.YearEnd = g.year
+					curWin.WeekEnd = g.week
+				}
+				if curWin.Length > row.LongestWinStreak.Length {
+					row.LongestWinStreak = curWin
+				}
+				curLoss = StreakSpan{}
+			case "L":
+				row.ActualLosses++
+				if curLoss.Length == 0 {
+					curLoss = StreakSpan{Length: 1, YearStart: g.year, WeekStart: g.week, YearEnd: g.year, WeekEnd: g.week}
+				} else {
+					curLoss.Length++
+					curLoss.YearEnd = g.year
+					curLoss.WeekEnd = g.week
+				}
+				if curLoss.Length > row.LongestLossStreak.Length {
+					row.LongestLossStreak = curLoss
+				}
+				curWin = StreakSpan{}
+			default:
+				row.ActualTies++
+				curWin = StreakSpan{}
+				curLoss = StreakSpan{}
+			}
+			if g.result == curType {
+				curLen++
+			} else {
+				curType = g.result
+				curLen = 1
+			}
+		}
+		row.CurrentStreakType = curType
+		row.CurrentStreakLen = curLen
+		row.AvgWeeklyScore = sumScore / float64(len(outcomes))
+		if len(outcomes) >= 2 {
+			var variance float64
+			for _, g := range outcomes {
+				diff := g.score.Float64() - row.AvgWeeklyScore
+				variance += diff * diff
+			}
+			row.ScoreStdDev = math.Sqrt(variance / float64(len(outcomes)))
+		}
+		if ap, ok := allPlayByOwner[owner]; ok {
+			row.AllPlayWins = ap[0]
+			row.AllPlayLosses = ap[1]
+			row.AllPlayTies = ap[2]
+		}
+		row.ActualWinPct = calculateWinPct(row.ActualWins, row.ActualLosses, row.ActualTies)
+		row.AllPlayWinPct = calculateWinPct(row.AllPlayWins, row.AllPlayLosses, row.AllPlayTies)
+		row.ExpectedWins = float64(row.Games) * row.AllPlayWinPct
+		row.LuckWins = (float64(row.ActualWins) + float64(row.ActualTies)*0.5) - row.ExpectedWins
+		luckRows = append(luckRows, row)
+	}
+	sort.Slice(luckRows, func(i, j int) bool {
+		if math.Abs(luckRows[i].LuckWins-luckRows[j].LuckWins) > 1e-9 {
+			return luckRows[i].LuckWins > luckRows[j].LuckWins
+		}
+		if luckRows[i].AllPlayWinPct != luckRows[j].AllPlayWinPct {
+			return luckRows[i].AllPlayWinPct > luckRows[j].AllPlayWinPct
+		}
+		return luckRows[i].Owner < luckRows[j].Owner
+	})
+	for i := range luckRows {
+		luckRows[i].Rank = i + 1
+	}
+
 	h2hOwners, h2hRows := buildHeadToHeadMatrix(ownerTotals, h2hByOwner)
 	rivalryHighlights := buildRivalryHighlights(h2hOwners, h2hByOwner)
 	ownerProfiles := buildOwnerProfiles(ownerTotals, playoffTotalsByOwner, seasonsByOwner, championsByOwner, ownerRecordsByName, h2hByOwner)
+	for i := range luckRows {
+		if prof, ok := ownerProfiles[luckRows[i].Owner]; ok {
+			rowCopy := luckRows[i]
+			prof.LuckAndStreaks = &rowCopy
+			ownerProfiles[luckRows[i].Owner] = prof
+		}
+	}
+	luckHighlights := buildLuckHighlightCards(luckRows)
 	for canonical := range ownerProfiles {
 		registerLookup(canonical, canonical)
 	}
@@ -806,6 +1028,8 @@ func BuildPageDataFromSeasons(seasons []SeasonInput, ownerAliases map[string]str
 		HeadToHeadOwners:           h2hOwners,
 		HeadToHeadRows:             h2hRows,
 		RivalryHighlights:          rivalryHighlights,
+		LuckAndStreaks:             luckRows,
+		LuckHighlightCards:         luckHighlights,
 		OwnerProfiles:              ownerProfiles,
 		OwnerLookup:                ownerLookup,
 	}
@@ -1494,6 +1718,112 @@ func applyPlayoffResult(getPlayoffOwnerTotal func(string) *PlayoffOwnerTotal, ma
 			}
 		}
 	}
+}
+
+func buildLuckHighlightCards(rows []OwnerLuckAndStreaks) []HighlightCard {
+	if len(rows) == 0 {
+		return nil
+	}
+	cards := make([]HighlightCard, 0, 6)
+
+	luckiest := rows[0]
+	unluckiest := rows[len(rows)-1]
+	cards = append(cards, HighlightCard{
+		Label:     "Luckiest schedule",
+		Value:     luckiest.LuckWins,
+		ValueText: "wins above expected",
+		Owner:     luckiest.Owner,
+		Detail:    fmt.Sprintf("Actual %d–%d vs %.1f exp. wins", luckiest.ActualWins, luckiest.ActualLosses, luckiest.ExpectedWins),
+	})
+	if len(rows) > 1 {
+		cards = append(cards, HighlightCard{
+			Label:     "Unluckiest schedule",
+			Value:     unluckiest.LuckWins,
+			ValueText: "wins vs expected",
+			Owner:     unluckiest.Owner,
+			Detail:    fmt.Sprintf("Actual %d–%d vs %.1f exp. wins", unluckiest.ActualWins, unluckiest.ActualLosses, unluckiest.ExpectedWins),
+		})
+	}
+
+	bestAP := rows[0]
+	for _, r := range rows[1:] {
+		if r.AllPlayWinPct > bestAP.AllPlayWinPct || (r.AllPlayWinPct == bestAP.AllPlayWinPct && r.AllPlayWins > bestAP.AllPlayWins) {
+			bestAP = r
+		}
+	}
+	cards = append(cards, HighlightCard{
+		Label:     "Best All-Play win %",
+		Value:     bestAP.AllPlayWinPct * 100,
+		ValueText: "%",
+		Owner:     bestAP.Owner,
+		Detail:    fmt.Sprintf("%d–%d vs entire league weekly", bestAP.AllPlayWins, bestAP.AllPlayLosses),
+	})
+
+	var bestWinStreak, bestLossStreak, mostVolatile *OwnerLuckAndStreaks
+	for i := range rows {
+		r := &rows[i]
+		if r.LongestWinStreak.Length > 0 {
+			if bestWinStreak == nil || r.LongestWinStreak.Length > bestWinStreak.LongestWinStreak.Length ||
+				(r.LongestWinStreak.Length == bestWinStreak.LongestWinStreak.Length && r.Owner < bestWinStreak.Owner) {
+				bestWinStreak = r
+			}
+		}
+		if r.LongestLossStreak.Length > 0 {
+			if bestLossStreak == nil || r.LongestLossStreak.Length > bestLossStreak.LongestLossStreak.Length ||
+				(r.LongestLossStreak.Length == bestLossStreak.LongestLossStreak.Length && r.Owner < bestLossStreak.Owner) {
+				bestLossStreak = r
+			}
+		}
+		if r.Games >= 2 {
+			if mostVolatile == nil ||
+				(r.Games >= 5 && mostVolatile.Games < 5) ||
+				((r.Games >= 5) == (mostVolatile.Games >= 5) && r.ScoreStdDev > mostVolatile.ScoreStdDev) {
+				mostVolatile = r
+			}
+		}
+	}
+	if bestWinStreak != nil {
+		cards = append(cards, HighlightCard{
+			Label:     "Longest win streak",
+			Value:     float64(bestWinStreak.LongestWinStreak.Length),
+			ValueText: "wins",
+			Owner:     bestWinStreak.Owner,
+			Detail:    formatStreakSpan(bestWinStreak.LongestWinStreak),
+		})
+	}
+	if bestLossStreak != nil {
+		cards = append(cards, HighlightCard{
+			Label:     "Longest losing streak",
+			Value:     float64(bestLossStreak.LongestLossStreak.Length),
+			ValueText: "losses",
+			Owner:     bestLossStreak.Owner,
+			Detail:    formatStreakSpan(bestLossStreak.LongestLossStreak),
+		})
+	}
+	if mostVolatile != nil {
+		cards = append(cards, HighlightCard{
+			Label:     "Most boom-or-bust",
+			Value:     mostVolatile.ScoreStdDev,
+			ValueText: "pt std dev",
+			Owner:     mostVolatile.Owner,
+			Detail:    fmt.Sprintf("%.1f avg pts/week (%d games)", mostVolatile.AvgWeeklyScore, mostVolatile.Games),
+		})
+	}
+
+	return cards
+}
+
+func formatStreakSpan(span StreakSpan) string {
+	if span.Length <= 0 {
+		return "—"
+	}
+	if span.YearStart == span.YearEnd && span.WeekStart == span.WeekEnd {
+		return fmt.Sprintf("%d Wk %d", span.YearStart, span.WeekStart)
+	}
+	if span.YearStart == span.YearEnd {
+		return fmt.Sprintf("%d Wk %d–%d", span.YearStart, span.WeekStart, span.WeekEnd)
+	}
+	return fmt.Sprintf("%d Wk %d – %d Wk %d", span.YearStart, span.WeekStart, span.YearEnd, span.WeekEnd)
 }
 
 func buildOverviewHighlightCards(records *recordBook, ownerTotals []OwnerTotal) []HighlightCard {
