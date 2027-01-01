@@ -820,6 +820,16 @@
 		fill: #ffffff;
 	}
 
+	.season-node[data-in-progress="true"]:not([data-selected="true"]) .season-dot {
+		fill: #000000;
+		stroke: var(--sleeper);
+		stroke-width: 2.6;
+	}
+
+	.season-node[data-in-progress="true"]:not([data-selected="true"]) .season-name {
+		fill: var(--sleeper);
+	}
+
 	.season-node[data-selected="true"] .season-stem {
 		stroke: var(--gold);
 		stroke-width: 2;
@@ -1031,6 +1041,17 @@
 		border-radius: 3px;
 		border: 1px solid var(--rule-strong);
 		color: var(--ink);
+		background: transparent;
+	}
+
+	.live-tag {
+		font-size: 11px;
+		font-weight: 700;
+		line-height: 1;
+		padding: 4px 7px;
+		border-radius: 3px;
+		border: 1px solid var(--sleeper);
+		color: var(--sleeper);
 		background: transparent;
 	}
 

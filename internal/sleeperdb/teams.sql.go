@@ -10,6 +10,17 @@ import (
 	"database/sql"
 )
 
+const clearLeagueFinalStandings = `-- name: ClearLeagueFinalStandings :exec
+UPDATE teams
+SET final_standing = 0
+WHERE league_id = $1
+`
+
+func (q *Queries) ClearLeagueFinalStandings(ctx context.Context, leagueID int64) error {
+	_, err := q.db.ExecContext(ctx, clearLeagueFinalStandings, leagueID)
+	return err
+}
+
 const getTeamByLeagueAndRoster = `-- name: GetTeamByLeagueAndRoster :one
 SELECT id, league_id, roster_id, owner_id, user_id, display_name, username, team_name, avatar, wins, losses, ties, points_for, points_against, waiver_position, waiver_budget_used, total_moves, streak_type, streak_length, standing, final_standing FROM teams
 WHERE league_id = $1

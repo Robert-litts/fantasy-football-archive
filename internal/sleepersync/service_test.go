@@ -66,9 +66,16 @@ func TestUpsertPlayerAndTeamParamsHelpers(t *testing.T) {
 		RosterID: 3,
 		OwnerID:  "",
 		Settings: sleeper.RosterSettings{Wins: 9, Losses: 5, Fpts: 1450, FptsDecimal: 75, FptsAgainst: 1300, FptsAgainstDecimal: 5},
-	}, sleeper.User{UserID: "u3", DisplayName: "Alice", Metadata: map[string]string{"team_name": "Team Alpha"}}, 1)
+	}, sleeper.User{UserID: "u3", DisplayName: "Alice", Metadata: map[string]string{"team_name": "Team Alpha"}}, 1, true)
 	if team.OwnerID != "roster-3" || team.TeamName != "Team Alpha" || team.PointsFor != "1450.75" || team.PointsAgainst != "1300.05" {
 		t.Fatalf("unexpected team params: %+v", team)
+	}
+	inProgTeam := upsertTeamParams(10, sleeper.Roster{
+		RosterID: 4,
+		OwnerID:  "u4",
+	}, sleeper.User{UserID: "u4", DisplayName: "Bob"}, 1, false)
+	if inProgTeam.Standing != 1 || inProgTeam.FinalStanding != 0 {
+		t.Fatalf("in-progress team Standing=%d FinalStanding=%d; want 1 and 0", inProgTeam.Standing, inProgTeam.FinalStanding)
 	}
 }
 
@@ -408,6 +415,17 @@ func (f *fakeStore) ResetLeagueFinalStandings(_ context.Context, leagueID int64)
 	for key, team := range f.teams {
 		if strings.HasPrefix(key, prefix) {
 			team.FinalStanding = team.Standing
+			f.teams[key] = team
+		}
+	}
+	return nil
+}
+
+func (f *fakeStore) ClearLeagueFinalStandings(_ context.Context, leagueID int64) error {
+	prefix := fmt.Sprintf("%d:", leagueID)
+	for key, team := range f.teams {
+		if strings.HasPrefix(key, prefix) {
+			team.FinalStanding = 0
 			f.teams[key] = team
 		}
 	}
@@ -926,5 +944,65 @@ func TestRunTrackedLockContentionAndOutagePreservesArchive(t *testing.T) {
 	}
 	if len(store.leagues) != 1 || len(store.teams) != 1 || len(store.players) != 1 {
 		t.Fatalf("outage altered preserved archive: leagues=%d teams=%d players=%d", len(store.leagues), len(store.teams), len(store.players))
+	}
+}
+
+func TestInProgressLeagueKeepsFinalStandingsZeroUntilComplete(t *testing.T) {
+	var status atomic.Value
+	status.Store("in_season")
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/players/nfl":
+			_, _ = w.Write([]byte(`{"p1":{"player_id":"p1","first_name":"Pat","last_name":"One"}}`))
+		case "/user/u1/leagues/nfl/2026":
+			_, _ = fmt.Fprintf(w, `[{"league_id":"l2026","season":"2026","name":"Main 2026","status":%q,"total_rosters":2,"settings":{"playoff_week_start":15,"leg":17,"last_scored_leg":16}}]`, status.Load().(string))
+		case "/league/l2026/users":
+			_, _ = w.Write([]byte(`[{"user_id":"u1","display_name":"SeedOne"},{"user_id":"u2","display_name":"SeedTwo"}]`))
+		case "/league/l2026/rosters":
+			_, _ = w.Write([]byte(`[{"roster_id":1,"owner_id":"u1","settings":{"wins":12,"losses":2}},{"roster_id":2,"owner_id":"u2","settings":{"wins":9,"losses":5}}]`))
+		case "/league/l2026/winners_bracket":
+			if status.Load().(string) == "complete" {
+				_, _ = w.Write([]byte(`[{"r":1,"m":1,"t1":1,"t2":2,"w":2,"l":1,"p":1}]`))
+			} else {
+				_, _ = w.Write([]byte(`[{"r":1,"m":1,"t1":1,"t2":2,"w":2,"l":1,"p":1}]`))
+			}
+		default:
+			_, _ = w.Write([]byte(`[]`))
+		}
+	}))
+	defer srv.Close()
+
+	store := newFakeStore(time.Now)
+	svc := NewService(Config{
+		SleeperUserID:       "u1",
+		SleeperMainLeagueID: "l2026",
+		StartSeason:         2026,
+		EndSeason:           2026,
+	}, sleeper.NewClient(srv.URL, 5*time.Second), store)
+
+	if _, err := svc.ArchiveBasic(context.Background()); err != nil {
+		t.Fatalf("ArchiveBasic (in_season): %v", err)
+	}
+	dbLeague := store.leagues["l2026"]
+	t1 := store.teams[fmt.Sprintf("%d:1", dbLeague.ID)]
+	t2 := store.teams[fmt.Sprintf("%d:2", dbLeague.ID)]
+	if t1.Standing != 1 || t2.Standing != 2 {
+		t.Fatalf("expected live standings 1/2, got %d/%d", t1.Standing, t2.Standing)
+	}
+	if t1.FinalStanding != 0 || t2.FinalStanding != 0 {
+		t.Fatalf("expected final_standing 0 while in_season, got %d/%d", t1.FinalStanding, t2.FinalStanding)
+	}
+
+	// Once Sleeper marks status complete, bracket placement writes final standings.
+	status.Store("complete")
+	if _, err := svc.SyncIncremental(context.Background()); err != nil {
+		t.Fatalf("SyncIncremental (complete): %v", err)
+	}
+	t1 = store.teams[fmt.Sprintf("%d:1", dbLeague.ID)]
+	t2 = store.teams[fmt.Sprintf("%d:2", dbLeague.ID)]
+	if t2.FinalStanding != 1 || t1.FinalStanding != 2 {
+		t.Fatalf("expected completed final standings roster2=1 roster1=2, got roster2=%d roster1=%d", t2.FinalStanding, t1.FinalStanding)
 	}
 }

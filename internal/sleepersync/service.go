@@ -53,6 +53,7 @@ type Store interface {
 	GetTeamByLeagueAndRoster(context.Context, sleeperdb.GetTeamByLeagueAndRosterParams) (sleeperdb.Team, error)
 	UpdateTeamFinalStanding(context.Context, sleeperdb.UpdateTeamFinalStandingParams) error
 	ResetLeagueFinalStandings(context.Context, int64) error
+	ClearLeagueFinalStandings(context.Context, int64) error
 	UpsertRosterEntry(context.Context, sleeperdb.UpsertRosterEntryParams) (sleeperdb.Roster, error)
 	UpsertDraftPick(context.Context, sleeperdb.UpsertDraftPickParams) (sleeperdb.Draft, error)
 	UpsertMatchup(context.Context, sleeperdb.UpsertMatchupParams) (sleeperdb.Matchup, error)
@@ -283,9 +284,10 @@ func (s *Service) archiveTeamsAndRostersFromPlans(ctx context.Context, plans []S
 
 			usersByID := mapUsersByID(users)
 			standings := rankRosters(rosters)
+			isComplete := isLeagueComplete(league.Status)
 			for _, roster := range rosters {
 				user := usersByID[roster.OwnerID]
-				if _, err := s.store.UpsertTeam(ctx, upsertTeamParams(dbLeagueID, roster, user, standings[roster.RosterID])); err != nil {
+				if _, err := s.store.UpsertTeam(ctx, upsertTeamParams(dbLeagueID, roster, user, standings[roster.RosterID], isComplete)); err != nil {
 					return teamCount, rosterEntryCount, fmt.Errorf("upsert team league %s roster %d: %w", league.LeagueID, roster.RosterID, err)
 				}
 				teamCount++
@@ -418,17 +420,24 @@ func (s *Service) archivePlayoffBracketsFromPlans(ctx context.Context, plans []S
 				return count, err
 			}
 
-			if err := s.store.ResetLeagueFinalStandings(ctx, dbLeagueID); err != nil {
-				return count, fmt.Errorf("reset final standings league %s: %w", league.LeagueID, err)
+			isComplete := isLeagueComplete(league.Status)
+			if isComplete {
+				if err := s.store.ResetLeagueFinalStandings(ctx, dbLeagueID); err != nil {
+					return count, fmt.Errorf("reset final standings league %s: %w", league.LeagueID, err)
+				}
+			} else {
+				if err := s.store.ClearLeagueFinalStandings(ctx, dbLeagueID); err != nil {
+					return count, fmt.Errorf("clear final standings league %s: %w", league.LeagueID, err)
+				}
 			}
 
-			inserted, err := s.archiveBracket(ctx, dbLeagueID, league.LeagueID, "WINNERS_BRACKET", s.client.GetLeagueWinnersBracket)
+			inserted, err := s.archiveBracket(ctx, dbLeagueID, league.LeagueID, "WINNERS_BRACKET", isComplete, s.client.GetLeagueWinnersBracket)
 			if err != nil {
 				return count, err
 			}
 			count += inserted
 
-			inserted, err = s.archiveBracket(ctx, dbLeagueID, league.LeagueID, "LOSERS_BRACKET", s.client.GetLeagueLosersBracket)
+			inserted, err = s.archiveBracket(ctx, dbLeagueID, league.LeagueID, "LOSERS_BRACKET", isComplete, s.client.GetLeagueLosersBracket)
 			if err != nil {
 				return count, err
 			}
@@ -473,7 +482,7 @@ func (s *Service) archiveDraftsFromPlans(ctx context.Context, plans []SeasonPlan
 			}
 
 			if syncTeams {
-				if _, _, err := s.archiveTeamsForLeague(ctx, dbLeagueID, league.LeagueID); err != nil {
+				if _, _, err := s.archiveTeamsForLeague(ctx, dbLeagueID, league.LeagueID, isLeagueComplete(league.Status)); err != nil {
 					return count, fmt.Errorf("archive teams league %s: %w", league.LeagueID, err)
 				}
 			}
@@ -952,7 +961,11 @@ func upsertPlayerParams(player sleeper.Player) sleeperdb.UpsertPlayerParams {
 	}
 }
 
-func upsertTeamParams(leagueID int64, roster sleeper.Roster, user sleeper.User, standing int) sleeperdb.UpsertTeamParams {
+func isLeagueComplete(status string) bool {
+	return strings.EqualFold(strings.TrimSpace(status), "complete")
+}
+
+func upsertTeamParams(leagueID int64, roster sleeper.Roster, user sleeper.User, standing int, isComplete bool) sleeperdb.UpsertTeamParams {
 	teamName := strings.TrimSpace(user.Metadata["team_name"])
 	if teamName == "" {
 		teamName = strings.TrimSpace(user.DisplayName)
@@ -962,6 +975,11 @@ func upsertTeamParams(leagueID int64, roster sleeper.Roster, user sleeper.User, 
 	}
 	if teamName == "" {
 		teamName = fmt.Sprintf("Roster %d", roster.RosterID)
+	}
+
+	finalStanding := int32(0)
+	if isComplete {
+		finalStanding = int32(standing)
 	}
 
 	return sleeperdb.UpsertTeamParams{
@@ -984,11 +1002,11 @@ func upsertTeamParams(leagueID int64, roster sleeper.Roster, user sleeper.User, 
 		StreakType:       "",
 		StreakLength:     0,
 		Standing:         int32(standing),
-		FinalStanding:    int32(standing),
+		FinalStanding:    finalStanding,
 	}
 }
 
-func (s *Service) archiveTeamsForLeague(ctx context.Context, dbLeagueID int64, sleeperLeagueID string) (int, []sleeper.Roster, error) {
+func (s *Service) archiveTeamsForLeague(ctx context.Context, dbLeagueID int64, sleeperLeagueID string, isComplete bool) (int, []sleeper.Roster, error) {
 	users, err := s.client.GetLeagueUsers(ctx, sleeperLeagueID)
 	if err != nil {
 		return 0, nil, fmt.Errorf("fetch users: %w", err)
@@ -1004,7 +1022,7 @@ func (s *Service) archiveTeamsForLeague(ctx context.Context, dbLeagueID int64, s
 	count := 0
 	for _, roster := range rosters {
 		user := usersByID[roster.OwnerID]
-		if _, err := s.store.UpsertTeam(ctx, upsertTeamParams(dbLeagueID, roster, user, standings[roster.RosterID])); err != nil {
+		if _, err := s.store.UpsertTeam(ctx, upsertTeamParams(dbLeagueID, roster, user, standings[roster.RosterID], isComplete)); err != nil {
 			return count, rosters, fmt.Errorf("upsert team roster %d: %w", roster.RosterID, err)
 		}
 		count++
@@ -1150,7 +1168,7 @@ func (s *Service) upsertDraftPickParams(ctx context.Context, leagueID int64, tot
 	}, nil
 }
 
-func (s *Service) archiveBracket(ctx context.Context, dbLeagueID int64, sleeperLeagueID, bracketType string, fetch bracketFetcher) (int, error) {
+func (s *Service) archiveBracket(ctx context.Context, dbLeagueID int64, sleeperLeagueID, bracketType string, isComplete bool, fetch bracketFetcher) (int, error) {
 	bracketMatchups, err := fetch(ctx, sleeperLeagueID)
 	if err != nil {
 		return 0, fmt.Errorf("fetch %s league %s: %w", strings.ToLower(bracketType), sleeperLeagueID, err)
@@ -1166,7 +1184,7 @@ func (s *Service) archiveBracket(ctx context.Context, dbLeagueID int64, sleeperL
 			return count, fmt.Errorf("upsert %s league %s matchup %d: %w", strings.ToLower(bracketType), sleeperLeagueID, matchup.MatchupID, err)
 		}
 
-		if bracketType == "WINNERS_BRACKET" && isCompletedPlacementMatchup(matchup) {
+		if isComplete && bracketType == "WINNERS_BRACKET" && isCompletedPlacementMatchup(matchup) {
 			if err := s.updateFinalStandingsFromBracketMatchup(ctx, dbLeagueID, matchup); err != nil {
 				return count, fmt.Errorf("update final standings league %s matchup %d: %w", sleeperLeagueID, matchup.MatchupID, err)
 			}

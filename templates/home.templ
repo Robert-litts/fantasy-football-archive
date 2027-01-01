@@ -62,14 +62,14 @@ templ Home(year int, startTime time.Time, seasonResults archive.SeasonResultList
 								}
 							</select>
 							<span class="range-label">{ strconv.Itoa(int(view.FirstSeason)) }–{ strconv.Itoa(int(view.LastSeason)) }</span>
-							<span class="step-pos" data-step-pos>{ strconv.Itoa(view.TotalSeasons) } / { strconv.Itoa(view.TotalSeasons) }</span>
+							<span class="step-pos" data-step-pos>{ strconv.Itoa(view.DefaultPos) } / { strconv.Itoa(view.TotalSeasons) }</span>
 							<div class="step-pair" role="group" aria-label="Step between seasons">
-								<button type="button" class="step-btn" data-step="prev" aria-label="Previous season" aria-disabled={ boolAttr(view.TotalSeasons <= 1) }>
+								<button type="button" class="step-btn" data-step="prev" aria-label="Previous season" aria-disabled={ boolAttr(view.DefaultPos <= 1) }>
 									<svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
 										<path d="M10 3.5L5.5 8 10 12.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>
 									</svg>
 								</button>
-								<button type="button" class="step-btn" data-step="next" aria-label="Next season" aria-disabled="true">
+								<button type="button" class="step-btn" data-step="next" aria-label="Next season" aria-disabled={ boolAttr(view.IsDefaultLast) }>
 									<svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
 										<path d="M6 3.5l4.5 4.5L6 12.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>
 									</svg>
@@ -111,6 +111,7 @@ templ Home(year int, startTime time.Time, seasonResults archive.SeasonResultList
 										class="season-node"
 										data-season-stop={ stop.SeasonStr }
 										data-selected={ stop.DefaultSelectedStr }
+										data-in-progress={ stop.IsInProgressStr }
 										tabindex={ stop.TabIndexStr }
 										role="radio"
 										aria-checked={ stop.DefaultSelectedStr }

@@ -11,7 +11,9 @@ type TeamRow struct {
 	Wins             int32
 	Losses           int32
 	Ties             int32
+	Standing         int32
 	FinalStanding    int32
+	InProgress       bool
 	PointsFor        string
 	PointsAgainst    string
 }

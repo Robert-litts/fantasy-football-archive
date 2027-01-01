@@ -247,6 +247,22 @@ func loadStatsSeason(
 			}, nil
 		}
 
+		if league.InProgress {
+			if league.LastCompletedWeek <= 0 {
+				return statsSeasonLoad{Include: false}, nil
+			}
+			completed := make([]sleeperdb.Matchup, 0, len(matchups))
+			for _, m := range matchups {
+				if m.Week > 0 && m.Week <= league.LastCompletedWeek {
+					completed = append(completed, m)
+				}
+			}
+			if len(completed) == 0 {
+				return statsSeasonLoad{Include: false}, nil
+			}
+			matchups = completed
+		}
+
 		var brackets []sleeperdb.PlayoffBracketMatchup
 		notice := ""
 		if sleeperBracketLister != nil {
@@ -261,6 +277,7 @@ func loadStatsSeason(
 		if err != nil {
 			return statsSeasonLoad{Warning: err}, nil
 		}
+		season.InProgress = league.InProgress
 		season.Teams = seasonTeams
 		season.Matchups = seasonMatchups
 		return statsSeasonLoad{Season: season, Include: true, Notice: notice}, nil
@@ -320,15 +337,100 @@ func normalizeESPNStatsSeason(league archive.LeagueSummary, teamRows []db.GetTea
 }
 
 func normalizeSleeperStatsSeason(league archive.LeagueSummary, teamRows []sleeperdb.Team, matchupRows []sleeperdb.Matchup, bracketRows []sleeperdb.PlayoffBracketMatchup) ([]appstats.TeamInput, []appstats.MatchupInput, error) {
-	teams := make([]appstats.TeamInput, 0, len(teamRows))
-	for _, row := range teamRows {
-		pointsFor, err := appstats.ParsePoints(row.PointsFor)
-		if err != nil {
-			return nil, nil, fmt.Errorf("sleeper league %d roster %d points for: %w", league.ID, row.RosterID, err)
+	effectiveTeams := teamRows
+	if league.InProgress {
+		effectiveTeams = make([]sleeperdb.Team, len(teamRows))
+		copy(effectiveTeams, teamRows)
+		for i := range effectiveTeams {
+			effectiveTeams[i].FinalStanding = 0
 		}
-		pointsAgainst, err := appstats.ParsePoints(row.PointsAgainst)
-		if err != nil {
-			return nil, nil, fmt.Errorf("sleeper league %d roster %d points against: %w", league.ID, row.RosterID, err)
+	}
+
+	viewRows := normalizeSleeperMatchups(matchupRows, effectiveTeams, bracketRows)
+	teamsByRosterID := make(map[int32]sleeperdb.Team, len(effectiveTeams))
+	for _, team := range effectiveTeams {
+		teamsByRosterID[team.RosterID] = team
+	}
+
+	type completedTeamTotals struct {
+		wins          int
+		losses        int
+		ties          int
+		pointsFor     appstats.Points
+		pointsAgainst appstats.Points
+	}
+	var completedByRoster map[int32]*completedTeamTotals
+	if league.InProgress {
+		completedByRoster = make(map[int32]*completedTeamTotals, len(effectiveTeams))
+		getTotals := func(rosterID int32) *completedTeamTotals {
+			if t, ok := completedByRoster[rosterID]; ok {
+				return t
+			}
+			t := &completedTeamTotals{}
+			completedByRoster[rosterID] = t
+			return t
+		}
+		for _, row := range viewRows {
+			if row.IsPlayoff || !row.HomePresent || !row.AwayPresent {
+				continue
+			}
+			hs, err := parseOptionalStatsPoints(row.HomeScore, row.HomePresent)
+			if err != nil {
+				return nil, nil, fmt.Errorf("sleeper league %d week %d home score: %w", league.ID, row.Week, err)
+			}
+			as, err := parseOptionalStatsPoints(row.AwayScore, row.AwayPresent)
+			if err != nil {
+				return nil, nil, fmt.Errorf("sleeper league %d week %d away score: %w", league.ID, row.Week, err)
+			}
+			home := getTotals(row.HomeRosterID)
+			away := getTotals(row.AwayRosterID)
+			home.pointsFor += hs
+			home.pointsAgainst += as
+			away.pointsFor += as
+			away.pointsAgainst += hs
+			switch {
+			case hs > as:
+				home.wins++
+				away.losses++
+			case as > hs:
+				away.wins++
+				home.losses++
+			default:
+				home.ties++
+				away.ties++
+			}
+		}
+	}
+
+	teams := make([]appstats.TeamInput, 0, len(effectiveTeams))
+	for _, row := range effectiveTeams {
+		var (
+			wins, losses, ties, finalStanding int
+			pointsFor, pointsAgainst          appstats.Points
+		)
+		if league.InProgress {
+			if t, ok := completedByRoster[row.RosterID]; ok {
+				wins = t.wins
+				losses = t.losses
+				ties = t.ties
+				pointsFor = t.pointsFor
+				pointsAgainst = t.pointsAgainst
+			}
+			finalStanding = 0
+		} else {
+			var err error
+			pointsFor, err = appstats.ParsePoints(row.PointsFor)
+			if err != nil {
+				return nil, nil, fmt.Errorf("sleeper league %d roster %d points for: %w", league.ID, row.RosterID, err)
+			}
+			pointsAgainst, err = appstats.ParsePoints(row.PointsAgainst)
+			if err != nil {
+				return nil, nil, fmt.Errorf("sleeper league %d roster %d points against: %w", league.ID, row.RosterID, err)
+			}
+			wins = int(row.Wins)
+			losses = int(row.Losses)
+			ties = int(row.Ties)
+			finalStanding = int(row.FinalStanding)
 		}
 		var altNames []string
 		for _, candidate := range []string{row.DisplayName.String, row.Username.String, row.OwnerID} {
@@ -340,22 +442,19 @@ func normalizeSleeperStatsSeason(league archive.LeagueSummary, teamRows []sleepe
 			Owner:          sleeperStatsOwnerKey(row),
 			FallbackOwner:  sleeperStatsFallbackOwner(row),
 			AlternateNames: altNames,
-			Wins:           int(row.Wins),
-			Losses:         int(row.Losses),
-			Ties:           int(row.Ties),
-			FinalStanding:  int(row.FinalStanding),
+			Wins:           wins,
+			Losses:         losses,
+			Ties:           ties,
+			FinalStanding:  finalStanding,
 			PointsFor:      pointsFor,
 			PointsAgainst:  pointsAgainst,
 		})
 	}
 
-	viewRows := normalizeSleeperMatchups(matchupRows, teamRows, bracketRows)
-	teamsByRosterID := make(map[int32]sleeperdb.Team, len(teamRows))
-	for _, team := range teamRows {
-		teamsByRosterID[team.RosterID] = team
+	var championship sleeperChampionshipResolution
+	if !league.InProgress {
+		championship = resolveSleeperChampionship(bracketRows, effectiveTeams)
 	}
-
-	championship := resolveSleeperChampionship(bracketRows, teamRows)
 	championPair := rosterPairKey(championship.FirstRosterID, championship.SecondRosterID)
 	championMatchupIndex := -1
 	if championship.valid() {

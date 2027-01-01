@@ -31,6 +31,8 @@ type subwayStopView struct {
 	TabIndexStr        string
 	DefaultSelected    bool
 	DefaultSelectedStr string
+	IsInProgress       bool
+	IsInProgressStr    string
 }
 
 type jumpOptionView struct {
@@ -54,6 +56,8 @@ type homeTimelineView struct {
 	Stops             []subwayStopView
 	DefaultSeason     int32
 	DefaultSeasonAttr string
+	DefaultPos        int
+	IsDefaultLast     bool
 	FirstSeason       int32
 	LastSeason        int32
 	TotalSeasons      int
@@ -159,10 +163,23 @@ func buildHomeTimelineView(page archive.SeasonResultList) homeTimelineView {
 
 	firstSeason := sorted[0].Season
 	lastSeason := sorted[len(sorted)-1].Season
+	defaultSeason := latestCompletedSeason(sorted)
+	if defaultSeason == 0 {
+		defaultSeason = lastSeason
+	}
+	defaultPos := len(sorted)
+	for i, s := range sorted {
+		if s.Season == defaultSeason {
+			defaultPos = i + 1
+			break
+		}
+	}
 	view := homeTimelineView{
 		Stops:             make([]subwayStopView, 0, len(sorted)),
-		DefaultSeason:     lastSeason,
-		DefaultSeasonAttr: strconv.Itoa(int(lastSeason)),
+		DefaultSeason:     defaultSeason,
+		DefaultSeasonAttr: strconv.Itoa(int(defaultSeason)),
+		DefaultPos:        defaultPos,
+		IsDefaultLast:     defaultSeason == lastSeason,
 		FirstSeason:       firstSeason,
 		LastSeason:        lastSeason,
 		TotalSeasons:      len(sorted),
@@ -237,12 +254,12 @@ func buildHomeTimelineView(page archive.SeasonResultList) homeTimelineView {
 		for i, s := range espn {
 			x := fe + float64(i*stride)
 			above := (len(espn)-1-i)%2 == 1
-			view.Stops = append(view.Stops, newSubwayStopView(s, x, yLo, above, hitW, lastSeason))
+			view.Stops = append(view.Stops, newSubwayStopView(s, x, yLo, above, hitW, defaultSeason))
 		}
 		for i, s := range sleeper {
 			x := fs + float64(i*stride)
 			above := i%2 == 0
-			view.Stops = append(view.Stops, newSubwayStopView(s, x, yHi, above, hitW, lastSeason))
+			view.Stops = append(view.Stops, newSubwayStopView(s, x, yHi, above, hitW, defaultSeason))
 		}
 		view.ViewBoxWidth = vw
 	} else {
@@ -266,7 +283,7 @@ func buildHomeTimelineView(page archive.SeasonResultList) homeTimelineView {
 		for i, s := range sorted {
 			x := firstX + float64(i*stride)
 			above := i%2 == 0
-			view.Stops = append(view.Stops, newSubwayStopView(s, x, ySingle, above, hitW, lastSeason))
+			view.Stops = append(view.Stops, newSubwayStopView(s, x, ySingle, above, hitW, defaultSeason))
 		}
 		view.ViewBoxWidth = vw
 	}
@@ -278,7 +295,7 @@ func buildHomeTimelineView(page archive.SeasonResultList) homeTimelineView {
 		view.SleeperOptions = append(view.SleeperOptions, jumpOptionView{
 			SeasonStr: strconv.Itoa(int(s.Season)),
 			Label:     fmt.Sprintf("%d · %s", s.Season, stopDisplayLabel(s, 14)),
-			Selected:  s.Season == lastSeason,
+			Selected:  s.Season == defaultSeason,
 		})
 	}
 	for i := len(espn) - 1; i >= 0; i-- {
@@ -286,14 +303,80 @@ func buildHomeTimelineView(page archive.SeasonResultList) homeTimelineView {
 		view.ESPNOptions = append(view.ESPNOptions, jumpOptionView{
 			SeasonStr: strconv.Itoa(int(s.Season)),
 			Label:     fmt.Sprintf("%d · %s", s.Season, stopDisplayLabel(s, 14)),
-			Selected:  s.Season == lastSeason,
+			Selected:  s.Season == defaultSeason,
 		})
 	}
 
 	return view
 }
 
+func latestCompletedSeason(seasons []archive.SeasonResult) int32 {
+	var best int32
+	for _, s := range seasons {
+		if s.InProgress {
+			continue
+		}
+		if s.Season > best {
+			best = s.Season
+		}
+	}
+	return best
+}
+
+func inProgressStatusLabel(s archive.SeasonResult) string {
+	switch strings.ToLower(strings.TrimSpace(s.Status)) {
+	case "pre_draft":
+		return "Pre-Draft"
+	case "drafting":
+		return "Drafting"
+	}
+	if s.CurrentWeek > 0 {
+		return fmt.Sprintf("Week %d · In Progress", s.CurrentWeek)
+	}
+	if s.TotalWeeks > 0 && s.LastCompletedWeek >= s.TotalWeeks {
+		return "Awaiting Finalization"
+	}
+	return "In Progress"
+}
+
+func completedWeeksLinkLabel(s archive.SeasonResult) string {
+	if s.LastCompletedWeek == 1 {
+		return "Week 1 completed"
+	}
+	if s.LastCompletedWeek > 1 {
+		return fmt.Sprintf("Weeks 1–%d completed", s.LastCompletedWeek)
+	}
+	return ""
+}
+
+func upcomingWeeksRangeLabel(s archive.SeasonResult) string {
+	if s.TotalWeeks <= 0 {
+		return ""
+	}
+	start := s.LastCompletedWeek + 1
+	if s.CurrentWeek >= start {
+		start = s.CurrentWeek + 1
+	}
+	if start < 1 {
+		start = 1
+	}
+	if start > s.TotalWeeks {
+		return ""
+	}
+	if start == s.TotalWeeks {
+		return fmt.Sprintf("Week %d · TBD", start)
+	}
+	return fmt.Sprintf("Weeks %d–%d · TBD", start, s.TotalWeeks)
+}
+
 func stopDisplayLabel(s archive.SeasonResult, maxRunes int) string {
+	if s.InProgress {
+		switch strings.ToLower(strings.TrimSpace(s.Status)) {
+		case "pre_draft", "drafting":
+			return "TBD"
+		}
+		return "Live"
+	}
 	owner := strings.TrimSpace(s.ChampionOwner)
 	if owner != "" {
 		if strings.Contains(owner, ",") {
@@ -320,12 +403,18 @@ func stopDisplayLabel(s archive.SeasonResult, maxRunes int) string {
 
 func newSubwayStopView(s archive.SeasonResult, x float64, y int, above bool, hitW int, defaultSeason int32) subwayStopView {
 	labelText := stopDisplayLabel(s, 12)
-	fullOwner := strings.TrimSpace(s.ChampionOwner)
-	if fullOwner == "" {
-		fullOwner = strings.TrimSpace(s.Champion)
-	}
-	if fullOwner == "" {
-		fullOwner = "Champion not recorded"
+	var ariaLabel string
+	if s.InProgress {
+		ariaLabel = fmt.Sprintf("%d %s season: %s", s.Season, providerTitleLabel(s.Provider), inProgressStatusLabel(s))
+	} else {
+		fullOwner := strings.TrimSpace(s.ChampionOwner)
+		if fullOwner == "" {
+			fullOwner = strings.TrimSpace(s.Champion)
+		}
+		if fullOwner == "" {
+			fullOwner = "Champion not recorded"
+		}
+		ariaLabel = fmt.Sprintf("%d %s champion: %s", s.Season, providerTitleLabel(s.Provider), fullOwner)
 	}
 
 	var stemY2, nameY, yrY, hitY, hitH int
@@ -367,10 +456,12 @@ func newSubwayStopView(s archive.SeasonResult, x float64, y int, above bool, hit
 		HitWidthStr:        strconv.Itoa(hitW),
 		HitHeightStr:       strconv.Itoa(hitH),
 		OwnerLabel:         labelText,
-		AriaLabel:          fmt.Sprintf("%d %s champion: %s", s.Season, providerTitleLabel(s.Provider), fullOwner),
+		AriaLabel:          ariaLabel,
 		TabIndexStr:        tabIdx,
 		DefaultSelected:    isDefault,
 		DefaultSelectedStr: boolAttr(isDefault),
+		IsInProgress:       s.InProgress,
+		IsInProgressStr:    boolAttr(s.InProgress),
 	}
 }
 
@@ -405,6 +496,9 @@ func buildTrophyLeaders(seasons []archive.SeasonResult) []trophyLeaderView {
 	}
 
 	for _, s := range seasons {
+		if s.InProgress {
+			continue
+		}
 		owner := strings.TrimSpace(s.ChampionOwner)
 		champ := strings.TrimSpace(s.Champion)
 		if owner == "" && champ == "" {
@@ -477,6 +571,9 @@ func formatRecord(wins, losses, ties int32) string {
 
 func formatSeasonSummary(s archive.SeasonResult) string {
 	prov := providerTitleLabel(s.Provider)
+	if s.InProgress {
+		return fmt.Sprintf("%d %s season: %s.", s.Season, prov, inProgressStatusLabel(s))
+	}
 	champ := strings.TrimSpace(s.ChampionOwner)
 	if champ == "" {
 		champ = strings.TrimSpace(s.Champion)

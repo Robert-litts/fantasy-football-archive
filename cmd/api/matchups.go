@@ -304,10 +304,16 @@ func buildMatchupsPageData(
 	page.Matchups = matchups
 	page.Brackets = brackets
 	page.ActiveView = "weeks"
-	page.Weeks = buildMatchupWeekTabs(matchups)
+	page.Weeks = buildMatchupWeekTabsForLeague(matchups, selected)
 	page.ActiveWeek = selectedWeek
 	if page.ActiveWeek == 0 && len(page.Weeks) > 0 {
-		page.ActiveWeek = page.Weeks[0].Week
+		if selected.InProgress && selected.CurrentWeek > 0 {
+			page.ActiveWeek = selected.CurrentWeek
+		} else if selected.InProgress && selected.LastCompletedWeek > 0 {
+			page.ActiveWeek = selected.LastCompletedWeek
+		} else {
+			page.ActiveWeek = page.Weeks[0].Week
+		}
 	}
 	page.SelectedWeekRows = filterMatchupsByWeek(matchups, page.ActiveWeek)
 	page.SelectedWeekLoaded = page.ActiveWeek > 0
@@ -589,7 +595,27 @@ func loadMatchupsForLeague(
 			}
 		}
 
-		normalized := normalizeSleeperMatchups(matchups, teams, brackets)
+		effectiveTeams := teams
+		if league.InProgress {
+			effectiveTeams = make([]sleeperdb.Team, len(teams))
+			copy(effectiveTeams, teams)
+			for i := range effectiveTeams {
+				effectiveTeams[i].FinalStanding = 0
+			}
+		}
+
+		normalized := normalizeSleeperMatchups(matchups, effectiveTeams, brackets)
+		if league.InProgress {
+			for i := range normalized {
+				m := &normalized[i]
+				m.IsChampionship = false
+				if league.CurrentWeek > 0 && m.Week == league.CurrentWeek {
+					m.IsInProgress = true
+					m.HomeWinner = false
+					m.AwayWinner = false
+				}
+			}
+		}
 		var bracketData matchupsview.PlayoffBracketsData
 		if bracketUnavailableMsg != "" {
 			bracketData = matchupsview.PlayoffBracketsData{
@@ -597,7 +623,18 @@ func loadMatchupsForLeague(
 				Message:   bracketUnavailableMsg,
 			}
 		} else {
-			bracketData = buildSleeperPlayoffBrackets(brackets, teams, normalized)
+			bracketData = buildSleeperPlayoffBrackets(brackets, effectiveTeams, normalized)
+			if league.InProgress {
+				for ri := range bracketData.Winners {
+					for mi := range bracketData.Winners[ri].Matchups {
+						card := &bracketData.Winners[ri].Matchups[mi]
+						if card.IsChampionship {
+							card.Slot1Winner = false
+							card.Slot2Winner = false
+						}
+					}
+				}
+			}
 		}
 
 		return normalized, bracketData, warning, nil
@@ -1198,14 +1235,41 @@ func sleeperMatchupTeamLabel(team sleeperdb.Team, rosterID int32) string {
 	return fmt.Sprintf("Roster %d", rosterID)
 }
 
-func buildMatchupWeekTabs(matchups []matchupsview.MatchupRow) []matchupsview.WeekTab {
+func buildMatchupWeekTabsForLeague(matchups []matchupsview.MatchupRow, league archive.LeagueSummary) []matchupsview.WeekTab {
 	tabsByWeek := make(map[int32]matchupsview.WeekTab)
 	for _, matchup := range matchups {
 		tab := tabsByWeek[matchup.Week]
 		tab.Week = matchup.Week
 		tab.IsPlayoff = tab.IsPlayoff || matchup.IsPlayoff
 		tab.IsChampionship = tab.IsChampionship || matchup.IsChampionship
+		tab.IsInProgress = tab.IsInProgress || matchup.IsInProgress
 		tabsByWeek[matchup.Week] = tab
+	}
+
+	if league.InProgress {
+		if league.CurrentWeek > 0 {
+			tab := tabsByWeek[league.CurrentWeek]
+			tab.Week = league.CurrentWeek
+			tab.IsInProgress = true
+			tabsByWeek[league.CurrentWeek] = tab
+		}
+		startUpcoming := league.LastCompletedWeek + 1
+		if league.CurrentWeek >= startUpcoming {
+			startUpcoming = league.CurrentWeek + 1
+		}
+		if startUpcoming < 1 {
+			startUpcoming = 1
+		}
+		if league.TotalWeeks > 0 {
+			for w := startUpcoming; w <= league.TotalWeeks; w++ {
+				if _, exists := tabsByWeek[w]; !exists {
+					tabsByWeek[w] = matchupsview.WeekTab{
+						Week:       w,
+						IsUpcoming: true,
+					}
+				}
+			}
+		}
 	}
 
 	tabs := make([]matchupsview.WeekTab, 0, len(tabsByWeek))

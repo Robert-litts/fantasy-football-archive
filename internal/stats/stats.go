@@ -148,6 +148,7 @@ type SeasonRecord struct {
 	Losses        int
 	Ties          int
 	FinalStanding int
+	InProgress    bool
 	PointsFor     Points
 	PointsAgainst Points
 	WinPct        float64
@@ -269,9 +270,10 @@ const (
 )
 
 type SeasonInput struct {
-	Year     int
-	Teams    []TeamInput
-	Matchups []MatchupInput
+	Year       int
+	InProgress bool
+	Teams      []TeamInput
+	Matchups   []MatchupInput
 }
 
 type TeamInput struct {
@@ -476,6 +478,7 @@ func BuildPageDataFromSeasons(seasons []SeasonInput, ownerAliases map[string]str
 				Losses:        team.Losses,
 				Ties:          team.Ties,
 				FinalStanding: team.FinalStanding,
+				InProgress:    season.InProgress,
 				PointsFor:     team.PointsFor,
 				PointsAgainst: team.PointsAgainst,
 				WinPct:        calculateWinPct(team.Wins, team.Losses, team.Ties),
@@ -525,6 +528,7 @@ func BuildPageDataFromSeasons(seasons []SeasonInput, ownerAliases map[string]str
 					Losses:        team.Losses,
 					Ties:          team.Ties,
 					FinalStanding: team.FinalStanding,
+					InProgress:    season.InProgress,
 					PointsFor:     team.PointsFor,
 					PointsAgainst: team.PointsAgainst,
 					WinPct:        calculateWinPct(team.Wins, team.Losses, team.Ties),
@@ -745,7 +749,15 @@ func BuildPageDataFromSeasons(seasons []SeasonInput, ownerAliases map[string]str
 			return bestRegularSeasons[i].PointsFor > bestRegularSeasons[j].PointsFor
 		}
 		if bestRegularSeasons[i].FinalStanding != bestRegularSeasons[j].FinalStanding {
-			return bestRegularSeasons[i].FinalStanding < bestRegularSeasons[j].FinalStanding
+			leftFinish := bestRegularSeasons[i].FinalStanding
+			if leftFinish <= 0 {
+				leftFinish = 1 << 30
+			}
+			rightFinish := bestRegularSeasons[j].FinalStanding
+			if rightFinish <= 0 {
+				rightFinish = 1 << 30
+			}
+			return leftFinish < rightFinish
 		}
 		return bestRegularSeasons[i].Year > bestRegularSeasons[j].Year
 	})

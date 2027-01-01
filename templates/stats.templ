@@ -435,7 +435,13 @@ templ StatsBestRegularSeasons(seasons []appstats.SeasonRecord) {
 								<td class="num-col">{ statsPct(season.WinPct) }</td>
 								<td class="num-col">{ season.PointsFor.String() }</td>
 								<td class="num-col ink-muted">{ season.PointsAgainst.String() }</td>
-								<td class="num-col">{ strconv.Itoa(season.FinalStanding) }</td>
+								<td class="num-col">
+									if season.InProgress || season.FinalStanding <= 0 {
+										<span class="ink-subtle">—</span>
+									} else {
+										{ strconv.Itoa(season.FinalStanding) }
+									}
+								</td>
 							</tr>
 						}
 					</tbody>

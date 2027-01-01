@@ -7,6 +7,7 @@ SELECT
     l.name,
     l.status,
     l.total_rosters,
+    l.league_settings,
     (
         SELECT count(*)
         FROM teams t
@@ -50,9 +51,16 @@ SELECT
         WHERE pbm.league_id = l.id
     ) AS playoff_bracket_matchup_count,
     coalesce((
+        SELECT max(pbm.round_num)
+        FROM playoff_bracket_matchups pbm
+        WHERE pbm.league_id = l.id
+          AND lower(pbm.bracket_type) LIKE '%winner%'
+    ), 0)::integer AS winners_bracket_rounds,
+    coalesce((
         SELECT t.team_name
         FROM teams t
-        WHERE t.league_id = l.id
+        WHERE lower(trim(l.status)) = 'complete'
+          AND t.league_id = l.id
           AND t.final_standing = 1
         ORDER BY t.roster_id ASC
         LIMIT 1
@@ -60,7 +68,8 @@ SELECT
     coalesce((
         SELECT t.team_name
         FROM teams t
-        WHERE t.league_id = l.id
+        WHERE lower(trim(l.status)) = 'complete'
+          AND t.league_id = l.id
           AND t.final_standing = 2
         ORDER BY t.roster_id ASC
         LIMIT 1

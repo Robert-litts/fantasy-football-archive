@@ -3,6 +3,7 @@ package archive
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -31,6 +32,12 @@ type LeagueSummary struct {
 	Season               int32
 	Name                 string
 	TeamCount            int32
+	Status               string
+	InProgress           bool
+	LastCompletedWeek    int32
+	CurrentWeek          int32
+	TotalWeeks           int32
+	MatchupMaxWeek       int32
 	Champion             string
 	ChampionOwner        string
 	RunnerUp             string
@@ -78,6 +85,12 @@ type SeasonResult struct {
 	Season               int32
 	LeagueName           string
 	TeamCount            int32
+	Status               string
+	InProgress           bool
+	LastCompletedWeek    int32
+	CurrentWeek          int32
+	TotalWeeks           int32
+	MatchupMaxWeek       int32
 	Champion             string
 	ChampionOwner        string
 	RunnerUp             string
@@ -327,6 +340,12 @@ func (s *Service) ListSeasonResults(ctx context.Context) (SeasonResultList, erro
 			Season:               league.Season,
 			LeagueName:           league.Name,
 			TeamCount:            league.TeamCount,
+			Status:               league.Status,
+			InProgress:           league.InProgress,
+			LastCompletedWeek:    league.LastCompletedWeek,
+			CurrentWeek:          league.CurrentWeek,
+			TotalWeeks:           league.TotalWeeks,
+			MatchupMaxWeek:       league.MatchupMaxWeek,
 			Champion:             league.Champion,
 			ChampionOwner:        league.ChampionOwner,
 			RunnerUp:             league.RunnerUp,
@@ -411,6 +430,7 @@ func (s *Service) listLeagueSummaries(ctx context.Context, canonicalOnly bool) (
 			Season:     league.Year,
 			Name:       fmt.Sprintf("ESPN %d", league.LeagueId),
 			TeamCount:  league.TeamCount,
+			Status:     "complete",
 		}
 
 		if err := s.enrichESPNSummary(ctx, &summary, league.ID); err != nil {
@@ -421,15 +441,29 @@ func (s *Service) listLeagueSummaries(ctx context.Context, canonicalOnly bool) (
 	}
 
 	for _, league := range sleeperLeagues {
+		inProgress, lastCompletedWeek, currentWeek, totalWeeks := resolveSleeperWeekProgress(
+			league.Status,
+			league.LeagueSettings,
+			league.WinnersBracketRounds,
+			league.MatchupMaxWeek,
+		)
 		summary := LeagueSummary{
-			Provider:   ProviderSleeper,
-			ID:         league.LeagueID,
-			ExternalID: league.SleeperLeagueID,
-			Season:     league.Season,
-			Name:       league.Name,
-			TeamCount:  int32(league.TeamCount),
-			Champion:   league.ChampionTeamName,
-			RunnerUp:   league.RunnerUpTeamName,
+			Provider:          ProviderSleeper,
+			ID:                league.LeagueID,
+			ExternalID:        league.SleeperLeagueID,
+			Season:            league.Season,
+			Name:              league.Name,
+			TeamCount:         int32(league.TeamCount),
+			Status:            strings.ToLower(strings.TrimSpace(league.Status)),
+			InProgress:        inProgress,
+			LastCompletedWeek: lastCompletedWeek,
+			CurrentWeek:       currentWeek,
+			TotalWeeks:        totalWeeks,
+			MatchupMaxWeek:    league.MatchupMaxWeek,
+		}
+		if !inProgress {
+			summary.Champion = league.ChampionTeamName
+			summary.RunnerUp = league.RunnerUpTeamName
 		}
 		s.enrichSleeperSummary(ctx, &summary, league.LeagueID)
 		result.Leagues = append(result.Leagues, summary)
@@ -578,7 +612,72 @@ func (s *Service) enrichESPNSummary(ctx context.Context, summary *LeagueSummary,
 	return nil
 }
 
+type sleeperLeagueSettings struct {
+	PlayoffWeekStart int32 `json:"playoff_week_start"`
+	PlayoffTeams     int32 `json:"playoff_teams"`
+	Leg              int32 `json:"leg"`
+	LastScoredLeg    int32 `json:"last_scored_leg"`
+}
+
+func resolveSleeperWeekProgress(status string, rawSettings json.RawMessage, winnersBracketRounds, matchupMaxWeek int32) (inProgress bool, lastCompletedWeek, currentWeek, totalWeeks int32) {
+	trimmedStatus := strings.ToLower(strings.TrimSpace(status))
+	if trimmedStatus == "" || trimmedStatus == "complete" {
+		return false, matchupMaxWeek, 0, matchupMaxWeek
+	}
+
+	inProgress = true
+	var settings sleeperLeagueSettings
+	if len(rawSettings) > 0 {
+		_ = json.Unmarshal(rawSettings, &settings)
+	}
+
+	if settings.LastScoredLeg > 0 {
+		lastCompletedWeek = settings.LastScoredLeg
+	} else if settings.Leg > 1 {
+		lastCompletedWeek = settings.Leg - 1
+	}
+
+	if settings.PlayoffWeekStart > 0 && winnersBracketRounds > 0 {
+		totalWeeks = settings.PlayoffWeekStart + winnersBracketRounds - 1
+	} else if settings.PlayoffWeekStart > 0 && settings.PlayoffTeams > 0 {
+		rounds := int32(0)
+		for teams := int32(1); teams < settings.PlayoffTeams; teams *= 2 {
+			rounds++
+		}
+		totalWeeks = settings.PlayoffWeekStart + rounds - 1
+	}
+	if matchupMaxWeek > totalWeeks {
+		totalWeeks = matchupMaxWeek
+	}
+
+	if totalWeeks > 0 && lastCompletedWeek > totalWeeks {
+		lastCompletedWeek = totalWeeks
+	}
+
+	switch trimmedStatus {
+	case "pre_draft", "drafting":
+		lastCompletedWeek = 0
+		currentWeek = 0
+	default:
+		if settings.Leg > 0 && (totalWeeks == 0 || settings.Leg <= totalWeeks) && settings.Leg > lastCompletedWeek {
+			currentWeek = settings.Leg
+		} else if totalWeeks == 0 || lastCompletedWeek < totalWeeks {
+			currentWeek = lastCompletedWeek + 1
+		} else {
+			currentWeek = 0
+		}
+		if currentWeek > totalWeeks && currentWeek > 0 {
+			totalWeeks = currentWeek
+		}
+	}
+
+	return inProgress, lastCompletedWeek, currentWeek, totalWeeks
+}
+
 func (s *Service) enrichSleeperSummary(ctx context.Context, summary *LeagueSummary, leagueID int64) {
+	if summary.InProgress {
+		return
+	}
 	if s.sleeperTeams == nil {
 		return
 	}
