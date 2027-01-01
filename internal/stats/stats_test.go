@@ -1070,3 +1070,71 @@ func TestDualOwnerTeamCreditsBothCoOwnersWithoutDuplicatingLeagueRecords(t *test
 		t.Fatalf("2019 champion count in BestRegularSeasons = %d; want 1", count2019)
 	}
 }
+
+func TestBuildPageDataAllPlayLuckVolatilityAndStreaks(t *testing.T) {
+	page := BuildPageDataFromSeasons([]SeasonInput{
+		{
+			Year: 2025,
+			Teams: []TeamInput{
+				{Owner: "Dominant"},
+				{Owner: "Robbed"},
+				{Owner: "Lucky"},
+				{Owner: "Cellar"},
+			},
+			Matchups: []MatchupInput{
+				// Week 1: Dominant (140) beats Robbed (130); Lucky (90) beats Cellar (80)
+				{Week: 1, HomePresent: true, AwayPresent: true, HomeOwner: "Dominant", HomeScore: PointsFromWhole(140), AwayOwner: "Robbed", AwayScore: PointsFromWhole(130)},
+				{Week: 1, HomePresent: true, AwayPresent: true, HomeOwner: "Lucky", HomeScore: PointsFromWhole(90), AwayOwner: "Cellar", AwayScore: PointsFromWhole(80)},
+				// Week 2: Dominant (150) beats Robbed (120); Lucky (85) beats Cellar (70)
+				{Week: 2, HomePresent: true, AwayPresent: true, HomeOwner: "Dominant", HomeScore: PointsFromWhole(150), AwayOwner: "Robbed", AwayScore: PointsFromWhole(120)},
+				{Week: 2, HomePresent: true, AwayPresent: true, HomeOwner: "Lucky", HomeScore: PointsFromWhole(85), AwayOwner: "Cellar", AwayScore: PointsFromWhole(70)},
+				// Week 3: Robbed (160) beats Dominant (110); Cellar (100) beats Lucky (80)
+				{Week: 3, HomePresent: true, AwayPresent: true, HomeOwner: "Robbed", HomeScore: PointsFromWhole(160), AwayOwner: "Dominant", AwayScore: PointsFromWhole(110)},
+				{Week: 3, HomePresent: true, AwayPresent: true, HomeOwner: "Cellar", HomeScore: PointsFromWhole(100), AwayOwner: "Lucky", AwayScore: PointsFromWhole(80)},
+				// Playoff game must NOT affect regular-season All-Play, luck, or streaks.
+				{Week: 15, HomePresent: true, AwayPresent: true, HomeOwner: "Dominant", HomeScore: PointsFromWhole(200), AwayOwner: "Lucky", AwayScore: PointsFromWhole(50), IsPlayoff: true, MatchupType: "WINNERS_BRACKET"},
+			},
+		},
+	}, nil)
+
+	if len(page.LuckAndStreaks) != 4 {
+		t.Fatalf("len(LuckAndStreaks) = %d; want 4", len(page.LuckAndStreaks))
+	}
+	byOwner := make(map[string]OwnerLuckAndStreaks, len(page.LuckAndStreaks))
+	for _, r := range page.LuckAndStreaks {
+		byOwner[r.Owner] = r
+	}
+
+	// Robbed scored 2nd best wk 1 & 2, 1st best wk 3 -> All-Play 7-2 (0.7778), exp 2.333, actual 1-2 (-1.333 luck)
+	robbed := byOwner["Robbed"]
+	if robbed.AllPlayWins != 7 || robbed.AllPlayLosses != 2 || robbed.ActualWins != 1 || robbed.ActualLosses != 2 {
+		t.Fatalf("Robbed = %+v; want AP 7-2, actual 1-2", robbed)
+	}
+	if robbed.LuckWins > -1.3 || robbed.LuckWins < -1.36 {
+		t.Fatalf("Robbed LuckWins = %.4f; want ~-1.333", robbed.LuckWins)
+	}
+	if robbed.LongestLossStreak.Length != 2 || robbed.LongestLossStreak.WeekStart != 1 || robbed.LongestLossStreak.WeekEnd != 2 {
+		t.Fatalf("Robbed LongestLossStreak = %+v; want len 2 (wk 1-2)", robbed.LongestLossStreak)
+	}
+	if robbed.CurrentStreakType != "W" || robbed.CurrentStreakLen != 1 {
+		t.Fatalf("Robbed current streak = %s%d; want W1", robbed.CurrentStreakType, robbed.CurrentStreakLen)
+	}
+
+	// Lucky scored 3rd wk 1 & 2, 4th wk 3 -> All-Play 2-7 (0.2222), exp 0.667, actual 2-1 (+1.333 luck)
+	lucky := byOwner["Lucky"]
+	if lucky.AllPlayWins != 2 || lucky.AllPlayLosses != 7 || lucky.ActualWins != 2 || lucky.ActualLosses != 1 {
+		t.Fatalf("Lucky = %+v; want AP 2-7, actual 2-1", lucky)
+	}
+	if page.LuckAndStreaks[0].Owner != "Lucky" || page.LuckAndStreaks[len(page.LuckAndStreaks)-1].Owner != "Robbed" {
+		t.Fatalf("expected Lucky first and Robbed last in LuckAndStreaks: %+v", page.LuckAndStreaks)
+	}
+	if lucky.LongestWinStreak.Length != 2 || lucky.CurrentStreakType != "L" || lucky.CurrentStreakLen != 1 {
+		t.Fatalf("Lucky streaks = %+v; want 2W best, L1 current", lucky)
+	}
+	if len(page.LuckHighlightCards) < 5 {
+		t.Fatalf("expected >=5 LuckHighlightCards, got %d: %+v", len(page.LuckHighlightCards), page.LuckHighlightCards)
+	}
+	if prof, ok := page.FindOwnerProfile("Robbed"); !ok || prof.LuckAndStreaks == nil || prof.LuckAndStreaks.AllPlayWins != 7 {
+		t.Fatalf("expected Robbed OwnerProfile.LuckAndStreaks populated, got %+v", prof.LuckAndStreaks)
+	}
+}

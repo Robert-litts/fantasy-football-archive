@@ -2047,6 +2047,155 @@
 		grid-template-columns: repeat(4, minmax(0, 1fr));
 	}
 
+	/* Inline SVG stats charts (Pure Enamel Dark, zero inline styles) */
+	.enamel-chart-panel {
+		background: var(--bg-sign);
+		border: 1px solid var(--rule);
+		border-radius: 5px;
+		padding: 16px 18px 12px;
+	}
+
+	.enamel-chart-legend {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 10px 18px;
+		font-size: 12px;
+		font-weight: 600;
+		color: var(--ink-muted);
+		margin-bottom: 10px;
+	}
+
+	.enamel-chart-legend-item {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+	}
+
+	.enamel-chart-swatch {
+		display: inline-block;
+		width: 10px;
+		height: 10px;
+		border-radius: 2px;
+		flex-shrink: 0;
+	}
+
+	.enamel-chart-swatch.is-lucky {
+		background: #86efac;
+	}
+
+	.enamel-chart-swatch.is-unlucky {
+		background: #fca5a5;
+	}
+
+	.enamel-chart-swatch.is-actual {
+		background: #ffffff;
+		border-radius: 9999px;
+	}
+
+	.enamel-chart-swatch.is-allplay {
+		background: #000000;
+		border: 2.5px solid var(--gold);
+		border-radius: 9999px;
+	}
+
+	.enamel-chart-svg {
+		display: block;
+		width: 100%;
+		height: auto;
+		min-width: 560px;
+	}
+
+	.chart-grid-line {
+		stroke: rgba(255, 255, 255, 0.1);
+		stroke-width: 1;
+	}
+
+	.chart-zero-line {
+		stroke: rgba(255, 255, 255, 0.42);
+		stroke-width: 1.5;
+	}
+
+	.chart-row-rule {
+		stroke: rgba(255, 255, 255, 0.08);
+		stroke-width: 1;
+	}
+
+	.chart-tick-label {
+		fill: var(--ink-subtle);
+		font-family: var(--font-sans);
+		font-size: 11px;
+		font-weight: 600;
+		font-variant-numeric: tabular-nums;
+	}
+
+	.chart-owner-label {
+		fill: #f4f4f5;
+		font-family: var(--font-sans);
+		font-size: 12px;
+		font-weight: 600;
+	}
+
+	.chart-bar-pos {
+		fill: #86efac;
+	}
+
+	.chart-bar-neg {
+		fill: #fca5a5;
+	}
+
+	.chart-bar-zero {
+		fill: rgba(255, 255, 255, 0.35);
+	}
+
+	.chart-val-label {
+		font-family: var(--font-sans);
+		font-size: 11.5px;
+		font-weight: 700;
+		font-variant-numeric: tabular-nums;
+	}
+
+	.chart-val-label.is-pos {
+		fill: #86efac;
+	}
+
+	.chart-val-label.is-neg {
+		fill: #fca5a5;
+	}
+
+	.chart-val-label.is-zero {
+		fill: var(--ink-muted);
+	}
+
+	.chart-connector {
+		stroke-width: 2.5;
+		stroke-linecap: round;
+	}
+
+	.chart-connector.is-pos {
+		stroke: rgba(134, 239, 172, 0.72);
+	}
+
+	.chart-connector.is-neg {
+		stroke: rgba(252, 165, 165, 0.72);
+	}
+
+	.chart-connector.is-zero {
+		stroke: rgba(255, 255, 255, 0.35);
+	}
+
+	.chart-dot-actual {
+		fill: #ffffff;
+		stroke: #000000;
+		stroke-width: 1.8;
+	}
+
+	.chart-dot-allplay {
+		fill: #000000;
+		stroke: var(--gold);
+		stroke-width: 2.4;
+	}
+
 	.superlative-card {
 		background: var(--bg-sign);
 		border: 1px solid var(--rule);

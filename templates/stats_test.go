@@ -108,8 +108,51 @@ func TestOwnerProfileTemplateRendersCareerAndH2H(t *testing.T) {
 		t.Fatalf("render OwnerProfile: %v", err)
 	}
 	html := output.String()
-	for _, want := range []string{"Owner career profile", "Alice", "Back to stats", "Favorite opponent:", "Head-to-head vs all opponents", "Season-by-season history", "Champion", `href="/app/stats/owners/Bob"`, `/app/teams?id=sleeper%3A9`, `/app/matchups?id=sleeper%3A9`, `/app/drafts?id=sleeper%3A9`} {
+	for _, want := range []string{"Owner career profile", "Alice", "Back to stats", "Favorite opponent:", "Head-to-head vs all opponents", "Season-by-season history", "Champion", `href="/app/stats/owners/Bob"`, `/app/teams?id=sleeper%3A9`, `/app/matchups?id=sleeper%3A9`, `/app/drafts?id=sleeper%3A9`, "All-Play win %", "Schedule luck", "Longest streaks", "Weekly scoring"} {
 		assertContains(t, html, want)
+	}
+}
+
+func TestStatsTemplateRendersLuckAndStreaksChartsWithoutInlineStyles(t *testing.T) {
+	pageData := appstats.BuildPageDataFromSeasons([]appstats.SeasonInput{
+		{
+			Year: 2025,
+			Teams: []appstats.TeamInput{
+				{Owner: "Alice"},
+				{Owner: "Bob"},
+				{Owner: "Carol"},
+				{Owner: "Dave"},
+			},
+			Matchups: []appstats.MatchupInput{
+				{Week: 1, HomePresent: true, AwayPresent: true, HomeOwner: "Alice", HomeScore: mustTemplatePoints(t, "140"), AwayOwner: "Bob", AwayScore: mustTemplatePoints(t, "130")},
+				{Week: 1, HomePresent: true, AwayPresent: true, HomeOwner: "Carol", HomeScore: mustTemplatePoints(t, "90"), AwayOwner: "Dave", AwayScore: mustTemplatePoints(t, "80")},
+				{Week: 2, HomePresent: true, AwayPresent: true, HomeOwner: "Bob", HomeScore: mustTemplatePoints(t, "150"), AwayOwner: "Alice", AwayScore: mustTemplatePoints(t, "100")},
+				{Week: 2, HomePresent: true, AwayPresent: true, HomeOwner: "Carol", HomeScore: mustTemplatePoints(t, "95"), AwayOwner: "Dave", AwayScore: mustTemplatePoints(t, "85")},
+			},
+		},
+	}, nil)
+
+	var output bytes.Buffer
+	if err := Stats(pageData).Render(context.Background(), &output); err != nil {
+		t.Fatalf("render Stats: %v", err)
+	}
+	html := output.String()
+	for _, want := range []string{
+		`data-stats-tab-button="luck-streaks"`,
+		`id="stats-panel-luck-streaks"`,
+		`enamel-chart-svg`,
+		`chart-bar-pos`,
+		`chart-bar-neg`,
+		`chart-dot-actual`,
+		`chart-dot-allplay`,
+		`Schedule luck (wins vs. expected)`,
+		`Actual vs. All-Play win %`,
+		`Luck &amp; streak superlatives`,
+	} {
+		assertContains(t, html, want)
+	}
+	if strings.Contains(html, `style="`) {
+		t.Fatalf("rendered Stats output must not contain inline style attributes")
 	}
 }
 

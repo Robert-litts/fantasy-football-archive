@@ -125,6 +125,53 @@ templ OwnerProfile(profile appstats.OwnerProfile, pageData appstats.PageData) {
 			</div>
 		}
 
+		if profile.LuckAndStreaks != nil {
+			{{ ls := profile.LuckAndStreaks }}
+			<div class="superlatives-grid is-four">
+				<article class="superlative-card">
+					<p class="superlative-label">All-Play win %</p>
+					<div class="superlative-num-line">
+						<span class="superlative-num">{ statsPct(ls.AllPlayWinPct) }</span>
+					</div>
+					<div class="superlative-foot mt-auto">{ statsRecordLine(ls.AllPlayWins, ls.AllPlayLosses, ls.AllPlayTies) } vs league weekly</div>
+				</article>
+				<article class="superlative-card">
+					<p class="superlative-label">Schedule luck</p>
+					<div class="superlative-num-line">
+						<span class={
+							"superlative-num",
+							templ.KV("ink-positive", ls.LuckWins > 0.05),
+							templ.KV("ink-negative", ls.LuckWins < -0.05),
+						}>{ formatLuckDelta(ls.LuckWins) }</span>
+						<span class="superlative-unit">wins</span>
+					</div>
+					<div class="superlative-foot mt-auto">Actual { statsRecordLine(ls.ActualWins, ls.ActualLosses, ls.ActualTies) } vs { statsNumber(ls.ExpectedWins) } exp.</div>
+				</article>
+				<article class="superlative-card">
+					<p class="superlative-label">Longest streaks</p>
+					<div class="superlative-num-line">
+						<span class="superlative-num ink-positive">{ formatStreakShort(ls.LongestWinStreak) }W</span>
+						<span class="superlative-unit">· { formatStreakShort(ls.LongestLossStreak) }L</span>
+					</div>
+					<div class="superlative-foot mt-auto">
+						if ls.LongestWinStreak.Length > 0 {
+							<span>Best: { formatStreakTooltip(ls.LongestWinStreak) }</span>
+						} else {
+							<span>Regular season only</span>
+						}
+					</div>
+				</article>
+				<article class="superlative-card">
+					<p class="superlative-label">Weekly scoring</p>
+					<div class="superlative-num-line">
+						<span class="superlative-num">{ statsNumber(ls.AvgWeeklyScore) }</span>
+						<span class="superlative-unit">avg</span>
+					</div>
+					<div class="superlative-foot mt-auto">±{ statsNumber(ls.ScoreStdDev) } std dev ({ strconv.Itoa(ls.Games) } games)</div>
+				</article>
+			</div>
+		}
+
 		<section class="section-block" aria-label="Head-to-head vs all opponents">
 			<div class="section-head">
 				<div>
