@@ -1185,5 +1185,34 @@
 			closeExpandableSlot(closeRosterButton.closest("[data-roster-slot]"), true);
 			return;
 		}
+
+		var copyButton = event.target.closest("[data-copy-url]");
+		if (copyButton) {
+			var rawPath = copyButton.getAttribute("data-copy-url") || window.location.pathname + window.location.search;
+			var fullURL = rawPath;
+			try {
+				fullURL = new URL(rawPath, window.location.origin).toString();
+			} catch (e) {
+				// Fallback to raw path.
+			}
+			var originalLabel = copyButton.getAttribute("data-copy-label") || copyButton.textContent;
+			copyButton.setAttribute("data-copy-label", originalLabel);
+			var showCopied = function (text) {
+				copyButton.textContent = text;
+				setTimeout(function () {
+					copyButton.textContent = originalLabel;
+				}, 1800);
+			};
+			if (navigator.clipboard && navigator.clipboard.writeText) {
+				navigator.clipboard.writeText(fullURL).then(function () {
+					showCopied("Copied!");
+				}, function () {
+					showCopied("Copy failed");
+				});
+			} else {
+				showCopied("Copy unsupported");
+			}
+			return;
+		}
 	});
 })();
