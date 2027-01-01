@@ -250,7 +250,18 @@ templ Stats(pageData appstats.PageData) {
 										<span class="mx-1.5 ink-muted">vs</span>
 										@OwnerProfileLink(rivalry.OwnerB, "archive-link")
 									</div>
-									<p class="superlative-foot">{ rivalry.Detail }</p>
+									<p class="superlative-foot">
+										<span>{ rivalry.Detail }</span>
+										<span> · </span>
+										<a
+											href={ templ.SafeURL(compareOwnersURL(rivalry.OwnerA, rivalry.OwnerB)) }
+											hx-get={ compareOwnersURL(rivalry.OwnerA, rivalry.OwnerB) }
+											hx-target="#app-main"
+											hx-swap="innerHTML"
+											hx-push-url="true"
+											class="archive-link"
+										>Compare</a>
+									</p>
 								</div>
 							}
 						</div>
@@ -765,10 +776,20 @@ templ StatsHeadToHeadMatrix(owners []string, rows []appstats.HeadToHeadRow) {
 										} else if cell.Games == 0 {
 											0–0
 										} else {
-											<div class="font-semibold">{ statsH2HRecord(cell) }</div>
-											if cell.PlayoffWins + cell.PlayoffLosses > 0 {
-												<div class="mt-0.5 text-[11px] ink-gold">PO { strconv.Itoa(cell.PlayoffWins) }-{ strconv.Itoa(cell.PlayoffLosses) }</div>
-											}
+											<a
+												href={ templ.SafeURL(compareOwnersURL(row.Owner, cell.Opponent)) }
+												hx-get={ compareOwnersURL(row.Owner, cell.Opponent) }
+												hx-target="#app-main"
+												hx-swap="innerHTML"
+												hx-push-url="true"
+												class="h2h-cell-link"
+												aria-label={ "Compare " + row.Owner + " vs " + cell.Opponent }
+											>
+												<div class="font-semibold">{ statsH2HRecord(cell) }</div>
+												if cell.PlayoffWins + cell.PlayoffLosses > 0 {
+													<div class="mt-0.5 text-[11px] ink-gold">PO { strconv.Itoa(cell.PlayoffWins) }-{ strconv.Itoa(cell.PlayoffLosses) }</div>
+												}
+											</a>
 										}
 									</td>
 								}

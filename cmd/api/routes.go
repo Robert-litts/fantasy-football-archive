@@ -58,6 +58,7 @@ func (app *application) routes() http.Handler {
 	router.HandlerFunc(http.MethodGet, "/app/draftboard", app.requireAuthenticated(app.appDraftBoardFragmentHandler))
 	router.HandlerFunc(http.MethodGet, "/app/players", app.requireAuthenticated(app.playersPageHandler))
 	router.HandlerFunc(http.MethodGet, "/app/stats", app.requireAuthenticated(app.statsHandler))
+	router.HandlerFunc(http.MethodGet, "/app/stats/compare", app.requireAuthenticated(app.compareOwnersHandler))
 	router.HandlerFunc(http.MethodGet, "/app/stats/owners/:owner", app.requireAuthenticated(app.ownerProfileHandler))
 	router.HandlerFunc(http.MethodGet, "/app/rules", app.requireAuthenticated(app.rulesHandler))
 	router.HandlerFunc(http.MethodGet, "/app/diagnostics/sleeper", app.requireAuthenticated(app.sleeperReportPageHandler))

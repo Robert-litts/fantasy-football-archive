@@ -199,7 +199,16 @@ templ OwnerProfile(profile appstats.OwnerProfile, pageData appstats.PageData) {
 									<td class="whitespace-nowrap">
 										@OwnerProfileLink(cell.Opponent, "archive-link")
 									</td>
-									<td class="num-col">{ statsH2HRecord(cell) }</td>
+									<td class="num-col">
+										<a
+											href={ templ.SafeURL(compareOwnersURL(profile.Owner, cell.Opponent)) }
+											hx-get={ compareOwnersURL(profile.Owner, cell.Opponent) }
+											hx-target="#app-main"
+											hx-swap="innerHTML"
+											hx-push-url="true"
+											class="archive-link"
+										>{ statsH2HRecord(cell) }</a>
+									</td>
 									<td class="num-col ink-muted">
 										if cell.PlayoffWins + cell.PlayoffLosses > 0 {
 											{ statsPlayoffRecordLine(cell.PlayoffWins, cell.PlayoffLosses) }

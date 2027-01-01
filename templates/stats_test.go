@@ -156,6 +156,48 @@ func TestStatsTemplateRendersLuckAndStreaksChartsWithoutInlineStyles(t *testing.
 	}
 }
 
+func TestOwnerCompareTemplateRendersChartsAndMeetingLogWithoutInlineStyles(t *testing.T) {
+	pageData := appstats.BuildPageDataFromSeasons([]appstats.SeasonInput{
+		{
+			Year: 2025,
+			Teams: []appstats.TeamInput{
+				{Owner: "Alice", Wins: 10, Losses: 4},
+				{Owner: "Bob", Wins: 8, Losses: 6},
+			},
+			Matchups: []appstats.MatchupInput{
+				{Week: 1, HomePresent: true, AwayPresent: true, HomeOwner: "Alice", HomeTeamName: "Aces", HomeScore: mustTemplatePoints(t, "130"), AwayOwner: "Bob", AwayTeamName: "Bears", AwayScore: mustTemplatePoints(t, "105")},
+				{Week: 16, HomePresent: true, AwayPresent: true, HomeOwner: "Bob", HomeTeamName: "Bears", HomeScore: mustTemplatePoints(t, "122"), AwayOwner: "Alice", AwayTeamName: "Aces", AwayScore: mustTemplatePoints(t, "120"), IsPlayoff: true, MatchupType: "WINNERS_BRACKET"},
+			},
+		},
+	}, nil)
+
+	comp, ok := pageData.BuildRivalryComparison("Alice", "Bob")
+	if !ok {
+		t.Fatal("missing comparison")
+	}
+	var output bytes.Buffer
+	if err := OwnerCompare(comp, true, "Alice", "Bob", pageData).Render(context.Background(), &output); err != nil {
+		t.Fatalf("render OwnerCompare: %v", err)
+	}
+	html := output.String()
+	for _, want := range []string{
+		"Alice vs. Bob",
+		"compare-tug-svg",
+		"tug-seg-po",
+		"Playoff wins (Alice 0–1 Bob)",
+		"stem-playoff-ring",
+		"Tale of the tape",
+		"All meetings (2)",
+		"Aces",
+		"Bears",
+	} {
+		assertContains(t, html, want)
+	}
+	if strings.Contains(html, `style="`) {
+		t.Fatalf("rendered OwnerCompare output must not contain inline style attributes")
+	}
+}
+
 func assertContains(t *testing.T, body string, want string) {
 	t.Helper()
 	if !strings.Contains(body, want) {

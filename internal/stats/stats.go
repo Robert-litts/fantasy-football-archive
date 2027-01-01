@@ -28,6 +28,7 @@ type PageData struct {
 	Champions                  []ChampionRecord
 	HeadToHeadOwners           []string
 	HeadToHeadRows             []HeadToHeadRow
+	HeadToHeadGames            []HeadToHeadGame
 	RivalryHighlights          []RivalryHighlight
 	LuckAndStreaks             []OwnerLuckAndStreaks
 	LuckHighlightCards         []HighlightCard
@@ -86,11 +87,178 @@ type HeadToHeadRow struct {
 }
 
 type RivalryHighlight struct {
-	Label  string
-	OwnerA string
-	OwnerB string
+	Label   string
+	OwnerA  string
+	OwnerB  string
 	Summary string
-	Detail string
+	Detail  string
+}
+
+type HeadToHeadGame struct {
+	Year        int
+	Week        int
+	IsPlayoff   bool
+	MatchupType string
+	OwnerA      string
+	OwnerB      string
+	TeamA       string
+	TeamB       string
+	ScoreA      Points
+	ScoreB      Points
+	Margin      Points
+	Winner      string
+}
+
+type RivalryComparison struct {
+	OwnerA        string
+	OwnerB        string
+	Games         int
+	WinsA         int
+	WinsB         int
+	Ties          int
+	PlayoffWinsA  int
+	PlayoffWinsB  int
+	PointsForA    Points
+	PointsForB    Points
+	AvgScoreA     float64
+	AvgScoreB     float64
+	BiggestWinA   *HeadToHeadGame
+	BiggestWinB   *HeadToHeadGame
+	ClosestGame   *HeadToHeadGame
+	CurrentStreak string
+	Meetings      []HeadToHeadGame // chronological ASC
+	ProfileA      OwnerProfile
+	ProfileB      OwnerProfile
+}
+
+func (p PageData) BuildRivalryComparison(rawA, rawB string) (RivalryComparison, bool) {
+	profA, okA := p.FindOwnerProfile(rawA)
+	profB, okB := p.FindOwnerProfile(rawB)
+	if !okA || !okB || profA.Owner == profB.Owner {
+		return RivalryComparison{}, false
+	}
+
+	comp := RivalryComparison{
+		OwnerA:   profA.Owner,
+		OwnerB:   profB.Owner,
+		ProfileA: profA,
+		ProfileB: profB,
+	}
+
+	meetings := make([]HeadToHeadGame, 0)
+	for _, g := range p.HeadToHeadGames {
+		var m HeadToHeadGame
+		switch {
+		case g.OwnerA == profA.Owner && g.OwnerB == profB.Owner:
+			m = g
+		case g.OwnerA == profB.Owner && g.OwnerB == profA.Owner:
+			m = HeadToHeadGame{
+				Year:        g.Year,
+				Week:        g.Week,
+				IsPlayoff:   g.IsPlayoff,
+				MatchupType: g.MatchupType,
+				OwnerA:      profA.Owner,
+				OwnerB:      profB.Owner,
+				TeamA:       g.TeamB,
+				TeamB:       g.TeamA,
+				ScoreA:      g.ScoreB,
+				ScoreB:      g.ScoreA,
+				Margin:      g.ScoreB - g.ScoreA,
+				Winner:      g.Winner,
+			}
+		default:
+			continue
+		}
+		meetings = append(meetings, m)
+	}
+
+	sort.SliceStable(meetings, func(i, j int) bool {
+		if meetings[i].Year != meetings[j].Year {
+			return meetings[i].Year < meetings[j].Year
+		}
+		return meetings[i].Week < meetings[j].Week
+	})
+
+	var (
+		sumA, sumB  float64
+		streakOwner string
+		streakLen   int
+	)
+	for i := range meetings {
+		m := &meetings[i]
+		comp.Games++
+		comp.PointsForA += m.ScoreA
+		comp.PointsForB += m.ScoreB
+		sumA += m.ScoreA.Float64()
+		sumB += m.ScoreB.Float64()
+
+		switch m.Winner {
+		case profA.Owner:
+			comp.WinsA++
+			if m.IsPlayoff {
+				comp.PlayoffWinsA++
+			}
+			if comp.BiggestWinA == nil || m.Margin > comp.BiggestWinA.Margin {
+				c := *m
+				comp.BiggestWinA = &c
+			}
+			if streakOwner == profA.Owner {
+				streakLen++
+			} else {
+				streakOwner = profA.Owner
+				streakLen = 1
+			}
+		case profB.Owner:
+			comp.WinsB++
+			if m.IsPlayoff {
+				comp.PlayoffWinsB++
+			}
+			if comp.BiggestWinB == nil || (-m.Margin) > (-comp.BiggestWinB.Margin) {
+				c := *m
+				comp.BiggestWinB = &c
+			}
+			if streakOwner == profB.Owner {
+				streakLen++
+			} else {
+				streakOwner = profB.Owner
+				streakLen = 1
+			}
+		default:
+			comp.Ties++
+			streakOwner = ""
+			streakLen = 0
+		}
+
+		if m.Winner != "" {
+			absMargin := m.Margin
+			if absMargin < 0 {
+				absMargin = -absMargin
+			}
+			bestAbs := Points(0)
+			if comp.ClosestGame != nil {
+				bestAbs = comp.ClosestGame.Margin
+				if bestAbs < 0 {
+					bestAbs = -bestAbs
+				}
+			}
+			if comp.ClosestGame == nil || absMargin < bestAbs {
+				c := *m
+				comp.ClosestGame = &c
+			}
+		}
+	}
+
+	if comp.Games > 0 {
+		comp.AvgScoreA = sumA / float64(comp.Games)
+		comp.AvgScoreB = sumB / float64(comp.Games)
+	}
+	if streakOwner != "" && streakLen > 0 {
+		comp.CurrentStreak = fmt.Sprintf("%s W%d", streakOwner, streakLen)
+	} else if comp.Games > 0 {
+		comp.CurrentStreak = "Even"
+	}
+	comp.Meetings = meetings
+	return comp, true
 }
 
 type OwnerProfile struct {
@@ -415,6 +583,7 @@ func BuildPageDataFromSeasons(seasons []SeasonInput, ownerAliases map[string]str
 	championsByOwner := make(map[string][]ChampionRecord)
 	ownerRecordsByName := make(map[string]*recordBook)
 	h2hByOwner := make(map[string]map[string]*HeadToHeadCell)
+	h2hGames := make([]HeadToHeadGame, 0)
 	ownerLookup := make(map[string]string)
 	registerLookup := func(alias, canonical string) {
 		norm := normalizeWhitespace(alias)
@@ -749,6 +918,28 @@ func BuildPageDataFromSeasons(seasons []SeasonInput, ownerAliases map[string]str
 							homeCell.Ties++
 							awayCell.Ties++
 						}
+
+						winner := ""
+						switch winnerSide {
+						case MatchupWinnerHome:
+							winner = homeOwnerKey
+						case MatchupWinnerAway:
+							winner = awayOwnerKey
+						}
+						h2hGames = append(h2hGames, HeadToHeadGame{
+							Year:        season.Year,
+							Week:        matchup.Week,
+							IsPlayoff:   matchup.IsPlayoff,
+							MatchupType: matchup.MatchupType,
+							OwnerA:      homeOwnerKey,
+							OwnerB:      awayOwnerKey,
+							TeamA:       matchup.HomeTeamName,
+							TeamB:       matchup.AwayTeamName,
+							ScoreA:      matchup.HomeScore,
+							ScoreB:      matchup.AwayScore,
+							Margin:      matchup.HomeScore - matchup.AwayScore,
+							Winner:      winner,
+						})
 					}
 				}
 			}
@@ -1027,6 +1218,7 @@ func BuildPageDataFromSeasons(seasons []SeasonInput, ownerAliases map[string]str
 		Champions:                  champions,
 		HeadToHeadOwners:           h2hOwners,
 		HeadToHeadRows:             h2hRows,
+		HeadToHeadGames:            h2hGames,
 		RivalryHighlights:          rivalryHighlights,
 		LuckAndStreaks:             luckRows,
 		LuckHighlightCards:         luckHighlights,
