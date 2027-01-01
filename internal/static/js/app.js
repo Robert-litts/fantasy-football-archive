@@ -137,13 +137,62 @@
 		try {
 			var params = new URLSearchParams(window.location.search);
 			var raw = params.get("tab");
-			if (raw && root.querySelector('[data-stats-tab-button="' + raw + '"]')) {
-				return raw;
+			if (raw) {
+				var buttons = root.querySelectorAll("[data-stats-tab-button]");
+				for (var i = 0; i < buttons.length; i++) {
+					if (buttons[i].dataset.statsTabButton === raw) {
+						return raw;
+					}
+				}
 			}
 		} catch (e) {
 			// Ignore malformed URLs.
 		}
 		return root.dataset.defaultTab || "overview";
+	}
+
+	function syncCompareFormOptions(form) {
+		if (!form) {
+			return;
+		}
+		var selectA = form.querySelector('select[name="a"]');
+		var selectB = form.querySelector('select[name="b"]');
+		if (!selectA || !selectB) {
+			return;
+		}
+		var valA = selectA.value;
+		var valB = selectB.value;
+		Array.prototype.forEach.call(selectA.options, function (opt) {
+			opt.disabled = opt.value === valB && valB !== "";
+		});
+		Array.prototype.forEach.call(selectB.options, function (opt) {
+			opt.disabled = opt.value === valA && valA !== "";
+		});
+	}
+
+	function initCompareForms(scope) {
+		var container = scope && scope.querySelectorAll ? scope : document;
+		var forms = container.querySelectorAll("[data-compare-form]");
+		forms.forEach(function (form) {
+			syncCompareFormOptions(form);
+			if (form.dataset.compareBound === "true") {
+				return;
+			}
+			form.dataset.compareBound = "true";
+			form.addEventListener("change", function () {
+				syncCompareFormOptions(form);
+			});
+			form.addEventListener("submit", function (event) {
+				var selectA = form.querySelector('select[name="a"]');
+				var selectB = form.querySelector('select[name="b"]');
+				if (selectA && selectB && selectA.value === selectB.value) {
+					event.preventDefault();
+					selectB.setAttribute("aria-invalid", "true");
+				} else if (selectB) {
+					selectB.removeAttribute("aria-invalid");
+				}
+			});
+		});
 	}
 
 	function initStatsTabs(scope) {
@@ -849,6 +898,7 @@
 		bindGlobals();
 		initHeaderMenus(document);
 		initStatsTabs(document);
+		initCompareForms(document);
 		initDraftFilters(document);
 		initHomeTimeline(document);
 		initScrollWraps(document);
@@ -876,6 +926,7 @@
 		var target = event.target || document;
 		initHeaderMenus(document);
 		initStatsTabs(target);
+		initCompareForms(target);
 		initDraftFilters(target);
 		initHomeTimeline(target);
 		initScrollWraps(target);
@@ -1186,6 +1237,22 @@
 			return;
 		}
 
+		var swapButton = event.target.closest("[data-compare-swap]");
+		if (swapButton) {
+			var swapForm = swapButton.closest("[data-compare-form]");
+			if (swapForm) {
+				var sA = swapForm.querySelector('select[name="a"]');
+				var sB = swapForm.querySelector('select[name="b"]');
+				if (sA && sB) {
+					var tmp = sA.value;
+					sA.value = sB.value;
+					sB.value = tmp;
+					syncCompareFormOptions(swapForm);
+				}
+			}
+			return;
+		}
+
 		var copyButton = event.target.closest("[data-copy-url]");
 		if (copyButton) {
 			var rawPath = copyButton.getAttribute("data-copy-url") || window.location.pathname + window.location.search;
@@ -1197,20 +1264,39 @@
 			}
 			var originalLabel = copyButton.getAttribute("data-copy-label") || copyButton.textContent;
 			copyButton.setAttribute("data-copy-label", originalLabel);
-			var showCopied = function (text) {
+			if (copyButton._copyTimer) {
+				clearTimeout(copyButton._copyTimer);
+			}
+			var wrap = copyButton.closest(".compare-copy-wrap");
+			var liveEl = wrap ? wrap.querySelector("[data-copy-status]") : null;
+			var fallbackInput = wrap ? wrap.querySelector("[data-copy-fallback]") : null;
+			var showStatus = function (text, showFallback) {
 				copyButton.textContent = text;
-				setTimeout(function () {
+				if (liveEl) {
+					liveEl.textContent = text;
+				}
+				if (fallbackInput) {
+					if (showFallback) {
+						fallbackInput.value = fullURL;
+						fallbackInput.classList.remove("hidden");
+						fallbackInput.select();
+					} else {
+						fallbackInput.classList.add("hidden");
+					}
+				}
+				copyButton._copyTimer = setTimeout(function () {
 					copyButton.textContent = originalLabel;
-				}, 1800);
+					copyButton._copyTimer = null;
+				}, 2200);
 			};
 			if (navigator.clipboard && navigator.clipboard.writeText) {
 				navigator.clipboard.writeText(fullURL).then(function () {
-					showCopied("Copied!");
+					showStatus("Copied!", false);
 				}, function () {
-					showCopied("Copy failed");
+					showStatus("Copy manually", true);
 				});
 			} else {
-				showCopied("Copy unsupported");
+				showStatus("Copy manually", true);
 			}
 			return;
 		}

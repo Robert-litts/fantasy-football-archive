@@ -2049,10 +2049,40 @@
 
 	/* Inline SVG stats charts (Pure Enamel Dark, zero inline styles) */
 	.enamel-chart-panel {
+		--fade-bg: var(--bg-sign);
 		background: var(--bg-sign);
 		border: 1px solid var(--rule);
 		border-radius: 5px;
 		padding: 16px 18px 12px;
+	}
+
+	.split-spread {
+		display: grid;
+		gap: 28px;
+		align-items: start;
+	}
+
+	@media (min-width: 1280px) {
+		.split-spread {
+			grid-template-columns: minmax(0, 1.45fr) minmax(280px, 0.9fr);
+		}
+	}
+
+	.back-link {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		font-size: 13px;
+		font-weight: 600;
+		color: var(--ink-muted);
+		text-decoration: none;
+		transition: color 140ms ease;
+	}
+
+	.back-link:hover {
+		color: var(--ink);
+		text-decoration: underline;
+		text-underline-offset: 3px;
 	}
 
 	.enamel-chart-legend {
@@ -2103,7 +2133,18 @@
 		display: block;
 		width: 100%;
 		height: auto;
-		min-width: 560px;
+		min-width: 680px;
+	}
+
+	.chart-owner-link {
+		fill: #f4f4f5;
+		text-decoration: none;
+	}
+
+	.chart-owner-link:hover .chart-owner-label,
+	.chart-owner-link:focus-visible .chart-owner-label {
+		fill: var(--gold);
+		text-decoration: underline;
 	}
 
 	.chart-grid-line {
@@ -2249,11 +2290,11 @@
 	}
 
 	.compare-big-num.is-a {
-		color: #5cb3f2;
+		color: #f4f4f5;
 	}
 
 	.compare-big-num.is-b {
-		color: #f87171;
+		color: #94a3b8;
 	}
 
 	.compare-tug-center {
@@ -2266,8 +2307,8 @@
 	.compare-tug-svg {
 		display: block;
 		width: 100%;
-		height: 46px;
-		overflow: visible;
+		height: auto;
+		min-width: 520px;
 	}
 
 	.compare-tug-legend {
@@ -2282,11 +2323,11 @@
 	}
 
 	.tug-seg-a {
-		fill: var(--sleeper);
+		fill: #f4f4f5;
 	}
 
 	.tug-seg-b {
-		fill: var(--espn);
+		fill: #94a3b8;
 	}
 
 	.tug-seg-po {
@@ -2294,15 +2335,15 @@
 	}
 
 	.tug-seg-tie {
-		fill: #52525b;
+		fill: #71717a;
 	}
 
 	.tug-accent-a {
-		fill: var(--sleeper);
+		fill: #f4f4f5;
 	}
 
 	.tug-accent-b {
-		fill: var(--espn);
+		fill: #94a3b8;
 	}
 
 	.tug-divider {
@@ -2311,24 +2352,31 @@
 	}
 
 	.tug-center-split {
-		stroke: #ffffff;
-		stroke-width: 2.5;
+		stroke: var(--gold);
+		stroke-width: 2;
 		stroke-linecap: round;
 	}
 
-	.tug-crown-icon {
+	.tug-crown-mark {
 		fill: var(--gold);
-		font-size: 13px;
+	}
+
+	.tug-crown-count {
+		fill: var(--gold);
+		font-family: var(--font-sans);
+		font-size: 10px;
 		font-weight: 800;
+		font-variant-numeric: tabular-nums;
 	}
 
 	.tug-crown-legend {
+		display: inline-flex;
+		align-items: center;
 		color: var(--gold);
-		font-size: 13px;
-		line-height: 1;
+		flex-shrink: 0;
 	}
 
-	.tug-label-dark {
+	.tug-label-on-dark {
 		fill: #ffffff;
 		font-family: var(--font-sans);
 		font-size: 11px;
@@ -2336,7 +2384,7 @@
 		font-variant-numeric: tabular-nums;
 	}
 
-	.tug-label-po {
+	.tug-label-on-light {
 		fill: #000000;
 		font-family: var(--font-sans);
 		font-size: 11px;
@@ -2350,17 +2398,17 @@
 	}
 
 	.enamel-chart-swatch.is-tie {
-		background: #52525b;
+		background: #71717a;
 		border-radius: 2px;
 	}
 
 	.enamel-chart-swatch.is-side-a {
-		background: var(--sleeper);
+		background: #f4f4f5;
 		border-radius: 9999px;
 	}
 
 	.enamel-chart-swatch.is-side-b {
-		background: var(--espn);
+		background: #94a3b8;
 		border-radius: 9999px;
 	}
 
@@ -2369,11 +2417,11 @@
 	}
 
 	.stem-line.is-side-a {
-		stroke: var(--sleeper);
+		stroke: #f4f4f5;
 	}
 
 	.stem-line.is-side-b {
-		stroke: var(--espn);
+		stroke: #94a3b8;
 	}
 
 	.stem-line.is-tie {
@@ -2386,15 +2434,15 @@
 	}
 
 	.stem-dot.is-side-a {
-		fill: #38a0f0;
+		fill: #f4f4f5;
 	}
 
 	.stem-dot.is-side-b {
-		fill: #ef4444;
+		fill: #94a3b8;
 	}
 
 	.stem-dot.is-tie {
-		fill: #a1a1aa;
+		fill: #71717a;
 	}
 
 	.stem-playoff-ring {
@@ -2422,11 +2470,11 @@
 	}
 
 	.tape-owner.is-a {
-		color: #5cb3f2;
+		color: #f4f4f5;
 	}
 
 	.tape-owner.is-b {
-		color: #f87171;
+		color: #94a3b8;
 		text-align: right;
 	}
 
@@ -2503,6 +2551,17 @@
 		gap: 10px 14px;
 	}
 
+	.trophy-bar-svg {
+		display: block;
+		width: 100%;
+		height: 20px;
+		min-width: 110px;
+	}
+
+	.trophy-bar-track {
+		fill: rgba(255, 255, 255, 0.06);
+	}
+
 	.trophy-seg-gold {
 		fill: var(--gold);
 	}
@@ -2515,8 +2574,28 @@
 		fill: #c27849;
 	}
 
-	.trophy-seg-last {
-		fill: var(--espn);
+	.compare-copy-wrap {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-end;
+		gap: 6px;
+	}
+
+	.compare-copy-fallback {
+		width: 240px;
+		max-width: 100%;
+		font-size: 12px;
+	}
+
+	.timeline-row {
+		border-bottom: 1px solid var(--rule);
+	}
+
+	@media (max-width: 1023px) {
+		.superlatives-grid,
+		.superlatives-grid.is-four {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
 	}
 
 	.enamel-chart-swatch.is-trophy-gold {
@@ -3509,6 +3588,24 @@
 		.rules-table-pair {
 			grid-template-columns: 1fr;
 			gap: 14px;
+		}
+
+		.compare-side {
+			flex-direction: column;
+			gap: 2px;
+		}
+
+		.compare-side.is-a {
+			align-items: flex-start;
+		}
+
+		.compare-side.is-b {
+			flex-direction: column-reverse;
+			align-items: flex-end;
+		}
+
+		.compare-big-num {
+			font-size: 28px;
 		}
 
 		.kpi-strip {

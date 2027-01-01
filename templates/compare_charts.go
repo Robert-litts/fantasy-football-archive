@@ -24,22 +24,22 @@ func compareOwnersURL(ownerA, ownerB string) string {
 }
 
 type tugBarSegment struct {
-	XStr        string
-	WStr        string
-	Label       string
-	LabelXStr   string
-	ShowLabel   bool
-	RectClass   string
-	LabelClass  string
-	AccentClass string
-	Tooltip     string
-	ShowCrown   bool
-	CrownCount  int
-	CrownXStr   string
+	XStr       string
+	WStr       string
+	Label      string
+	LabelXStr  string
+	ShowLabel  bool
+	RectClass  string
+	LabelClass string
+	Tooltip    string
+	ShowCrown  bool
+	CrownCount int
+	CrownXStr  string
 }
 
 type tugBarView struct {
 	ViewBox      string
+	AriaLabel    string
 	Segments     []tugBarSegment
 	Dividers     []string
 	CenterLines  []string
@@ -55,11 +55,9 @@ type tugBarView struct {
 
 func buildSeriesTugBar(ownerA, ownerB string, winsA, playoffWinsA, champWinsA, ties, winsB, playoffWinsB, champWinsB int) tugBarView {
 	const (
-		vw       = 640.0
-		sideGap  = 6.0
-		barTop   = 14.0
+		vw      = 640.0
+		sideGap = 6.0
 	)
-	_ = barTop
 	if playoffWinsA > winsA {
 		playoffWinsA = winsA
 	}
@@ -75,9 +73,21 @@ func buildSeriesTugBar(ownerA, ownerB string, winsA, playoffWinsA, champWinsA, t
 	regA := winsA - playoffWinsA
 	regB := winsB - playoffWinsB
 	total := winsA + ties + winsB
+
+	ariaLabel := fmt.Sprintf(
+		"%s %s (%s, %s), %s %s (%s, %s)",
+		ownerA, pluralize(winsA, "win", "wins"),
+		pluralize(playoffWinsA, "playoff win", "playoff wins"),
+		pluralize(champWinsA, "championship", "championships"),
+		ownerB, pluralize(winsB, "win", "wins"),
+		pluralize(playoffWinsB, "playoff win", "playoff wins"),
+		pluralize(champWinsB, "championship", "championships"),
+	)
+
 	if total <= 0 {
 		return tugBarView{
-			ViewBox: "0 0 640 44",
+			ViewBox:   "0 0 640 50",
+			AriaLabel: "No meetings recorded",
 			Segments: []tugBarSegment{{
 				XStr:      "0",
 				WStr:      "640",
@@ -87,7 +97,6 @@ func buildSeriesTugBar(ownerA, ownerB string, winsA, playoffWinsA, champWinsA, t
 		}
 	}
 
-	// Reserve clean gaps around the Owner A | Owner B boundary (and Ties if present).
 	numGaps := 0
 	if winsA > 0 && (ties > 0 || winsB > 0) {
 		numGaps++
@@ -102,26 +111,25 @@ func buildSeriesTugBar(ownerA, ownerB string, winsA, playoffWinsA, champWinsA, t
 		fullSuffix string
 		rectClass  string
 		labelClass string
-		accent     string
 		tooltip    string
 		champCount int
 		group      int // 0=A, 1=tie, 2=B
 	}
 	specs := []rawSeg{
-		{regA, " reg", "tug-seg-a", "tug-label-dark", "", fmt.Sprintf("%s: %d regular-season win(s)", ownerA, regA), 0, 0},
-		{playoffWinsA, " PO", "tug-seg-po", "tug-label-po", "tug-accent-a", fmt.Sprintf("%s: %d playoff win(s) (%d championship)", ownerA, playoffWinsA, champWinsA), champWinsA, 0},
-		{ties, " tie", "tug-seg-tie", "tug-label-dark", "", fmt.Sprintf("%d tied meeting(s)", ties), 0, 1},
-		{playoffWinsB, " PO", "tug-seg-po", "tug-label-po", "tug-accent-b", fmt.Sprintf("%s: %d playoff win(s) (%d championship)", ownerB, playoffWinsB, champWinsB), champWinsB, 2},
-		{regB, " reg", "tug-seg-b", "tug-label-dark", "", fmt.Sprintf("%s: %d regular-season win(s)", ownerB, regB), 0, 2},
+		{regA, " reg", "tug-seg-a", "tug-label-on-light", fmt.Sprintf("%s: %s", ownerA, pluralize(regA, "regular-season win", "regular-season wins")), 0, 0},
+		{playoffWinsA, " PO", "tug-seg-po", "tug-label-on-light", fmt.Sprintf("%s: %s (%s)", ownerA, pluralize(playoffWinsA, "playoff win", "playoff wins"), pluralize(champWinsA, "championship", "championships")), champWinsA, 0},
+		{ties, " tie", "tug-seg-tie", "tug-label-on-dark", pluralize(ties, "tied meeting", "tied meetings"), 0, 1},
+		{playoffWinsB, " PO", "tug-seg-po", "tug-label-on-light", fmt.Sprintf("%s: %s (%s)", ownerB, pluralize(playoffWinsB, "playoff win", "playoff wins"), pluralize(champWinsB, "championship", "championships")), champWinsB, 2},
+		{regB, " reg", "tug-seg-b", "tug-label-on-light", fmt.Sprintf("%s: %s", ownerB, pluralize(regB, "regular-season win", "regular-season wins")), 0, 2},
 	}
 
 	segs := make([]tugBarSegment, 0, len(specs))
 	dividers := make([]string, 0, 4)
 	centerLines := make([]string, 0, 2)
 	var (
-		x         float64
-		prevGroup = -1
-		sideAEnd  float64
+		x          float64
+		prevGroup  = -1
+		sideAEnd   float64
 		sideBStart = -1.0
 	)
 	for _, s := range specs {
@@ -156,18 +164,17 @@ func buildSeriesTugBar(ownerA, ownerB string, winsA, playoffWinsA, champWinsA, t
 			show = true
 		}
 		segs = append(segs, tugBarSegment{
-			XStr:        fmt.Sprintf("%.1f", x),
-			WStr:        fmt.Sprintf("%.1f", w),
-			Label:       label,
-			LabelXStr:   fmt.Sprintf("%.1f", x+w/2),
-			ShowLabel:   show,
-			RectClass:   s.rectClass,
-			LabelClass:  s.labelClass,
-			AccentClass: s.accent,
-			Tooltip:     s.tooltip,
-			ShowCrown:   s.champCount > 0,
-			CrownCount:  s.champCount,
-			CrownXStr:   fmt.Sprintf("%.1f", x+w/2),
+			XStr:       fmt.Sprintf("%.1f", x),
+			WStr:       fmt.Sprintf("%.1f", w),
+			Label:      label,
+			LabelXStr:  fmt.Sprintf("%.1f", x+w/2),
+			ShowLabel:  show,
+			RectClass:  s.rectClass,
+			LabelClass: s.labelClass,
+			Tooltip:    s.tooltip,
+			ShowCrown:  s.champCount > 0,
+			CrownCount: s.champCount,
+			CrownXStr:  fmt.Sprintf("%.1f", x+w/2),
 		})
 		x += w
 		prevGroup = s.group
@@ -181,7 +188,11 @@ func buildSeriesTugBar(ownerA, ownerB string, winsA, playoffWinsA, champWinsA, t
 	}
 	champLabel := ""
 	if hasChamps {
-		champLabel = fmt.Sprintf("Championship (%s %d–%d %s)", ownerA, champWinsA, champWinsB, ownerB)
+		word := "Championship"
+		if champWinsA+champWinsB > 1 {
+			word = "Championships"
+		}
+		champLabel = fmt.Sprintf("%s (%s %d–%d %s)", word, ownerA, champWinsA, champWinsB, ownerB)
 	}
 
 	sideBW := 0.0
@@ -190,7 +201,8 @@ func buildSeriesTugBar(ownerA, ownerB string, winsA, playoffWinsA, champWinsA, t
 	}
 
 	return tugBarView{
-		ViewBox:      "0 0 640 46",
+		ViewBox:      "0 0 640 50",
+		AriaLabel:    ariaLabel,
 		Segments:     segs,
 		Dividers:     dividers,
 		CenterLines:  centerLines,
@@ -211,25 +223,25 @@ type marginStemTick struct {
 }
 
 type marginStemNode struct {
-	XStr        string
-	DotYStr     string
-	StemY2Str   string
-	LabelYStr   string
-	YearLabel   string
-	ShowYear    bool
-	IsWinA      bool
-	IsWinB      bool
-	IsPlayoff   bool
-	Tooltip     string
+	XStr      string
+	DotYStr   string
+	StemY2Str string
+	LabelYStr string
+	YearLabel string
+	ShowYear  bool
+	IsWinA    bool
+	IsWinB    bool
+	IsPlayoff bool
+	Tooltip   string
 }
 
 type marginStemChartView struct {
-	ViewBox   string
-	MidYStr   string
-	LeftPad   string
-	RightX    string
-	Ticks     []marginStemTick
-	Nodes     []marginStemNode
+	ViewBox string
+	MidYStr string
+	LeftPad string
+	RightX  string
+	Ticks   []marginStemTick
+	Nodes   []marginStemNode
 }
 
 func buildMarginStemChart(comp appstats.RivalryComparison) marginStemChartView {
@@ -238,19 +250,22 @@ func buildMarginStemChart(comp appstats.RivalryComparison) marginStemChartView {
 	}
 
 	const (
-		leftPad  = 44.0
-		rightPad = 24.0
-		topPad   = 26.0
-		halfH    = 78.0
-		botPad   = 30.0
+		leftPad    = 44.0
+		rightPad   = 24.0
+		topPad     = 26.0
+		halfH      = 78.0
+		botPad     = 30.0
+		minYearGap = 44.0
 	)
 	n := len(comp.Meetings)
-	stepX := 36.0
-	if n > 1 && n*36 < 620 {
-		stepX = 620.0 / float64(n)
+	minPlotW := 620.0
+	stepX := 44.0
+	if n > 1 && float64(n)*stepX > minPlotW {
+		minPlotW = float64(n) * stepX
+	} else if n > 0 {
+		stepX = minPlotW / float64(n)
 	}
-	plotW := math.Max(260, float64(n)*stepX)
-	vw := leftPad + plotW + rightPad
+	vw := leftPad + minPlotW + rightPad
 	midY := topPad + halfH
 	vh := midY + halfH + botPad
 
@@ -273,19 +288,30 @@ func buildMarginStemChart(comp appstats.RivalryComparison) marginStemChartView {
 	scale := (halfH - 8) / domain
 
 	ticks := []marginStemTick{
-		{YStr: fmt.Sprintf("%.1f", midY-domain*scale), Label: fmt.Sprintf("+%g", domain)},
+		{YStr: fmt.Sprintf("%.1f", midY-domain*scale), Label: fmt.Sprintf("%g", domain)},
 		{YStr: fmt.Sprintf("%.1f", midY), Label: "0"},
-		{YStr: fmt.Sprintf("%.1f", midY+domain*scale), Label: fmt.Sprintf("-%g", domain)},
+		{YStr: fmt.Sprintf("%.1f", midY+domain*scale), Label: fmt.Sprintf("%g", domain)},
 	}
 
 	nodes := make([]marginStemNode, 0, n)
 	lastYear := -1
+	lastYearX := -1e9
 	for i, m := range comp.Meetings {
 		x := leftPad + (float64(i)+0.5)*stepX
+		if n <= 4 {
+			groupW := float64(n) * 90.0
+			groupStart := leftPad + (minPlotW-groupW)/2.0
+			x = groupStart + (float64(i)+0.5)*90.0
+		}
 		margin := m.Margin.Float64()
 		dotY := midY - margin*scale
-		showYear := m.Year != lastYear
-		lastYear = m.Year
+		showYear := m.Year != lastYear && (x-lastYearX) >= minYearGap
+		if showYear {
+			lastYear = m.Year
+			lastYearX = x
+		} else if m.Year != lastYear {
+			lastYear = m.Year
+		}
 		tag := "Reg"
 		if m.IsPlayoff {
 			tag = "Playoffs"
@@ -332,12 +358,12 @@ type taleOfTapeRow struct {
 
 func buildTaleOfTapeRows(comp appstats.RivalryComparison) []taleOfTapeRow {
 	makeRow := func(label string, valA, valB float64, textA, textB string) taleOfTapeRow {
-		const half = 120.0
+		const trackW = 116.0
 		maxVal := math.Max(math.Abs(valA), math.Abs(valB))
 		wA, wB := 0.0, 0.0
 		if maxVal > 0 {
-			wA = (math.Max(0, valA) / maxVal) * (half - 4)
-			wB = (math.Max(0, valB) / maxVal) * (half - 4)
+			wA = (math.Max(0, valA) / maxVal) * trackW
+			wB = (math.Max(0, valB) / maxVal) * trackW
 		}
 		return taleOfTapeRow{
 			Label:   label,
@@ -345,7 +371,7 @@ func buildTaleOfTapeRows(comp appstats.RivalryComparison) []taleOfTapeRow {
 			TextB:   textB,
 			LeadA:   valA > valB+1e-6,
 			LeadB:   valB > valA+1e-6,
-			BarAX:   fmt.Sprintf("%.1f", half-wA),
+			BarAX:   fmt.Sprintf("%.1f", trackW-wA),
 			BarAW:   fmt.Sprintf("%.1f", wA),
 			BarBW:   fmt.Sprintf("%.1f", wB),
 			ViewBox: "0 0 240 12",
