@@ -95,18 +95,19 @@ type RivalryHighlight struct {
 }
 
 type HeadToHeadGame struct {
-	Year        int
-	Week        int
-	IsPlayoff   bool
-	MatchupType string
-	OwnerA      string
-	OwnerB      string
-	TeamA       string
-	TeamB       string
-	ScoreA      Points
-	ScoreB      Points
-	Margin      Points
-	Winner      string
+	Year           int
+	Week           int
+	IsPlayoff      bool
+	IsChampionship bool
+	MatchupType    string
+	OwnerA         string
+	OwnerB         string
+	TeamA          string
+	TeamB          string
+	ScoreA         Points
+	ScoreB         Points
+	Margin         Points
+	Winner         string
 }
 
 type RivalryComparison struct {
@@ -118,6 +119,8 @@ type RivalryComparison struct {
 	Ties          int
 	PlayoffWinsA  int
 	PlayoffWinsB  int
+	ChampWinsA    int
+	ChampWinsB    int
 	PointsForA    Points
 	PointsForB    Points
 	AvgScoreA     float64
@@ -153,11 +156,12 @@ func (p PageData) BuildRivalryComparison(rawA, rawB string) (RivalryComparison, 
 			m = g
 		case g.OwnerA == profB.Owner && g.OwnerB == profA.Owner:
 			m = HeadToHeadGame{
-				Year:        g.Year,
-				Week:        g.Week,
-				IsPlayoff:   g.IsPlayoff,
-				MatchupType: g.MatchupType,
-				OwnerA:      profA.Owner,
+				Year:           g.Year,
+				Week:           g.Week,
+				IsPlayoff:      g.IsPlayoff,
+				IsChampionship: g.IsChampionship,
+				MatchupType:    g.MatchupType,
+				OwnerA:         profA.Owner,
 				OwnerB:      profB.Owner,
 				TeamA:       g.TeamB,
 				TeamB:       g.TeamA,
@@ -198,6 +202,9 @@ func (p PageData) BuildRivalryComparison(rawA, rawB string) (RivalryComparison, 
 			if m.IsPlayoff {
 				comp.PlayoffWinsA++
 			}
+			if m.IsChampionship {
+				comp.ChampWinsA++
+			}
 			if comp.BiggestWinA == nil || m.Margin > comp.BiggestWinA.Margin {
 				c := *m
 				comp.BiggestWinA = &c
@@ -212,6 +219,9 @@ func (p PageData) BuildRivalryComparison(rawA, rawB string) (RivalryComparison, 
 			comp.WinsB++
 			if m.IsPlayoff {
 				comp.PlayoffWinsB++
+			}
+			if m.IsChampionship {
+				comp.ChampWinsB++
 			}
 			if comp.BiggestWinB == nil || (-m.Margin) > (-comp.BiggestWinB.Margin) {
 				c := *m
@@ -927,10 +937,11 @@ func BuildPageDataFromSeasons(seasons []SeasonInput, ownerAliases map[string]str
 							winner = awayOwnerKey
 						}
 						h2hGames = append(h2hGames, HeadToHeadGame{
-							Year:        season.Year,
-							Week:        matchup.Week,
-							IsPlayoff:   matchup.IsPlayoff,
-							MatchupType: matchup.MatchupType,
+							Year:           season.Year,
+							Week:           matchup.Week,
+							IsPlayoff:      matchup.IsPlayoff,
+							IsChampionship: matchup.IsChampionship,
+							MatchupType:    matchup.MatchupType,
 							OwnerA:      homeOwnerKey,
 							OwnerB:      awayOwnerKey,
 							TeamA:       matchup.HomeTeamName,

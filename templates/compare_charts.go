@@ -24,38 +24,60 @@ func compareOwnersURL(ownerA, ownerB string) string {
 }
 
 type tugBarSegment struct {
-	XStr       string
-	WStr       string
-	Label      string
-	LabelXStr  string
-	ShowLabel  bool
-	RectClass  string
-	LabelClass string
-	Tooltip    string
+	XStr        string
+	WStr        string
+	Label       string
+	LabelXStr   string
+	ShowLabel   bool
+	RectClass   string
+	LabelClass  string
+	AccentClass string
+	Tooltip     string
+	ShowCrown   bool
+	CrownCount  int
+	CrownXStr   string
 }
 
 type tugBarView struct {
 	ViewBox      string
 	Segments     []tugBarSegment
 	Dividers     []string
+	CenterLines  []string
+	SideAXStr    string
+	SideAWStr    string
+	SideBXStr    string
+	SideBWStr    string
 	HasPlayoffs  bool
+	HasChamps    bool
 	PlayoffLabel string
+	ChampLabel   string
 }
 
-func buildSeriesTugBar(ownerA, ownerB string, winsA, playoffWinsA, ties, winsB, playoffWinsB int) tugBarView {
-	const vw = 640.0
+func buildSeriesTugBar(ownerA, ownerB string, winsA, playoffWinsA, champWinsA, ties, winsB, playoffWinsB, champWinsB int) tugBarView {
+	const (
+		vw       = 640.0
+		sideGap  = 6.0
+		barTop   = 14.0
+	)
+	_ = barTop
 	if playoffWinsA > winsA {
 		playoffWinsA = winsA
 	}
 	if playoffWinsB > winsB {
 		playoffWinsB = winsB
 	}
+	if champWinsA > playoffWinsA {
+		champWinsA = playoffWinsA
+	}
+	if champWinsB > playoffWinsB {
+		champWinsB = playoffWinsB
+	}
 	regA := winsA - playoffWinsA
 	regB := winsB - playoffWinsB
 	total := winsA + ties + winsB
 	if total <= 0 {
 		return tugBarView{
-			ViewBox: "0 0 640 24",
+			ViewBox: "0 0 640 44",
 			Segments: []tugBarSegment{{
 				XStr:      "0",
 				WStr:      "640",
@@ -65,34 +87,64 @@ func buildSeriesTugBar(ownerA, ownerB string, winsA, playoffWinsA, ties, winsB, 
 		}
 	}
 
+	// Reserve clean gaps around the Owner A | Owner B boundary (and Ties if present).
+	numGaps := 0
+	if winsA > 0 && (ties > 0 || winsB > 0) {
+		numGaps++
+	}
+	if ties > 0 && winsB > 0 {
+		numGaps++
+	}
+	availW := vw - float64(numGaps)*sideGap
+
 	type rawSeg struct {
 		count      int
 		fullSuffix string
 		rectClass  string
 		labelClass string
+		accent     string
 		tooltip    string
+		champCount int
+		group      int // 0=A, 1=tie, 2=B
 	}
 	specs := []rawSeg{
-		{regA, " reg", "tug-seg-a", "tug-label-dark", fmt.Sprintf("%s: %d regular-season win(s)", ownerA, regA)},
-		{playoffWinsA, " PO", "tug-seg-po", "tug-label-po", fmt.Sprintf("%s: %d playoff win(s)", ownerA, playoffWinsA)},
-		{ties, " tie", "tug-seg-tie", "tug-label-dark", fmt.Sprintf("%d tied meeting(s)", ties)},
-		{playoffWinsB, " PO", "tug-seg-po", "tug-label-po", fmt.Sprintf("%s: %d playoff win(s)", ownerB, playoffWinsB)},
-		{regB, " reg", "tug-seg-b", "tug-label-dark", fmt.Sprintf("%s: %d regular-season win(s)", ownerB, regB)},
+		{regA, " reg", "tug-seg-a", "tug-label-dark", "", fmt.Sprintf("%s: %d regular-season win(s)", ownerA, regA), 0, 0},
+		{playoffWinsA, " PO", "tug-seg-po", "tug-label-po", "tug-accent-a", fmt.Sprintf("%s: %d playoff win(s) (%d championship)", ownerA, playoffWinsA, champWinsA), champWinsA, 0},
+		{ties, " tie", "tug-seg-tie", "tug-label-dark", "", fmt.Sprintf("%d tied meeting(s)", ties), 0, 1},
+		{playoffWinsB, " PO", "tug-seg-po", "tug-label-po", "tug-accent-b", fmt.Sprintf("%s: %d playoff win(s) (%d championship)", ownerB, playoffWinsB, champWinsB), champWinsB, 2},
+		{regB, " reg", "tug-seg-b", "tug-label-dark", "", fmt.Sprintf("%s: %d regular-season win(s)", ownerB, regB), 0, 2},
 	}
 
 	segs := make([]tugBarSegment, 0, len(specs))
 	dividers := make([]string, 0, 4)
-	x := 0.0
+	centerLines := make([]string, 0, 2)
+	var (
+		x         float64
+		prevGroup = -1
+		sideAEnd  float64
+		sideBStart = -1.0
+	)
 	for _, s := range specs {
 		if s.count <= 0 {
 			continue
 		}
-		if len(segs) > 0 {
-			dividers = append(dividers, fmt.Sprintf("%.1f", x))
+		if prevGroup != -1 {
+			if s.group != prevGroup {
+				centerLines = append(centerLines, fmt.Sprintf("%.1f", x+sideGap/2))
+				x += sideGap
+			} else {
+				dividers = append(dividers, fmt.Sprintf("%.1f", x))
+			}
 		}
-		w := (float64(s.count) / float64(total)) * vw
+		w := (float64(s.count) / float64(total)) * availW
 		if x+w > vw {
 			w = vw - x
+		}
+		if s.group == 0 {
+			sideAEnd = x + w
+		}
+		if s.group == 2 && sideBStart < 0 {
+			sideBStart = x
 		}
 		label := ""
 		show := false
@@ -104,30 +156,52 @@ func buildSeriesTugBar(ownerA, ownerB string, winsA, playoffWinsA, ties, winsB, 
 			show = true
 		}
 		segs = append(segs, tugBarSegment{
-			XStr:       fmt.Sprintf("%.1f", x),
-			WStr:       fmt.Sprintf("%.1f", w),
-			Label:      label,
-			LabelXStr:  fmt.Sprintf("%.1f", x+w/2),
-			ShowLabel:  show,
-			RectClass:  s.rectClass,
-			LabelClass: s.labelClass,
-			Tooltip:    s.tooltip,
+			XStr:        fmt.Sprintf("%.1f", x),
+			WStr:        fmt.Sprintf("%.1f", w),
+			Label:       label,
+			LabelXStr:   fmt.Sprintf("%.1f", x+w/2),
+			ShowLabel:   show,
+			RectClass:   s.rectClass,
+			LabelClass:  s.labelClass,
+			AccentClass: s.accent,
+			Tooltip:     s.tooltip,
+			ShowCrown:   s.champCount > 0,
+			CrownCount:  s.champCount,
+			CrownXStr:   fmt.Sprintf("%.1f", x+w/2),
 		})
 		x += w
+		prevGroup = s.group
 	}
 
 	hasPO := playoffWinsA > 0 || playoffWinsB > 0
+	hasChamps := champWinsA > 0 || champWinsB > 0
 	poLabel := ""
 	if hasPO {
 		poLabel = fmt.Sprintf("Playoff wins (%s %d–%d %s)", ownerA, playoffWinsA, playoffWinsB, ownerB)
 	}
+	champLabel := ""
+	if hasChamps {
+		champLabel = fmt.Sprintf("Championship (%s %d–%d %s)", ownerA, champWinsA, champWinsB, ownerB)
+	}
+
+	sideBW := 0.0
+	if sideBStart >= 0 {
+		sideBW = vw - sideBStart
+	}
 
 	return tugBarView{
-		ViewBox:      "0 0 640 24",
+		ViewBox:      "0 0 640 46",
 		Segments:     segs,
 		Dividers:     dividers,
+		CenterLines:  centerLines,
+		SideAXStr:    "0",
+		SideAWStr:    fmt.Sprintf("%.1f", sideAEnd),
+		SideBXStr:    fmt.Sprintf("%.1f", math.Max(0, sideBStart)),
+		SideBWStr:    fmt.Sprintf("%.1f", math.Max(0, sideBW)),
 		HasPlayoffs:  hasPO,
+		HasChamps:    hasChamps,
 		PlayoffLabel: poLabel,
+		ChampLabel:   champLabel,
 	}
 }
 

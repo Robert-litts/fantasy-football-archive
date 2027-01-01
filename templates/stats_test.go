@@ -166,7 +166,7 @@ func TestOwnerCompareTemplateRendersChartsAndMeetingLogWithoutInlineStyles(t *te
 			},
 			Matchups: []appstats.MatchupInput{
 				{Week: 1, HomePresent: true, AwayPresent: true, HomeOwner: "Alice", HomeTeamName: "Aces", HomeScore: mustTemplatePoints(t, "130"), AwayOwner: "Bob", AwayTeamName: "Bears", AwayScore: mustTemplatePoints(t, "105")},
-				{Week: 16, HomePresent: true, AwayPresent: true, HomeOwner: "Bob", HomeTeamName: "Bears", HomeScore: mustTemplatePoints(t, "122"), AwayOwner: "Alice", AwayTeamName: "Aces", AwayScore: mustTemplatePoints(t, "120"), IsPlayoff: true, MatchupType: "WINNERS_BRACKET"},
+				{Week: 16, HomePresent: true, AwayPresent: true, HomeOwner: "Bob", HomeTeamName: "Bears", HomeScore: mustTemplatePoints(t, "122"), AwayOwner: "Alice", AwayTeamName: "Aces", AwayScore: mustTemplatePoints(t, "120"), IsPlayoff: true, IsChampionship: true, ChampionshipWinner: appstats.MatchupWinnerHome, MatchupType: "WINNERS_BRACKET"},
 			},
 		},
 	}, nil)
@@ -184,7 +184,10 @@ func TestOwnerCompareTemplateRendersChartsAndMeetingLogWithoutInlineStyles(t *te
 		"Alice vs. Bob",
 		"compare-tug-svg",
 		"tug-seg-po",
+		"tug-center-split",
+		"tug-crown-icon",
 		"Playoff wins (Alice 0–1 Bob)",
+		"Championship (Alice 0–1 Bob)",
 		"stem-playoff-ring",
 		"Tale of the tape",
 		"All meetings (2)",

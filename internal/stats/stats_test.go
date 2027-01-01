@@ -1150,7 +1150,7 @@ func TestBuildRivalryComparisonNormalizesPerspectiveAndTracksPlayoffsAndStreaks(
 			Matchups: []MatchupInput{
 				{Week: 2, HomePresent: true, AwayPresent: true, HomeOwner: "Alice", HomeTeamName: "Aces", HomeScore: PointsFromWhole(120), AwayOwner: "Bob", AwayTeamName: "Bears", AwayScore: PointsFromWhole(100)},
 				{Week: 10, HomePresent: true, AwayPresent: true, HomeOwner: "Bob", HomeTeamName: "Bears", HomeScore: PointsFromWhole(140), AwayOwner: "Alice", AwayTeamName: "Aces", AwayScore: PointsFromWhole(110)},
-				{Week: 16, HomePresent: true, AwayPresent: true, HomeOwner: "Alice", HomeTeamName: "Aces", HomeScore: PointsFromWhole(130), AwayOwner: "Bob", AwayTeamName: "Bears", AwayScore: PointsFromWhole(128), IsPlayoff: true, MatchupType: "WINNERS_BRACKET"},
+				{Week: 16, HomePresent: true, AwayPresent: true, HomeOwner: "Alice", HomeTeamName: "Aces", HomeScore: PointsFromWhole(130), AwayOwner: "Bob", AwayTeamName: "Bears", AwayScore: PointsFromWhole(128), IsPlayoff: true, IsChampionship: true, ChampionshipWinner: MatchupWinnerHome, MatchupType: "WINNERS_BRACKET"},
 				// Consolation game excluded from H2H
 				{Week: 17, HomePresent: true, AwayPresent: true, HomeOwner: "Bob", HomeTeamName: "Bears", HomeScore: PointsFromWhole(150), AwayOwner: "Alice", AwayTeamName: "Aces", AwayScore: PointsFromWhole(90), IsPlayoff: true, MatchupType: "LOSERS_BRACKET"},
 			},
@@ -1161,7 +1161,7 @@ func TestBuildRivalryComparisonNormalizesPerspectiveAndTracksPlayoffsAndStreaks(
 	if !ok {
 		t.Fatal("expected valid comparison for Bob vs Alice")
 	}
-	if comp.Games != 3 || comp.WinsA != 1 || comp.WinsB != 2 || comp.PlayoffWinsB != 1 {
+	if comp.Games != 3 || comp.WinsA != 1 || comp.WinsB != 2 || comp.PlayoffWinsB != 1 || comp.ChampWinsB != 1 {
 		t.Fatalf("unexpected series totals: %+v", comp)
 	}
 	if comp.CurrentStreak != "Alice W1" {

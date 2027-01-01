@@ -73,7 +73,7 @@ templ OwnerCompare(comp appstats.RivalryComparison, hasComp bool, selectedA stri
 			</form>
 
 			if hasComp && comp.Games > 0 {
-				{{ tug := buildSeriesTugBar(comp.OwnerA, comp.OwnerB, comp.WinsA, comp.PlayoffWinsA, comp.Ties, comp.WinsB, comp.PlayoffWinsB) }}
+				{{ tug := buildSeriesTugBar(comp.OwnerA, comp.OwnerB, comp.WinsA, comp.PlayoffWinsA, comp.ChampWinsA, comp.Ties, comp.WinsB, comp.PlayoffWinsB, comp.ChampWinsB) }}
 				<div class="compare-tug-wrap">
 					<div class="compare-tug-scoreline">
 						<div class="compare-side is-a">
@@ -92,18 +92,39 @@ templ OwnerCompare(comp appstats.RivalryComparison, hasComp bool, selectedA stri
 							@OwnerProfileLink(comp.OwnerB, "archive-link text-sm font-bold")
 						</div>
 					</div>
-					<svg class="compare-tug-svg" viewBox={ tug.ViewBox } role="img" aria-label={ comp.OwnerA + " " + strconv.Itoa(comp.WinsA) + " wins (" + strconv.Itoa(comp.PlayoffWinsA) + " playoff), " + comp.OwnerB + " " + strconv.Itoa(comp.WinsB) + " wins (" + strconv.Itoa(comp.PlayoffWinsB) + " playoff)" }>
+					<svg class="compare-tug-svg" viewBox={ tug.ViewBox } role="img" aria-label={ comp.OwnerA + " " + strconv.Itoa(comp.WinsA) + " wins (" + strconv.Itoa(comp.PlayoffWinsA) + " playoff, " + strconv.Itoa(comp.ChampWinsA) + " championship), " + comp.OwnerB + " " + strconv.Itoa(comp.WinsB) + " wins (" + strconv.Itoa(comp.PlayoffWinsB) + " playoff, " + strconv.Itoa(comp.ChampWinsB) + " championship)" }>
 						for _, seg := range tug.Segments {
 							<g>
 								<title>{ seg.Tooltip }</title>
-								<rect class={ seg.RectClass } x={ seg.XStr } y="0" width={ seg.WStr } height="24"></rect>
+								if seg.ShowCrown {
+									<text class="tug-crown-icon" x={ seg.CrownXStr } y="10" text-anchor="middle" aria-hidden="true">
+										if seg.CrownCount > 1 {
+											♛×{ strconv.Itoa(seg.CrownCount) }
+										} else {
+											♛
+										}
+									</text>
+								}
+								<rect class={ seg.RectClass } x={ seg.XStr } y="14" width={ seg.WStr } height="24"></rect>
+								if seg.AccentClass != "" {
+									<rect class={ seg.AccentClass } x={ seg.XStr } y="35" width={ seg.WStr } height="3"></rect>
+								}
 								if seg.ShowLabel {
-									<text class={ seg.LabelClass } x={ seg.LabelXStr } y="16" text-anchor="middle">{ seg.Label }</text>
+									<text class={ seg.LabelClass } x={ seg.LabelXStr } y="30" text-anchor="middle">{ seg.Label }</text>
 								}
 							</g>
 						}
 						for _, dx := range tug.Dividers {
-							<line class="tug-divider" x1={ dx } y1="0" x2={ dx } y2="24" aria-hidden="true"></line>
+							<line class="tug-divider" x1={ dx } y1="14" x2={ dx } y2="38" aria-hidden="true"></line>
+						}
+						for _, cx := range tug.CenterLines {
+							<line class="tug-center-split" x1={ cx } y1="8" x2={ cx } y2="44" aria-hidden="true"></line>
+						}
+						if comp.WinsA > 0 {
+							<rect class="tug-accent-a" x={ tug.SideAXStr } y="41" width={ tug.SideAWStr } height="2.5" rx="1"></rect>
+						}
+						if comp.WinsB > 0 {
+							<rect class="tug-accent-b" x={ tug.SideBXStr } y="41" width={ tug.SideBWStr } height="2.5" rx="1"></rect>
 						}
 					</svg>
 					<div class="compare-tug-legend" aria-hidden="true">
@@ -115,6 +136,12 @@ templ OwnerCompare(comp appstats.RivalryComparison, hasComp bool, selectedA stri
 							<span class="enamel-chart-legend-item">
 								<span class="enamel-chart-swatch is-po-gold"></span>
 								<span>{ tug.PlayoffLabel }</span>
+							</span>
+						}
+						if tug.HasChamps {
+							<span class="enamel-chart-legend-item">
+								<span class="tug-crown-legend">♛</span>
+								<span>{ tug.ChampLabel }</span>
 							</span>
 						}
 						if comp.Ties > 0 {
