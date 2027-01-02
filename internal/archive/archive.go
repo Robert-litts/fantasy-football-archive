@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sort"
 	"strconv"
 	"strings"
@@ -173,6 +174,7 @@ type Service struct {
 	mainSleeperLeagueID string
 
 	mu         sync.Mutex
+	logger     *slog.Logger
 	cacheTTL   time.Duration
 	now        func() time.Time
 	fullCache  summaryCacheSlot
@@ -201,6 +203,15 @@ func (s *Service) SetBoxScoreSources(espnTeams ESPNTeamLister, sleeperMatchups S
 	s.sleeperBrackets = sleeperBrackets
 	s.fullCache = summaryCacheSlot{}
 	s.canonCache = summaryCacheSlot{}
+	s.mu.Unlock()
+}
+
+func (s *Service) SetLogger(logger *slog.Logger) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.logger = logger
 	s.mu.Unlock()
 }
 
@@ -399,6 +410,12 @@ func (s *Service) listLeagueSummaries(ctx context.Context, canonicalOnly bool) (
 	} else {
 		sleeperLeagues, err = s.sleeper.ListLeagueReports(ctx)
 		if err != nil {
+			s.mu.Lock()
+			logger := s.logger
+			s.mu.Unlock()
+			if logger != nil {
+				logger.Warn("sleeper archive league reports unavailable", "error", err)
+			}
 			result.SleeperMessage = "Sleeper archive database is temporarily unavailable"
 			sleeperLeagues = nil
 		} else {
@@ -761,7 +778,16 @@ func (s *Service) enrichSleeperSummary(ctx context.Context, summary *LeagueSumma
 		return
 	}
 	matchups, err := s.sleeperMatchups.ListMatchupsByLeague(ctx, leagueID)
-	if err != nil || len(matchups) == 0 {
+	if err != nil {
+		s.mu.Lock()
+		logger := s.logger
+		s.mu.Unlock()
+		if logger != nil {
+			logger.Warn("sleeper archive matchups unavailable for season summary", "league_id", leagueID, "error", err)
+		}
+		return
+	}
+	if len(matchups) == 0 {
 		return
 	}
 	if week, champScore, runnerScore, ok := findSleeperChampionshipScore(matchups, champRosterID, runnerRosterID); ok {

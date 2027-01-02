@@ -1328,3 +1328,13 @@ func TestInProgressHygienePrunesDroppedPlayersStaleMatchupIDsAndBoundsFutureWeek
 		t.Fatal("expected active matchup_id=1 retained for week 5")
 	}
 }
+
+func TestSchemaChecksRejectNilDB(t *testing.T) {
+	ctx := context.Background()
+	if _, err := HasSyncRunsSchema(ctx, nil); err == nil {
+		t.Fatal("HasSyncRunsSchema(nil) = nil, want error")
+	}
+	if _, err := HasMatchupPlayerScoresSchema(ctx, nil); err == nil {
+		t.Fatal("HasMatchupPlayerScoresSchema(nil) = nil, want error")
+	}
+}

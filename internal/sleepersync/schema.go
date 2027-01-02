@@ -43,12 +43,55 @@ ALTER TABLE rosters
     ADD COLUMN IF NOT EXISTS points numeric(12,2);
 `
 
+// HasSyncRunsSchema reports whether sleeper_sync_runs exists in the current search_path.
+// It uses read-only catalog inspection so non-owner roles can safely verify schema presence.
+func HasSyncRunsSchema(ctx context.Context, db *sql.DB) (bool, error) {
+	if db == nil {
+		return false, fmt.Errorf("database is not configured")
+	}
+	var exists bool
+	if err := db.QueryRowContext(ctx, `SELECT to_regclass('sleeper_sync_runs') IS NOT NULL`).Scan(&exists); err != nil {
+		return false, fmt.Errorf("check sleeper_sync_runs schema: %w", err)
+	}
+	return exists, nil
+}
+
+// HasMatchupPlayerScoresSchema reports whether all migration 00005 columns exist on
+// matchups and rosters in the current search_path.
+func HasMatchupPlayerScoresSchema(ctx context.Context, db *sql.DB) (bool, error) {
+	if db == nil {
+		return false, fmt.Errorf("database is not configured")
+	}
+	var count int
+	err := db.QueryRowContext(ctx, `
+SELECT count(*)
+FROM pg_catalog.pg_attribute a
+WHERE a.attnum > 0
+  AND NOT a.attisdropped
+  AND (
+      (a.attrelid = to_regclass('matchups') AND a.attname IN ('starters_points', 'players_points'))
+      OR (a.attrelid = to_regclass('rosters') AND a.attname = 'points')
+  )
+`).Scan(&count)
+	if err != nil {
+		return false, fmt.Errorf("check matchup player scores schema: %w", err)
+	}
+	return count == 3, nil
+}
+
 func EnsureSyncRunsSchema(ctx context.Context, db *sql.DB) error {
 	if db == nil {
 		return fmt.Errorf("database is not configured")
 	}
+	exists, err := HasSyncRunsSchema(ctx, db)
+	if err != nil {
+		return err
+	}
+	if exists {
+		return nil
+	}
 	if _, err := db.ExecContext(ctx, syncRunsSchemaDDL); err != nil {
-		return fmt.Errorf("ensure sleeper_sync_runs schema: %w", err)
+		return fmt.Errorf("ensure sleeper_sync_runs schema (apply db/sleeper_migrations/00004_sync_runs.sql as database owner): %w", err)
 	}
 	return nil
 }
@@ -57,8 +100,15 @@ func EnsureMatchupPlayerScoresSchema(ctx context.Context, db *sql.DB) error {
 	if db == nil {
 		return fmt.Errorf("database is not configured")
 	}
+	ready, err := HasMatchupPlayerScoresSchema(ctx, db)
+	if err != nil {
+		return err
+	}
+	if ready {
+		return nil
+	}
 	if _, err := db.ExecContext(ctx, matchupPlayerScoresSchemaDDL); err != nil {
-		return fmt.Errorf("ensure matchup player scores schema: %w", err)
+		return fmt.Errorf("ensure matchup player scores schema (apply db/sleeper_migrations/00005_matchup_player_scores.sql as table owner): %w", err)
 	}
 	return nil
 }
