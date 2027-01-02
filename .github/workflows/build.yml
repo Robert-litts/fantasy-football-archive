@@ -218,6 +218,7 @@ jobs:
             FULL_ENV="api.env.full.$$"
             NEW_ENV="api.env.new.$$"
             NEW_BACKUP_ENV="backup.env.new.$$"
+            MIGRATE_ENV="migrate.env.$$"
             HAD_PREV_ENV=false
             ENV_SWAPPED=false
             HAD_PREV_BACKUP_ENV=false
@@ -252,7 +253,7 @@ jobs:
             rollback_on_failure() {
               status=$?
               trap - EXIT
-              rm -f "$FULL_ENV" "$NEW_ENV" "$NEW_BACKUP_ENV"
+              rm -f "$FULL_ENV" "$NEW_ENV" "$NEW_BACKUP_ENV" "$MIGRATE_ENV"
               if [ "$status" -eq 0 ]; then
                 exit 0
               fi
@@ -328,9 +329,12 @@ jobs:
             chmod 600 "$FULL_ENV"
             test -s "$FULL_ENV"
 
-            grep -Ev '^[[:space:]]*BACKUP_' "$FULL_ENV" > "$NEW_ENV" || true
+            grep -Ev '^[[:space:]]*(BACKUP_|SLEEPER_MIGRATE_DATABASE_URL=)' "$FULL_ENV" > "$NEW_ENV" || true
             chmod 600 "$NEW_ENV"
             test -s "$NEW_ENV"
+
+            grep -E '^[[:space:]]*SLEEPER_MIGRATE_DATABASE_URL=' "$FULL_ENV" > "$MIGRATE_ENV" || true
+            chmod 600 "$MIGRATE_ENV"
 
             printf '# Managed by GitHub Actions from 1Password Environment - do not edit manually\n' > "$NEW_BACKUP_ENV"
             grep -E '^[[:space:]]*(BACKUP_|ESPN_DATABASE_URL=|DB_URL=|SLEEPER_DATABASE_URL=|OWNER_IDENTITIES_FILE=)' "$FULL_ENV" >> "$NEW_BACKUP_ENV" || true
@@ -374,6 +378,35 @@ jobs:
               echo "failed to pull $API_IMAGE" >&2
               exit 1
             fi
+
+            MIGRATE_LINE="$(head -n 1 "$MIGRATE_ENV" || true)"
+            MIGRATE_LINE="${MIGRATE_LINE%$'\r'}"
+            MIGRATE_URL=""
+            if [ -n "$MIGRATE_LINE" ]; then
+              MIGRATE_URL="${MIGRATE_LINE#*=}"
+              if [ "${#MIGRATE_URL}" -ge 2 ]; then
+                first_char="${MIGRATE_URL:0:1}"
+                last_char="${MIGRATE_URL: -1}"
+                if { [ "$first_char" = '"' ] && [ "$last_char" = '"' ]; } || \
+                   { [ "$first_char" = "'" ] && [ "$last_char" = "'" ]; }; then
+                  MIGRATE_URL="${MIGRATE_URL:1:${#MIGRATE_URL}-2}"
+                fi
+              fi
+            fi
+            if [ -n "$MIGRATE_URL" ]; then
+              echo "running Sleeper schema migrations with /sleeper-migrate"
+              (
+                export SLEEPER_MIGRATE_DATABASE_URL="$MIGRATE_URL"
+                API_IMAGE="$API_IMAGE" BACKUP_IMAGE="$BACKUP_IMAGE" \
+                  docker compose run --rm --no-deps --entrypoint /sleeper-migrate \
+                  -e SLEEPER_MIGRATE_DATABASE_URL \
+                  api
+              )
+              unset MIGRATE_LINE MIGRATE_URL
+            else
+              echo "WARNING: SLEEPER_MIGRATE_DATABASE_URL not set in 1Password Environment; skipping automatic Sleeper schema migrations" >&2
+            fi
+            rm -f "$MIGRATE_ENV"
 
             EXPECTED_IMAGE_ID=$(docker image inspect --format '{{.Id}}' "$API_IMAGE")
             DEPLOY_STARTED=true
@@ -446,7 +479,7 @@ jobs:
               DEPLOYED_BACKUP_INFO=$(docker inspect --format 'db-backup image={{.Config.Image}} id={{.Image}} status={{.State.Status}}' "$NEW_BACKUP_CONTAINER")
             fi
 
-            rm -f api.env.rollback backup.env.rollback "$FULL_ENV" "$NEW_ENV" "$NEW_BACKUP_ENV"
+            rm -f api.env.rollback backup.env.rollback "$FULL_ENV" "$NEW_ENV" "$NEW_BACKUP_ENV" "$MIGRATE_ENV"
             DEPLOY_STARTED=false
             BACKUP_DEPLOY_STARTED=false
             ENV_SWAPPED=false

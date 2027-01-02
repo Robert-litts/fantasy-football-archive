@@ -20,7 +20,7 @@ COPY . .
 RUN make assets/install
 ARG VERSION=development
 RUN test -s internal/static/js/app.js && test -s internal/static/js/htmx.min.js
-RUN make build/api VERSION=${VERSION}
+RUN make build/api VERSION=${VERSION} && make build/sleeper-migrate
 
 # Final stage
 FROM scratch
@@ -28,8 +28,9 @@ FROM scratch
 # Copy SSL certificates for HTTPS support
 COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 
-# Copy the binary from builder (with embedded static files)
+# Copy the binaries from builder (with embedded static files and migrations)
 COPY --from=builder /app/bin/api /api
+COPY --from=builder /app/bin/sleeper-migrate /sleeper-migrate
 
 # Command to run
 ENTRYPOINT ["/api"]

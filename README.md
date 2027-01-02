@@ -224,11 +224,29 @@ MODE=report make run/sleeper-sync
 `sleeper_sync_runs` tracking table used by incremental sync and run history.
 `db/sleeper_migrations/00005_matchup_player_scores.sql` adds
 `matchups.starters_points`, `matchups.players_points`, and nullable
-`rosters.points` for per-player weekly scores. When `SLEEPER_SYNC_ENABLED=true`,
-startup ensures these columns exist idempotently and incremental sync
+`rosters.points` for per-player weekly scores. During production deploys,
+`.github/workflows/build.yml` runs the embedded `/sleeper-migrate` binary
+against `SLEEPER_MIGRATE_DATABASE_URL` before starting the new `api` container
+(and strips `SLEEPER_MIGRATE_DATABASE_URL` out of `api.env` and `backup.env`).
+When `SLEEPER_SYNC_ENABLED=true`, startup verifies schema presence with
+read-only catalog checks (safe for non-owner sync roles) and incremental sync
 automatically backfills completed seasons whose weekly roster entries have no
-scores yet (or run `make migrate/sleeper/up` and
-`MODE=sync make run/sleeper-sync` manually).
+scores yet.
+
+If `SLEEPER_MIGRATE_DATABASE_URL` owns future migration tables while the API
+and sync workers use least-privilege roles, grant default privileges once on
+the Sleeper database so newly created tables/sequences remain accessible:
+
+```sql
+ALTER DEFAULT PRIVILEGES FOR ROLE <migrate_owner_role> IN SCHEMA public
+  GRANT SELECT ON TABLES TO <readonly_app_role>;
+ALTER DEFAULT PRIVILEGES FOR ROLE <migrate_owner_role> IN SCHEMA public
+  GRANT SELECT ON SEQUENCES TO <readonly_app_role>;
+ALTER DEFAULT PRIVILEGES FOR ROLE <migrate_owner_role> IN SCHEMA public
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO <sync_rw_role>;
+ALTER DEFAULT PRIVILEGES FOR ROLE <migrate_owner_role> IN SCHEMA public
+  GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO <sync_rw_role>;
+```
 
 ### PostgreSQL integration tests (CI + local live smoke check)
 
@@ -331,6 +349,8 @@ credentials are ever placed on the VPS.
      - *Optional / defaults in `cmd/api`:* `SESSION_MAX_AGE`, `DEMO_MODE`,
        `SLEEPER_DATABASE_URL`, `SLEEPER_MAIN_LEAGUE_ID`, `SLEEPER_LEAGUE_ID`,
        `SLEEPER_SYNC_ENABLED`, `SLEEPER_USER_ID`, `SLEEPER_SYNC_DATABASE_URL`,
+       `SLEEPER_MIGRATE_DATABASE_URL` (deploy-time only; masked and stripped
+       from runtime `api.env` and `backup.env`),
        `SLEEPER_SYNC_INTERVAL`, `SLEEPER_SYNC_RUN_ON_STARTUP`,
        `SLEEPER_SYNC_PLAYERS_TTL`, `SLEEPER_SYNC_START_SEASON`,
        `SLEEPER_SYNC_END_SEASON`, `SLEEPER_SYNC_SPORT`, `SLEEPER_API_BASE_URL`,
