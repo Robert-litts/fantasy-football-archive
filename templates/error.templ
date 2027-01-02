@@ -22,6 +22,7 @@ func formatErrorDetail(detail string) string {
 }
 
 templ ErrorPage(status int, title, detail string) {
+	{{ isMatchupError := strings.Contains(strings.ToLower(title), "matchup") }}
 	<div class="page-wrap py-12">
 		<section class="enamel-sign mx-auto max-w-xl text-center">
 			<div class="sign-top-rule is-error" aria-hidden="true"></div>
@@ -34,16 +35,39 @@ templ ErrorPage(status int, title, detail string) {
 					<p class="sign-desc mx-auto mt-3">{ formatErrorDetail(detail) }</p>
 				}
 				<div class="mt-6 flex flex-wrap justify-center gap-3">
-					<a
-						href="/app/home"
-						hx-get="/app/home"
-						hx-target="#app-main"
-						hx-swap="innerHTML"
-						hx-push-url="true"
-						class="enamel-btn-primary"
-					>
-						Back to Home
-					</a>
+					if isMatchupError {
+						<a
+							href="/app/matchups"
+							hx-get="/app/matchups"
+							hx-target="#app-main"
+							hx-swap="innerHTML"
+							hx-push-url="true"
+							class="enamel-btn-primary"
+						>
+							Open Matchups
+						</a>
+						<a
+							href="/app/home"
+							hx-get="/app/home"
+							hx-target="#app-main"
+							hx-swap="innerHTML"
+							hx-push-url="true"
+							class="enamel-btn"
+						>
+							Back to Home
+						</a>
+					} else {
+						<a
+							href="/app/home"
+							hx-get="/app/home"
+							hx-target="#app-main"
+							hx-swap="innerHTML"
+							hx-push-url="true"
+							class="enamel-btn-primary"
+						>
+							Back to Home
+						</a>
+					}
 					if status == 401 {
 						<a href="/" class="enamel-btn">Sign In</a>
 					} else {
@@ -57,6 +81,18 @@ templ ErrorPage(status int, title, detail string) {
 						>
 							Seasons
 						</a>
+						if !isMatchupError {
+							<a
+								href="/app/matchups"
+								hx-get="/app/matchups"
+								hx-target="#app-main"
+								hx-swap="innerHTML"
+								hx-push-url="true"
+								class="enamel-btn"
+							>
+								Matchups
+							</a>
+						}
 						<a
 							href="/app/stats"
 							hx-get="/app/stats"

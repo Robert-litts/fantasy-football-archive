@@ -53,19 +53,46 @@ func formatErrorMessage(message any) string {
 	}
 }
 
+func activeNavPathForError(path string) string {
+	switch {
+	case strings.HasPrefix(path, "/app/matchups"):
+		return "/app/matchups"
+	case strings.HasPrefix(path, "/app/teams"):
+		return "/app/teams"
+	case strings.HasPrefix(path, "/app/drafts"):
+		return "/app/drafts"
+	case strings.HasPrefix(path, "/app/stats"):
+		return "/app/stats"
+	case strings.HasPrefix(path, "/app/players"):
+		return "/app/players"
+	case strings.HasPrefix(path, "/app/leagues"):
+		return "/app/leagues"
+	case strings.HasPrefix(path, "/app/rules"):
+		return "/app/rules"
+	case strings.HasPrefix(path, "/app/home"):
+		return "/app/home"
+	default:
+		return ""
+	}
+}
+
 func (app *application) errorResponse(w http.ResponseWriter, r *http.Request, status int, message any) {
 	if isAppHTMLRoute(r) {
 		title := http.StatusText(status)
 		if title == "" {
 			title = "Error"
 		}
+		if status == http.StatusBadRequest && strings.HasPrefix(r.URL.Path, "/app/matchups") {
+			title = "Invalid matchup link"
+		}
 		detail := formatErrorMessage(message)
+		activePath := activeNavPathForError(r.URL.Path)
 
-		component := templates.AppShell("", app.config.demoMode, templates.ErrorPage(status, title, detail))
+		component := templates.AppShell(activePath, app.config.demoMode, templates.ErrorPage(status, title, detail))
 		if isAppFragmentRoute(r) {
 			component = templates.ErrorFragment(status, title, detail)
 		} else if isHTMXPartialRequest(r) {
-			component = templates.AppPagePartial("", app.config.demoMode, templates.ErrorPage(status, title, detail))
+			component = templates.AppPagePartial(activePath, app.config.demoMode, templates.ErrorPage(status, title, detail))
 		}
 
 		var buf bytes.Buffer
