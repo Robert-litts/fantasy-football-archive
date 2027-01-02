@@ -50,6 +50,8 @@ type sleeperSyncRunLister interface {
 
 var _ sleeperQueryStore = (*sleeperdb.Queries)(nil)
 var _ sleeperSyncRunLister = (*sleeperdb.Queries)(nil)
+var _ sleeperQueryStore = (*sleeperdb.CompatQueries)(nil)
+var _ sleeperSyncRunLister = (*sleeperdb.CompatQueries)(nil)
 
 type config struct {
 	port                      int
@@ -158,7 +160,7 @@ func main() {
 		sleeperDBConn = conn
 
 		logger.Info("sleeper database connection pool established")
-		sQueries := sleeperdb.New(sleeperDBConn)
+		sQueries := sleeperdb.NewCompat(sleeperDBConn)
 		sleeperQueries = sQueries
 		sleeperSyncRuns = sQueries
 		sleeperPing = sleeperDBConn.PingContext
@@ -191,6 +193,7 @@ func main() {
 	archiveSvc := archive.New(queries, queries, sleeperQueries, sleeperQueries, cfg.ownerAliases, cfg.sleeperMainLeagueID)
 	archiveSvc.SetBoxScoreSources(queries, sleeperQueries, sleeperQueries)
 	archiveSvc.SetCacheTTL(cfg.statsCacheTTL)
+	archiveSvc.SetLogger(logger)
 
 	var auth *passcodeAuth
 	if cfg.demoMode {

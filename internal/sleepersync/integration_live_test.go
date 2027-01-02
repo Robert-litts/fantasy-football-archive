@@ -5,9 +5,11 @@ package sleepersync
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,7 +20,7 @@ import (
 	"github.com/Robert-litts/fantasy-football-archive/internal/db"
 	"github.com/Robert-litts/fantasy-football-archive/internal/sleeper"
 	"github.com/Robert-litts/fantasy-football-archive/internal/sleeperdb"
-	_ "github.com/lib/pq"
+	"github.com/lib/pq"
 )
 
 type emptyESPNLeagueStub struct{}
@@ -87,19 +89,119 @@ func TestSleeperSyncWriterToReaderIntegration(t *testing.T) {
 		t.Fatalf("ping SLEEPER_SYNC_TEST_DATABASE_URL: %v", err)
 	}
 
-	migrations := []string{
+	pre00005Migrations := []string{
 		"00001_init.sql",
 		"00002_playoff_brackets.sql",
 		"00003_league_lineage.sql",
 		"00004_sync_runs.sql",
-		"00005_matchup_player_scores.sql",
 	}
-	for _, name := range migrations {
+	for _, name := range pre00005Migrations {
 		path := filepath.Join("..", "..", "db", "sleeper_migrations", name)
 		sqlText := extractGooseUpSQL(t, path)
 		if _, err := conn.ExecContext(ctx, sqlText); err != nil {
 			t.Fatalf("apply migration %s: %v", name, err)
 		}
+	}
+
+	// Verify read-only catalog checks and CompatQueries fallback before 00005 is applied.
+	hasSyncRuns, err := HasSyncRunsSchema(ctx, conn)
+	if err != nil || !hasSyncRuns {
+		t.Fatalf("HasSyncRunsSchema (pre-00005) = (%t, %v), want (true, nil)", hasSyncRuns, err)
+	}
+	hasScoresPre, err := HasMatchupPlayerScoresSchema(ctx, conn)
+	if err != nil || hasScoresPre {
+		t.Fatalf("HasMatchupPlayerScoresSchema (pre-00005) = (%t, %v), want (false, nil)", hasScoresPre, err)
+	}
+
+	var preLeagueID, prePlayerID int64
+	if err := conn.QueryRowContext(ctx, `
+INSERT INTO leagues (sleeper_league_id, season, name, status, total_rosters)
+VALUES ('pre00005-test', 2025, 'Pre-00005 Test', 'complete', 2)
+RETURNING id
+`).Scan(&preLeagueID); err != nil {
+		t.Fatalf("insert pre-00005 league: %v", err)
+	}
+	if _, err := conn.ExecContext(ctx, `
+INSERT INTO teams (league_id, roster_id, owner_id, team_name, final_standing)
+VALUES ($1, 1, 'pre-u1', 'Pre Alpha', 1)
+`, preLeagueID); err != nil {
+		t.Fatalf("insert pre-00005 team: %v", err)
+	}
+	if err := conn.QueryRowContext(ctx, `
+INSERT INTO players (sleeper_id, name, position)
+VALUES ('pre00005-p1', 'Pre Player', 'QB')
+RETURNING id
+`).Scan(&prePlayerID); err != nil {
+		t.Fatalf("insert pre-00005 player: %v", err)
+	}
+	if _, err := conn.ExecContext(ctx, `
+INSERT INTO matchups (league_id, week, matchup_id, roster_id, points, starters, players)
+VALUES ($1, 1, 1, 1, 24.50, '["pre00005-p1"]'::jsonb, '["pre00005-p1"]'::jsonb)
+`, preLeagueID); err != nil {
+		t.Fatalf("insert pre-00005 matchup: %v", err)
+	}
+	if _, err := conn.ExecContext(ctx, `
+INSERT INTO rosters (league_id, week, roster_id, player_id, roster_slot, is_starter)
+VALUES ($1, 1, 1, $2, 'QB', true)
+`, preLeagueID, prePlayerID); err != nil {
+		t.Fatalf("insert pre-00005 roster: %v", err)
+	}
+
+	rawQueries := sleeperdb.New(conn)
+	if _, err := rawQueries.ListLeagueReports(ctx); err == nil {
+		t.Fatal("raw Queries.ListLeagueReports succeeded pre-00005, want pq error 42703")
+	} else {
+		var pqErr *pq.Error
+		if !errors.As(err, &pqErr) || pqErr.Code != "42703" {
+			t.Fatalf("raw Queries.ListLeagueReports err = %v, want pq error 42703", err)
+		}
+	}
+
+	compat := sleeperdb.NewCompat(conn)
+	compatReports, err := compat.ListLeagueReports(ctx)
+	if err != nil || len(compatReports) != 1 || compatReports[0].SleeperLeagueID != "pre00005-test" || compatReports[0].WeeklyRosterScoredEntryCount != 0 {
+		t.Fatalf("compat.ListLeagueReports pre-00005 = (%+v, %v), want 1 pre00005-test report with 0 scored entries", compatReports, err)
+	}
+	compatMatchups, err := compat.ListMatchupsByLeague(ctx, preLeagueID)
+	if err != nil || len(compatMatchups) != 1 || string(compatMatchups[0].StartersPoints) != "[]" || string(compatMatchups[0].PlayersPoints) != "{}" {
+		t.Fatalf("compat.ListMatchupsByLeague pre-00005 = (%+v, %v), want [] and {} JSON defaults", compatMatchups, err)
+	}
+	compatAllRosters, err := compat.ListRosterEntriesByLeague(ctx, preLeagueID)
+	if err != nil || len(compatAllRosters) != 1 || compatAllRosters[0].Points.Valid {
+		t.Fatalf("compat.ListRosterEntriesByLeague pre-00005 = (%+v, %v), want 1 entry with NULL points", compatAllRosters, err)
+	}
+	compatWeekRosters, err := compat.ListRosterEntriesByLeagueAndWeek(ctx, sleeperdb.ListRosterEntriesByLeagueAndWeekParams{LeagueID: preLeagueID, Week: 1})
+	if err != nil || len(compatWeekRosters) != 1 || compatWeekRosters[0].Points.Valid {
+		t.Fatalf("compat.ListRosterEntriesByLeagueAndWeek pre-00005 = (%+v, %v), want 1 entry with NULL points", compatWeekRosters, err)
+	}
+	compatTeamRosters, err := compat.ListRosterEntriesByLeagueWeekAndRoster(ctx, sleeperdb.ListRosterEntriesByLeagueWeekAndRosterParams{LeagueID: preLeagueID, Week: 1, RosterID: 1})
+	if err != nil || len(compatTeamRosters) != 1 || compatTeamRosters[0].Points.Valid {
+		t.Fatalf("compat.ListRosterEntriesByLeagueWeekAndRoster pre-00005 = (%+v, %v), want 1 entry with NULL points", compatTeamRosters, err)
+	}
+
+	for _, stmt := range []struct {
+		query string
+		arg   int64
+	}{
+		{`DELETE FROM rosters WHERE league_id = $1`, preLeagueID},
+		{`DELETE FROM matchups WHERE league_id = $1`, preLeagueID},
+		{`DELETE FROM teams WHERE league_id = $1`, preLeagueID},
+		{`DELETE FROM leagues WHERE id = $1`, preLeagueID},
+		{`DELETE FROM players WHERE id = $1`, prePlayerID},
+	} {
+		if _, err := conn.ExecContext(ctx, stmt.query, stmt.arg); err != nil {
+			t.Fatalf("cleanup pre-00005 fixture (%s): %v", stmt.query, err)
+		}
+	}
+
+	// Apply migration 00005 and verify schema check transitions to true.
+	sql00005 := extractGooseUpSQL(t, filepath.Join("..", "..", "db", "sleeper_migrations", "00005_matchup_player_scores.sql"))
+	if _, err := conn.ExecContext(ctx, sql00005); err != nil {
+		t.Fatalf("apply migration 00005_matchup_player_scores.sql: %v", err)
+	}
+	hasScoresPost, err := HasMatchupPlayerScoresSchema(ctx, conn)
+	if err != nil || !hasScoresPost {
+		t.Fatalf("HasMatchupPlayerScoresSchema (post-00005) = (%t, %v), want (true, nil)", hasScoresPost, err)
 	}
 
 	// EnsureSyncRunsSchema and EnsureMatchupPlayerScoresSchema must be idempotent on an already migrated DB.
@@ -110,6 +212,55 @@ func TestSleeperSyncWriterToReaderIntegration(t *testing.T) {
 		if err := EnsureMatchupPlayerScoresSchema(ctx, conn); err != nil {
 			t.Fatalf("EnsureMatchupPlayerScoresSchema attempt %d: %v", i+1, err)
 		}
+	}
+
+	// Verify startup schema checks succeed for a non-owner read/write role when migrations are already applied.
+	var dbName string
+	if err := conn.QueryRowContext(ctx, `SELECT current_database()`).Scan(&dbName); err != nil {
+		t.Fatalf("SELECT current_database(): %v", err)
+	}
+	const nonOwnerRole = "sleeper_sync_nonowner_test"
+	const nonOwnerPass = "nonowner_pass"
+	quotedDB := pq.QuoteIdentifier(dbName)
+	quotedRole := pq.QuoteIdentifier(nonOwnerRole)
+	t.Cleanup(func() {
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cleanupCancel()
+		_, _ = conn.ExecContext(cleanupCtx, "REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM "+quotedRole)
+		_, _ = conn.ExecContext(cleanupCtx, "REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public FROM "+quotedRole)
+		_, _ = conn.ExecContext(cleanupCtx, "REVOKE USAGE ON SCHEMA public FROM "+quotedRole)
+		_, _ = conn.ExecContext(cleanupCtx, "REVOKE CONNECT ON DATABASE "+quotedDB+" FROM "+quotedRole)
+		_, _ = conn.ExecContext(cleanupCtx, "DROP ROLE IF EXISTS "+quotedRole)
+	})
+	for _, stmt := range []string{
+		"CREATE ROLE " + quotedRole + " LOGIN PASSWORD '" + nonOwnerPass + "'",
+		"GRANT CONNECT ON DATABASE " + quotedDB + " TO " + quotedRole,
+		"GRANT USAGE ON SCHEMA public TO " + quotedRole,
+		"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO " + quotedRole,
+		"GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO " + quotedRole,
+	} {
+		if _, err := conn.ExecContext(ctx, stmt); err != nil {
+			t.Fatalf("setup non-owner role (%s): %v", stmt, err)
+		}
+	}
+	parsedDSN, err := url.Parse(dsn)
+	if err != nil {
+		t.Fatalf("url.Parse(dsn): %v", err)
+	}
+	parsedDSN.User = url.UserPassword(nonOwnerRole, nonOwnerPass)
+	nonOwnerConn, err := sql.Open("postgres", parsedDSN.String())
+	if err != nil {
+		t.Fatalf("sql.Open(non-owner): %v", err)
+	}
+	t.Cleanup(func() { _ = nonOwnerConn.Close() })
+	if err := EnsureSyncRunsSchema(ctx, nonOwnerConn); err != nil {
+		t.Fatalf("EnsureSyncRunsSchema as non-owner: %v", err)
+	}
+	if err := EnsureMatchupPlayerScoresSchema(ctx, nonOwnerConn); err != nil {
+		t.Fatalf("EnsureMatchupPlayerScoresSchema as non-owner: %v", err)
+	}
+	if err := EnsureArchiveSchema(ctx, nonOwnerConn); err != nil {
+		t.Fatalf("EnsureArchiveSchema as non-owner: %v", err)
 	}
 
 	// Verify session-pinned Postgres advisory locker contention and release.

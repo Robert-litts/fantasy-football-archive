@@ -117,7 +117,7 @@ func main() {
 		StartSeason:         cfg.startSeason,
 		EndSeason:           cfg.endSeason,
 		PlayersRefreshTTL:   cfg.playersRefreshTTL,
-	}, client, sleeperdb.New(dbConn))
+	}, client, sleeperdb.NewCompat(dbConn))
 	svc.SetLocker(sleepersync.NewPostgresLocker(dbConn))
 
 	switch *mode {

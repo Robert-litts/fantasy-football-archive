@@ -1,9 +1,12 @@
 package archive
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
+	"log/slog"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -572,6 +575,27 @@ func TestArchiveCacheSkipsErrorsAndTransientSleeperOutage(t *testing.T) {
 		got2, err := svc.ListCanonicalLeagueSummaries(context.Background())
 		if err != nil || !got2.SleeperAvailable || sleeper.calls.Load() != 2 {
 			t.Fatalf("call 2 = (%+v, %v, calls=%d); want fresh retry after outage", got2, err, sleeper.calls.Load())
+		}
+	})
+
+	t.Run("logs sleeper list error when logger configured", func(t *testing.T) {
+		var buf bytes.Buffer
+		logger := slog.New(slog.NewTextHandler(&buf, nil))
+		espn := &countingESPNStub{leagues: []db.League{{ID: 1, LeagueId: 747376, Year: 2021, TeamCount: 10}}}
+		sleeper := &countingSleeperStub{err: errors.New("column r.points does not exist")}
+		svc := New(espn, nil, sleeper, nil, nil, "")
+		svc.SetLogger(logger)
+
+		got, err := svc.ListCanonicalLeagueSummaries(context.Background())
+		if err != nil {
+			t.Fatalf("unexpected err: %v", err)
+		}
+		if got.SleeperAvailable || got.SleeperMessage != "Sleeper archive database is temporarily unavailable" {
+			t.Fatalf("got = %+v, want unavailable fallback", got)
+		}
+		logText := buf.String()
+		if !strings.Contains(logText, "sleeper archive league reports unavailable") || !strings.Contains(logText, "column r.points does not exist") {
+			t.Fatalf("expected underlying error logged, got %q", logText)
 		}
 	})
 
