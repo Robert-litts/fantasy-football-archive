@@ -22,8 +22,12 @@ Checkout the rest of the background and motivations for this projcect [here](htt
   `db/sleeper_schema/`, `db/sleeper_migrations/`, and `internal/sleeperdb/`.
   The HTTP surface stays strictly read-only (no write or manual sync endpoints).
 - **Live Sleeper call**: an optional draft-time lookup against
-  `https://api.sleeper.app` for the home page draft schedule. It is bounded,
-  read-only, and never blocks rendering.
+  `https://api.sleeper.app` for the home page draft schedule, plus a bounded,
+  single-flight, short-TTL-cached (`SLEEPER_LIVE_MATCHUPS_TTL`, default `60s`)
+  live current-week matchup/lineup overlay for `in_season` leagues on
+  `/app/matchups` (automatically disabled in `DEMO_MODE=true` or via
+  `SLEEPER_LIVE_MATCHUPS_ENABLED=false`, with seamless Postgres fallback).
+  Both are read-only and never block rendering.
 - **Live ESPN athlete position fallback**: an optional, bounded, read-only
   lookup against `https://sports.core.api.espn.com` used only when a legacy
   draftboard pick is missing a position in both the ESPN and Sleeper databases.
@@ -218,6 +222,13 @@ MODE=report make run/sleeper-sync
 
 `db/sleeper_migrations/00004_sync_runs.sql` adds the idempotent
 `sleeper_sync_runs` tracking table used by incremental sync and run history.
+`db/sleeper_migrations/00005_matchup_player_scores.sql` adds
+`matchups.starters_points`, `matchups.players_points`, and nullable
+`rosters.points` for per-player weekly scores. When `SLEEPER_SYNC_ENABLED=true`,
+startup ensures these columns exist idempotently and incremental sync
+automatically backfills completed seasons whose weekly roster entries have no
+scores yet (or run `make migrate/sleeper/up` and
+`MODE=sync make run/sleeper-sync` manually).
 
 ### PostgreSQL integration tests (CI + local live smoke check)
 
@@ -324,7 +335,8 @@ credentials are ever placed on the VPS.
        `SLEEPER_SYNC_PLAYERS_TTL`, `SLEEPER_SYNC_START_SEASON`,
        `SLEEPER_SYNC_END_SEASON`, `SLEEPER_SYNC_SPORT`, `SLEEPER_API_BASE_URL`,
        `OWNER_ALIASES_JSON`, `OWNER_IDENTITIES_FILE`,
-       `ESPN_POSITION_LOOKUP_ENABLED`, `STATS_CACHE_TTL`.
+       `ESPN_POSITION_LOOKUP_ENABLED`, `SLEEPER_LIVE_MATCHUPS_ENABLED`,
+       `SLEEPER_LIVE_MATCHUPS_TTL`, `STATS_CACHE_TTL`.
   2. On 1Password.com, create a Service Account with read-only access to that
      Environment (no vault access required).
 - **GitHub `production` environment config:**

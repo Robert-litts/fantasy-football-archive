@@ -18,6 +18,7 @@ type PageData struct {
 	HasChampionshipWeek     bool
 	BracketGameCount        int
 	FallbackWeek            int32
+	LiveUpdatedLabel        string
 	Weeks                   []WeekTab
 	Matchups                []MatchupRow
 	Brackets                PlayoffBracketsData
@@ -120,36 +121,52 @@ type WeekViewData struct {
 	HasBracket        bool
 	BracketAvailable  bool
 	FallbackWeek      int32
+	LiveUpdatedLabel  string
 	Matchups          []MatchupRow
 }
 
 type LineupPlayer struct {
-	Name       string
-	ESPNID     string
-	Position   string
-	RosterSlot string
-	IsStarter  bool
+	Name         string
+	ESPNID       string
+	Position     string
+	RosterSlot   string
+	IsStarter    bool
+	IsEmptySlot  bool
+	StarterOrder int
+	HasPoints    bool
+	Points       string
+	PointsVal    float64
 }
 
 type TeamLineup struct {
-	TeamName string
-	Owner    string
-	Score    string
-	RosterID int32
-	Present  bool
-	Winner   bool
-	Starters []LineupPlayer
-	Bench    []LineupPlayer
+	TeamName             string
+	Owner                string
+	Score                string
+	RosterID             int32
+	Present              bool
+	Winner               bool
+	Starters             []LineupPlayer
+	Bench                []LineupPlayer
+	HasStarterPoints     bool
+	StartersTotal        string
+	HasBenchPoints       bool
+	BenchTotal           string
+	HasScoreAdjustment   bool
+	ScoreAdjustmentLabel string
+	ScoreAdjustment      string
 }
 
 type MatchupLineupsData struct {
-	LeagueKey      string
-	LeagueName     string
-	Season         int32
-	Week           int32
-	IsChampionship bool
-	IsInProgress   bool
-	Home           TeamLineup
-	Away           TeamLineup
-	Message        string
+	LeagueKey          string
+	LeagueName         string
+	Season             int32
+	Week               int32
+	IsChampionship     bool
+	IsInProgress       bool
+	IsLiveSnapshot     bool
+	LiveUpdatedLabel   string
+	HasAnyPlayerScores bool
+	Home               TeamLineup
+	Away               TeamLineup
+	Message            string
 }

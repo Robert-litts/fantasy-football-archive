@@ -713,6 +713,20 @@ func verifySeedFixtures(
 			t.Fatalf("2025 W17 starters still contain slug %q: %s", slug, joined)
 		}
 	}
+	if !lData.HasAnyPlayerScores || lData.Home.StartersTotal != "158.14" || lData.Away.StartersTotal != "154.62" || lData.Home.BenchTotal != "14.80" {
+		t.Fatalf("2025 W17 lineup totals mismatch: HasAny=%t Home=(%s, bench %s) Away=(%s)",
+			lData.HasAnyPlayerScores, lData.Home.StartersTotal, lData.Home.BenchTotal, lData.Away.StartersTotal)
+	}
+	rrLineup := httptest.NewRecorder()
+	routes.ServeHTTP(rrLineup, makeAuthedReq(http.MethodGet, "/app/fragments/matchups-lineups?id=sleeper%3A3&week=17&home=1&away=2", true))
+	if rrLineup.Code != http.StatusOK {
+		t.Fatalf("2025 W17 lineups fragment status = %d; want 200", rrLineup.Code)
+	}
+	for _, want := range []string{"42.54", "158.14", "14.80", "Starters Total", "Bench Total"} {
+		if !strings.Contains(rrLineup.Body.String(), want) {
+			t.Fatalf("2025 W17 lineups fragment missing %q", want)
+		}
+	}
 
 	// Verify 2025 bracket ordering, Toilet Bowl labels, and Week 18 exclusion.
 	page2025, err := app.matchupsPageData(makeAuthedReq(http.MethodGet, "/app/matchups?id=sleeper:3&view=bracket", false), 0)

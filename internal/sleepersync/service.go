@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -55,8 +56,10 @@ type Store interface {
 	ResetLeagueFinalStandings(context.Context, int64) error
 	ClearLeagueFinalStandings(context.Context, int64) error
 	UpsertRosterEntry(context.Context, sleeperdb.UpsertRosterEntryParams) (sleeperdb.Roster, error)
+	DeleteStaleRosterEntries(context.Context, int64, int32, int32, []int64) error
 	UpsertDraftPick(context.Context, sleeperdb.UpsertDraftPickParams) (sleeperdb.Draft, error)
 	UpsertMatchup(context.Context, sleeperdb.UpsertMatchupParams) (sleeperdb.Matchup, error)
+	DeleteStaleMatchupEntries(context.Context, sleeperdb.DeleteStaleMatchupEntriesParams) error
 	UpsertPlayoffBracketMatchup(context.Context, sleeperdb.UpsertPlayoffBracketMatchupParams) (sleeperdb.PlayoffBracketMatchup, error)
 	CreateSyncRun(context.Context, sleeperdb.CreateSyncRunParams) (sleeperdb.SleeperSyncRun, error)
 	FinishSyncRun(context.Context, sleeperdb.FinishSyncRunParams) (sleeperdb.SleeperSyncRun, error)
@@ -68,6 +71,8 @@ var _ Store = (*sleeperdb.Queries)(nil)
 
 type leagueSettings struct {
 	PlayoffWeekStart int `json:"playoff_week_start"`
+	Leg              int `json:"leg"`
+	LastScoredLeg    int `json:"last_scored_leg"`
 }
 
 const (
@@ -292,7 +297,7 @@ func (s *Service) archiveTeamsAndRostersFromPlans(ctx context.Context, plans []S
 				}
 				teamCount++
 
-				inserted, err := s.archiveRosterEntries(ctx, dbLeagueID, roster)
+				inserted, err := s.archiveRosterEntries(ctx, dbLeagueID, roster, league.RosterPositions)
 				if err != nil {
 					return teamCount, rosterEntryCount, fmt.Errorf("archive roster entries league %s roster %d: %w", league.LeagueID, roster.RosterID, err)
 				}
@@ -314,7 +319,7 @@ func (s *Service) ArchiveMatchups(ctx context.Context) (int, error) {
 		return 0, err
 	}
 
-	count, err := s.archiveMatchupsFromPlans(ctx, plans, nil)
+	count, _, err := s.archiveMatchupsFromPlans(ctx, plans, nil)
 	if err != nil {
 		return count, err
 	}
@@ -324,8 +329,9 @@ func (s *Service) ArchiveMatchups(ctx context.Context) (int, error) {
 	return count, nil
 }
 
-func (s *Service) archiveMatchupsFromPlans(ctx context.Context, plans []SeasonPlan, leagueIDs map[string]int64) (int, error) {
+func (s *Service) archiveMatchupsFromPlans(ctx context.Context, plans []SeasonPlan, leagueIDs map[string]int64) (int, map[string]map[int][]sleeper.Matchup, error) {
 	count := 0
+	cached := make(map[string]map[int][]sleeper.Matchup)
 	for _, plan := range plans {
 		for _, league := range plan.Leagues {
 			if league.LeagueID == "" {
@@ -334,22 +340,29 @@ func (s *Service) archiveMatchupsFromPlans(ctx context.Context, plans []SeasonPl
 
 			dbLeagueID, err := s.resolveLeagueID(ctx, league, plan.Season, leagueIDs)
 			if err != nil {
-				return count, err
+				return count, cached, err
 			}
 
+			byWeek := make(map[int][]sleeper.Matchup)
+			cached[league.LeagueID] = byWeek
 			settings := parseLeagueSettings(league.Settings)
+			maxWeek, bounded := inProgressMaxMatchupWeek(league.Status, settings)
 			for week := 1; ; week++ {
+				if bounded && week > maxWeek {
+					break
+				}
 				if week > maxMatchupWeekProbeLimit {
-					return count, fmt.Errorf("stopped matchup probing for league %s after %d weeks without finding an empty response", league.LeagueID, maxMatchupWeekProbeLimit)
+					return count, cached, fmt.Errorf("stopped matchup probing for league %s after %d weeks without finding an empty response", league.LeagueID, maxMatchupWeekProbeLimit)
 				}
 
 				matchups, err := s.client.GetLeagueMatchups(ctx, league.LeagueID, week)
 				if err != nil {
-					return count, fmt.Errorf("fetch matchups league %s week %d: %w", league.LeagueID, week, err)
+					return count, cached, fmt.Errorf("fetch matchups league %s week %d: %w", league.LeagueID, week, err)
 				}
 				if len(matchups) == 0 {
 					break
 				}
+				byWeek[week] = matchups
 
 				opponents := matchupOpponents(matchups)
 				for _, matchup := range matchups {
@@ -362,21 +375,32 @@ func (s *Service) archiveMatchupsFromPlans(ctx context.Context, plans []SeasonPl
 					if isPlayoff {
 						matchupType = "WINNERS_BRACKET"
 					}
+					matchupID := int32(normalizedMatchupID(matchup))
 
 					if _, err := s.store.UpsertMatchup(ctx, sleeperdb.UpsertMatchupParams{
 						LeagueID:         dbLeagueID,
 						Week:             int32(week),
-						MatchupID:        int32(normalizedMatchupID(matchup)),
+						MatchupID:        matchupID,
 						RosterID:         int32(matchup.RosterID),
 						OpponentRosterID: nullIntValue(opponents[matchup.RosterID]),
 						Points:           formatPoints(matchup.Points),
 						CustomPoints:     nullFloat(matchup.CustomPoints),
 						IsPlayoff:        isPlayoff,
 						MatchupType:      matchupType,
-						Starters:         mustJSON(matchup.Starters, []byte("[]")),
-						Players:          mustJSON(matchup.Players, []byte("[]")),
+						Starters:         mustJSONSlice(matchup.Starters),
+						Players:          mustJSONSlice(matchup.Players),
+						StartersPoints:   mustJSONSlice(matchup.StartersPoints),
+						PlayersPoints:    mustJSONMap(matchup.PlayersPoints),
 					}); err != nil {
-						return count, fmt.Errorf("upsert matchup league %s week %d roster %d: %w", league.LeagueID, week, matchup.RosterID, err)
+						return count, cached, fmt.Errorf("upsert matchup league %s week %d roster %d: %w", league.LeagueID, week, matchup.RosterID, err)
+					}
+					if err := s.store.DeleteStaleMatchupEntries(ctx, sleeperdb.DeleteStaleMatchupEntriesParams{
+						LeagueID:  dbLeagueID,
+						Week:      int32(week),
+						RosterID:  int32(matchup.RosterID),
+						MatchupID: matchupID,
+					}); err != nil {
+						return count, cached, fmt.Errorf("prune stale matchups league %s week %d roster %d: %w", league.LeagueID, week, matchup.RosterID, err)
 					}
 					count++
 				}
@@ -384,7 +408,7 @@ func (s *Service) archiveMatchupsFromPlans(ctx context.Context, plans []SeasonPl
 		}
 	}
 
-	return count, nil
+	return count, cached, nil
 }
 
 func (s *Service) ArchivePlayoffBrackets(ctx context.Context) (int, error) {
@@ -534,7 +558,7 @@ func (s *Service) ArchiveWeeklyRosters(ctx context.Context) (int, error) {
 		return 0, err
 	}
 
-	count, err := s.archiveWeeklyRostersFromPlans(ctx, plans, nil)
+	count, err := s.archiveWeeklyRostersFromPlans(ctx, plans, nil, nil)
 	if err != nil {
 		return count, err
 	}
@@ -544,7 +568,7 @@ func (s *Service) ArchiveWeeklyRosters(ctx context.Context) (int, error) {
 	return count, nil
 }
 
-func (s *Service) archiveWeeklyRostersFromPlans(ctx context.Context, plans []SeasonPlan, leagueIDs map[string]int64) (int, error) {
+func (s *Service) archiveWeeklyRostersFromPlans(ctx context.Context, plans []SeasonPlan, leagueIDs map[string]int64, cachedMatchups map[string]map[int][]sleeper.Matchup) (int, error) {
 	count := 0
 	for _, plan := range plans {
 		for _, league := range plan.Leagues {
@@ -557,7 +581,32 @@ func (s *Service) archiveWeeklyRostersFromPlans(ctx context.Context, plans []Sea
 				return count, err
 			}
 
+			if cachedByWeek, ok := cachedMatchups[league.LeagueID]; ok && cachedMatchups != nil {
+				weeks := make([]int, 0, len(cachedByWeek))
+				for week := range cachedByWeek {
+					weeks = append(weeks, week)
+				}
+				sort.Ints(weeks)
+				for _, week := range weeks {
+					for _, matchup := range cachedByWeek[week] {
+						if matchup.RosterID == 0 {
+							continue
+						}
+						inserted, err := s.archiveWeeklyRosterEntries(ctx, dbLeagueID, week, matchup, league.RosterPositions)
+						if err != nil {
+							return count, fmt.Errorf("archive weekly roster league %s week %d roster %d: %w", league.LeagueID, week, matchup.RosterID, err)
+						}
+						count += inserted
+					}
+				}
+				continue
+			}
+
+			maxWeek, bounded := inProgressMaxMatchupWeek(league.Status, parseLeagueSettings(league.Settings))
 			for week := 1; ; week++ {
+				if bounded && week > maxWeek {
+					break
+				}
 				if week > maxMatchupWeekProbeLimit {
 					return count, fmt.Errorf("stopped weekly roster probing for league %s after %d weeks without finding an empty response", league.LeagueID, maxMatchupWeekProbeLimit)
 				}
@@ -575,7 +624,7 @@ func (s *Service) archiveWeeklyRostersFromPlans(ctx context.Context, plans []Sea
 						continue
 					}
 
-					inserted, err := s.archiveWeeklyRosterEntries(ctx, dbLeagueID, week, matchup)
+					inserted, err := s.archiveWeeklyRosterEntries(ctx, dbLeagueID, week, matchup, league.RosterPositions)
 					if err != nil {
 						return count, fmt.Errorf("archive weekly roster league %s week %d roster %d: %w", league.LeagueID, week, matchup.RosterID, err)
 					}
@@ -712,13 +761,13 @@ func (s *Service) archiveFromPlans(ctx context.Context, summary Summary, plans [
 		return summary, err
 	}
 
-	matchupCount, err := s.archiveMatchupsFromPlans(ctx, plans, leagueIDs)
+	matchupCount, cachedMatchups, err := s.archiveMatchupsFromPlans(ctx, plans, leagueIDs)
 	summary.MatchupEntries = matchupCount
 	if err != nil {
 		return summary, err
 	}
 
-	weeklyRosterCount, err := s.archiveWeeklyRostersFromPlans(ctx, plans, leagueIDs)
+	weeklyRosterCount, err := s.archiveWeeklyRostersFromPlans(ctx, plans, leagueIDs, cachedMatchups)
 	summary.WeeklyRosterEntries = weeklyRosterCount
 	if err != nil {
 		return summary, err
@@ -1031,13 +1080,10 @@ func (s *Service) archiveTeamsForLeague(ctx context.Context, dbLeagueID int64, s
 	return count, rosters, nil
 }
 
-func (s *Service) archiveRosterEntries(ctx context.Context, leagueID int64, roster sleeper.Roster) (int, error) {
-	starters := make(map[string]bool, len(roster.Starters))
-	for _, sleeperPlayerID := range roster.Starters {
-		if validSleeperPlayerID(sleeperPlayerID) {
-			starters[sleeperPlayerID] = true
-		}
-	}
+func (s *Service) archiveRosterEntries(ctx context.Context, leagueID int64, roster sleeper.Roster, rosterPositions []string) (int, error) {
+	starterIdx := starterIndexMap(roster.Starters)
+	starterSlots := starterSlotNames(rosterPositions)
+	keepPlayerIDs := make([]int64, 0, len(roster.Players))
 
 	count := 0
 	for _, sleeperPlayerID := range roster.Players {
@@ -1053,9 +1099,13 @@ func (s *Service) archiveRosterEntries(ctx context.Context, leagueID int64, rost
 			return count, err
 		}
 
+		idx, isStarter := starterIdx[sleeperPlayerID]
 		slot := "bench"
-		if starters[sleeperPlayerID] {
+		if isStarter {
 			slot = "starter"
+			if idx < len(starterSlots) {
+				slot = starterSlots[idx]
+			}
 		}
 
 		if _, err := s.store.UpsertRosterEntry(ctx, sleeperdb.UpsertRosterEntryParams{
@@ -1064,23 +1114,25 @@ func (s *Service) archiveRosterEntries(ctx context.Context, leagueID int64, rost
 			RosterID:   int32(roster.RosterID),
 			PlayerID:   player.ID,
 			RosterSlot: slot,
-			IsStarter:  starters[sleeperPlayerID],
+			IsStarter:  isStarter,
+			Points:     sql.NullString{},
 		}); err != nil {
 			return count, err
 		}
+		keepPlayerIDs = append(keepPlayerIDs, player.ID)
 		count++
+	}
+
+	if err := s.store.DeleteStaleRosterEntries(ctx, leagueID, 0, int32(roster.RosterID), keepPlayerIDs); err != nil {
+		return count, err
 	}
 
 	return count, nil
 }
 
-func (s *Service) archiveWeeklyRosterEntries(ctx context.Context, leagueID int64, week int, matchup sleeper.Matchup) (int, error) {
-	starters := make(map[string]bool, len(matchup.Starters))
-	for _, sleeperPlayerID := range matchup.Starters {
-		if validSleeperPlayerID(sleeperPlayerID) {
-			starters[sleeperPlayerID] = true
-		}
-	}
+func (s *Service) archiveWeeklyRosterEntries(ctx context.Context, leagueID int64, week int, matchup sleeper.Matchup, rosterPositions []string) (int, error) {
+	starterIdx := starterIndexMap(matchup.Starters)
+	starterSlots := starterSlotNames(rosterPositions)
 
 	playerIDs := append([]string(nil), matchup.Players...)
 	for _, sleeperPlayerID := range matchup.Starters {
@@ -1088,6 +1140,7 @@ func (s *Service) archiveWeeklyRosterEntries(ctx context.Context, leagueID int64
 			playerIDs = append(playerIDs, sleeperPlayerID)
 		}
 	}
+	keepPlayerIDs := make([]int64, 0, len(playerIDs))
 
 	count := 0
 	for _, sleeperPlayerID := range playerIDs {
@@ -1103,9 +1156,15 @@ func (s *Service) archiveWeeklyRosterEntries(ctx context.Context, leagueID int64
 			return count, err
 		}
 
+		idx, isStarter := starterIdx[sleeperPlayerID]
 		slot := "bench"
-		if starters[sleeperPlayerID] {
+		lookupIdx := -1
+		if isStarter {
+			lookupIdx = idx
 			slot = "starter"
+			if idx < len(starterSlots) {
+				slot = starterSlots[idx]
+			}
 		}
 
 		if _, err := s.store.UpsertRosterEntry(ctx, sleeperdb.UpsertRosterEntryParams{
@@ -1114,14 +1173,75 @@ func (s *Service) archiveWeeklyRosterEntries(ctx context.Context, leagueID int64
 			RosterID:   int32(matchup.RosterID),
 			PlayerID:   player.ID,
 			RosterSlot: slot,
-			IsStarter:  starters[sleeperPlayerID],
+			IsStarter:  isStarter,
+			Points:     matchupPlayerPoints(matchup, sleeperPlayerID, lookupIdx),
 		}); err != nil {
 			return count, err
 		}
+		keepPlayerIDs = append(keepPlayerIDs, player.ID)
 		count++
 	}
 
+	if err := s.store.DeleteStaleRosterEntries(ctx, leagueID, int32(week), int32(matchup.RosterID), keepPlayerIDs); err != nil {
+		return count, err
+	}
+
 	return count, nil
+}
+
+func inProgressMaxMatchupWeek(status string, settings leagueSettings) (maxWeek int, bounded bool) {
+	if isLeagueComplete(status) {
+		return 0, false
+	}
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "pre_draft", "drafting":
+		return 0, true
+	}
+	maxW := settings.Leg
+	if settings.LastScoredLeg > maxW {
+		maxW = settings.LastScoredLeg
+	}
+	if maxW > 0 {
+		return maxW, true
+	}
+	return 0, false
+}
+
+func starterIndexMap(starters []string) map[string]int {
+	index := make(map[string]int, len(starters))
+	for i, sleeperPlayerID := range starters {
+		if !validSleeperPlayerID(sleeperPlayerID) {
+			continue
+		}
+		if _, exists := index[sleeperPlayerID]; !exists {
+			index[sleeperPlayerID] = i
+		}
+	}
+	return index
+}
+
+func starterSlotNames(rosterPositions []string) []string {
+	slots := make([]string, 0, len(rosterPositions))
+	for _, raw := range rosterPositions {
+		slot := strings.ToUpper(strings.TrimSpace(raw))
+		if slot == "" || slot == "BN" || slot == "BENCH" || slot == "IR" || slot == "TAXI" {
+			continue
+		}
+		slots = append(slots, slot)
+	}
+	return slots
+}
+
+func matchupPlayerPoints(matchup sleeper.Matchup, sleeperPlayerID string, starterIndex int) sql.NullString {
+	if starterIndex >= 0 && starterIndex < len(matchup.StartersPoints) && matchup.StartersPoints[starterIndex] != nil {
+		return sql.NullString{String: formatPoints(*matchup.StartersPoints[starterIndex]), Valid: true}
+	}
+	if matchup.PlayersPoints != nil {
+		if pts, ok := matchup.PlayersPoints[sleeperPlayerID]; ok && pts != nil {
+			return sql.NullString{String: formatPoints(*pts), Valid: true}
+		}
+	}
+	return sql.NullString{}
 }
 
 func (s *Service) upsertDraftPickParams(ctx context.Context, leagueID int64, totalRosters int, draftID string, pick sleeper.DraftPick) (sleeperdb.UpsertDraftPickParams, error) {
@@ -1281,6 +1401,9 @@ func totalSleeperPoints(points, decimal float64) float64 {
 }
 
 func formatPoints(points float64) string {
+	if math.Abs(points) < 0.005 {
+		points = 0
+	}
 	return strconv.FormatFloat(points, 'f', 2, 64)
 }
 
@@ -1406,10 +1529,18 @@ func valueOrDefault(value, fallback string) string {
 
 func mustJSON(value any, fallback json.RawMessage) json.RawMessage {
 	data, err := json.Marshal(value)
-	if err != nil {
+	if err != nil || len(data) == 0 || string(data) == "null" {
 		return fallback
 	}
 	return data
+}
+
+func mustJSONSlice(value any) json.RawMessage {
+	return mustJSON(value, []byte("[]"))
+}
+
+func mustJSONMap(value any) json.RawMessage {
+	return mustJSON(value, []byte("{}"))
 }
 
 func mustRawJSON(value json.RawMessage, fallback json.RawMessage) json.RawMessage {

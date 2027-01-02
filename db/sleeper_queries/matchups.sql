@@ -15,9 +15,11 @@ INSERT INTO matchups (
     is_playoff,
     matchup_type,
     starters,
-    players
+    players,
+    starters_points,
+    players_points
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11
+    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13
 )
 ON CONFLICT (league_id, week, matchup_id, roster_id) DO UPDATE SET
     opponent_roster_id = EXCLUDED.opponent_roster_id,
@@ -26,5 +28,14 @@ ON CONFLICT (league_id, week, matchup_id, roster_id) DO UPDATE SET
     is_playoff = EXCLUDED.is_playoff,
     matchup_type = EXCLUDED.matchup_type,
     starters = EXCLUDED.starters,
-    players = EXCLUDED.players
+    players = EXCLUDED.players,
+    starters_points = EXCLUDED.starters_points,
+    players_points = EXCLUDED.players_points
 RETURNING *;
+
+-- name: DeleteStaleMatchupEntries :exec
+DELETE FROM matchups
+WHERE league_id = $1
+  AND week = $2
+  AND roster_id = $3
+  AND matchup_id <> $4;

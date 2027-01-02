@@ -47,6 +47,13 @@ SELECT
     ) AS weekly_roster_entry_count,
     (
         SELECT count(*)
+        FROM rosters r
+        WHERE r.league_id = l.id
+          AND r.week > 0
+          AND r.points IS NOT NULL
+    ) AS weekly_roster_scored_entry_count,
+    (
+        SELECT count(*)
         FROM playoff_bracket_matchups pbm
         WHERE pbm.league_id = l.id
     ) AS playoff_bracket_matchup_count,

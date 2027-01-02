@@ -32,10 +32,12 @@ type databaseConfig struct {
 
 type sleeperQueryStore interface {
 	ListLeagueReports(context.Context) ([]sleeperdb.ListLeagueReportsRow, error)
+	GetLeagueByID(context.Context, int64) (sleeperdb.League, error)
 	ListTeamsByLeague(context.Context, int64) ([]sleeperdb.Team, error)
 	ListDraftPicksByLeague(context.Context, int64) ([]sleeperdb.ListDraftPicksByLeagueRow, error)
 	ListDraftHistoryByLeague(context.Context, int64) ([]sleeperdb.ListDraftHistoryByLeagueRow, error)
 	ListPlayerPositionsByESPNIDs(context.Context, []string) ([]sleeperdb.PlayerPositionByESPNID, error)
+	ListPlayersBySleeperIDs(context.Context, []string) ([]sleeperdb.Player, error)
 	ListMatchupsByLeague(context.Context, int64) ([]sleeperdb.Matchup, error)
 	ListPlayoffBracketMatchupsByLeague(context.Context, int64) ([]sleeperdb.PlayoffBracketMatchup, error)
 	ListRosterEntriesByLeagueAndWeek(context.Context, sleeperdb.ListRosterEntriesByLeagueAndWeekParams) ([]sleeperdb.ListRosterEntriesByLeagueAndWeekRow, error)
@@ -61,9 +63,11 @@ type config struct {
 	sleeperDB                 databaseConfig
 	sleeperLeagueID           string
 	sleeperMainLeagueID       string
-	sleeperSync               sleeperSyncConfig
-	espnPositionLookupEnabled bool
-	statsCacheTTL             time.Duration
+	sleeperSync                sleeperSyncConfig
+	espnPositionLookupEnabled  bool
+	sleeperLiveMatchupsEnabled bool
+	sleeperLiveMatchupsTTL     time.Duration
+	statsCacheTTL              time.Duration
 }
 
 type dependencyPinger func(context.Context) error
@@ -83,9 +87,10 @@ type application struct {
 	bgCancel              context.CancelFunc
 	espnPing              dependencyPinger
 	sleeperPing           dependencyPinger
-	draftTime             DraftTimeLookup
-	espnPositions         ESPNAthletePositionLookup
-	seasonResults         func(*http.Request) (archive.SeasonResultList, error)
+	draftTime           DraftTimeLookup
+	espnPositions       ESPNAthletePositionLookup
+	sleeperLiveMatchups SleeperLiveMatchupsLookup
+	seasonResults       func(*http.Request) (archive.SeasonResultList, error)
 	statsPageData         func(context.Context) (appstats.PageData, error)
 	statsCache            *statsPageCache
 	playersCache          *playersIndexCache
@@ -119,6 +124,8 @@ func main() {
 	cfg.sleeperMainLeagueID = envCfg.sleeperMainLeagueID
 	cfg.sleeperSync = envCfg.sleeperSync
 	cfg.espnPositionLookupEnabled = envCfg.espnPositionLookupEnabled
+	cfg.sleeperLiveMatchupsEnabled = envCfg.sleeperLiveMatchupsEnabled
+	cfg.sleeperLiveMatchupsTTL = envCfg.sleeperLiveMatchupsTTL
 	cfg.statsCacheTTL = envCfg.statsCacheTTL
 	cfg.ownerAliases = envCfg.ownerAliases
 	cfg.ownerIdentitiesFile = envCfg.ownerIdentitiesFile
@@ -192,20 +199,30 @@ func main() {
 		auth = newPasscodeAuth(cfg.leaguePasscode, cfg.sessionMaxAge, strings.EqualFold(cfg.env, "production"))
 	}
 
+	var sleeperLiveMatchups SleeperLiveMatchupsLookup
+	if cfg.demoMode {
+		logger.Info("live Sleeper current-week matchup overlay disabled in DEMO_MODE")
+	} else if cfg.sleeperLiveMatchupsEnabled {
+		sleeperLiveMatchups = NewSleeperLiveMatchupsLookup(cfg.sleeperSync.apiBaseURL, cfg.sleeperLiveMatchupsTTL, logger)
+	} else {
+		logger.Info("live Sleeper current-week matchup overlay disabled via SLEEPER_LIVE_MATCHUPS_ENABLED")
+	}
+
 	app := &application{
-		config:          cfg,
-		logger:          logger,
-		queries:         queries,
-		sleeperQueries:  sleeperQueries,
-		sleeperSyncRuns: sleeperSyncRuns,
-		archive:         archiveSvc,
-		auth:            auth,
-		espnPing:        dbConn.PingContext,
-		sleeperPing:     sleeperPing,
-		draftTime:       NewDraftTimeLookup(logger),
-		espnPositions:   espnPositions,
-		statsCache:      newStatsPageCache(cfg.statsCacheTTL),
-		playersCache:    newPlayersIndexCache(cfg.statsCacheTTL),
+		config:              cfg,
+		logger:              logger,
+		queries:             queries,
+		sleeperQueries:      sleeperQueries,
+		sleeperSyncRuns:     sleeperSyncRuns,
+		archive:             archiveSvc,
+		auth:                auth,
+		espnPing:            dbConn.PingContext,
+		sleeperPing:         sleeperPing,
+		draftTime:           NewDraftTimeLookup(logger),
+		espnPositions:       espnPositions,
+		sleeperLiveMatchups: sleeperLiveMatchups,
+		statsCache:          newStatsPageCache(cfg.statsCacheTTL),
+		playersCache:        newPlayersIndexCache(cfg.statsCacheTTL),
 	}
 	app.seasonResults = app.seasonResultsPage
 
@@ -229,10 +246,10 @@ func main() {
 
 		if app.sleeperSyncStartupErr == "" && syncDBConn != nil {
 			initCtx, initCancel := context.WithTimeout(context.Background(), 5*time.Second)
-			err := sleepersync.EnsureSyncRunsSchema(initCtx, syncDBConn)
+			err := sleepersync.EnsureArchiveSchema(initCtx, syncDBConn)
 			initCancel()
 			if err != nil {
-				logger.Error("failed to ensure sleeper_sync_runs schema; background sync disabled", "error", err)
+				logger.Error("failed to ensure sleeper archive schema; background sync disabled", "error", err)
 				app.sleeperSyncStartupErr = err.Error()
 			} else {
 				syncClient := sleeper.NewClient(cfg.sleeperSync.apiBaseURL, sleeper.DefaultTimeout)

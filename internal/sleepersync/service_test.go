@@ -128,17 +128,24 @@ func TestWeekRangeAndReportWarnings(t *testing.T) {
 	}
 
 	complete := sleeperdb.ListLeagueReportsRow{
-		TotalRosters:               4,
-		TeamCount:                  4,
-		DraftPickCount:             8,
-		MatchupEntryCount:          4,
-		WeeklyRosterEntryCount:     8,
-		PlayoffBracketMatchupCount: 2,
-		ChampionTeamName:           "Alpha",
-		RunnerUpTeamName:           "Beta",
+		TotalRosters:                 4,
+		TeamCount:                    4,
+		DraftPickCount:               8,
+		MatchupEntryCount:            4,
+		WeeklyRosterEntryCount:       8,
+		WeeklyRosterScoredEntryCount: 8,
+		PlayoffBracketMatchupCount:   2,
+		ChampionTeamName:             "Alpha",
+		RunnerUpTeamName:             "Beta",
 	}
 	if warnings := ReportWarnings(complete); len(warnings) != 0 {
 		t.Fatalf("expected no warnings, got %v", warnings)
+	}
+
+	unscored := complete
+	unscored.WeeklyRosterScoredEntryCount = 0
+	if warnings := ReportWarnings(unscored); len(warnings) != 1 || warnings[0] != "no weekly player scores archived" {
+		t.Fatalf("expected unscored weekly roster warning, got %v", warnings)
 	}
 
 	empty := sleeperdb.ListLeagueReportsRow{
@@ -255,6 +262,9 @@ func (f *fakeStore) ListLeagueReports(context.Context) ([]sleeperdb.ListLeagueRe
 				r.CurrentRosterEntryCount++
 			} else {
 				r.WeeklyRosterEntryCount++
+				if re.Points.Valid {
+					r.WeeklyRosterScoredEntryCount++
+				}
 			}
 		}
 		for _, b := range f.brackets {
@@ -441,9 +451,23 @@ func (f *fakeStore) UpsertRosterEntry(_ context.Context, arg sleeperdb.UpsertRos
 		PlayerID:   arg.PlayerID,
 		RosterSlot: arg.RosterSlot,
 		IsStarter:  arg.IsStarter,
+		Points:     arg.Points,
 	}
 	f.rosters[key] = r
 	return r, nil
+}
+
+func (f *fakeStore) DeleteStaleRosterEntries(_ context.Context, leagueID int64, week, rosterID int32, keepPlayerIDs []int64) error {
+	keep := make(map[int64]bool, len(keepPlayerIDs))
+	for _, id := range keepPlayerIDs {
+		keep[id] = true
+	}
+	for k, r := range f.rosters {
+		if r.LeagueID == leagueID && r.Week == week && r.RosterID == rosterID && !keep[r.PlayerID] {
+			delete(f.rosters, k)
+		}
+	}
+	return nil
 }
 
 func (f *fakeStore) UpsertDraftPick(_ context.Context, arg sleeperdb.UpsertDraftPickParams) (sleeperdb.Draft, error) {
@@ -478,9 +502,20 @@ func (f *fakeStore) UpsertMatchup(_ context.Context, arg sleeperdb.UpsertMatchup
 		MatchupType:      arg.MatchupType,
 		Starters:         arg.Starters,
 		Players:          arg.Players,
+		StartersPoints:   arg.StartersPoints,
+		PlayersPoints:    arg.PlayersPoints,
 	}
 	f.matchups[key] = m
 	return m, nil
+}
+
+func (f *fakeStore) DeleteStaleMatchupEntries(_ context.Context, arg sleeperdb.DeleteStaleMatchupEntriesParams) error {
+	for k, m := range f.matchups {
+		if m.LeagueID == arg.LeagueID && m.Week == arg.Week && m.RosterID == arg.RosterID && m.MatchupID != arg.MatchupID {
+			delete(f.matchups, k)
+		}
+	}
+	return nil
 }
 
 func (f *fakeStore) UpsertPlayoffBracketMatchup(_ context.Context, arg sleeperdb.UpsertPlayoffBracketMatchupParams) (sleeperdb.PlayoffBracketMatchup, error) {
@@ -612,13 +647,13 @@ func TestArchiveBasicEndToEndAndIdempotent(t *testing.T) {
 			]`))
 		case "/league/l2024/matchups/1", "/league/l2025/matchups/1":
 			_, _ = w.Write([]byte(`[
-				{"roster_id":1,"matchup_id":1,"points":100.5,"players":["p1"],"starters":["p1"]},
-				{"roster_id":2,"matchup_id":1,"points":95.25,"players":["p2"],"starters":["p2"]}
+				{"roster_id":1,"matchup_id":1,"points":100.5,"players":["p1"],"starters":["p1"],"starters_points":[100.5],"players_points":{"p1":100.5}},
+				{"roster_id":2,"matchup_id":1,"points":95.25,"players":["p2"],"starters":["p2"],"starters_points":[95.25],"players_points":{"p2":95.25}}
 			]`))
 		case "/league/l2024/matchups/2", "/league/l2025/matchups/2":
 			_, _ = w.Write([]byte(`[
-				{"roster_id":1,"matchup_id":1,"points":80.0,"players":["p1"],"starters":["p1"]},
-				{"roster_id":2,"matchup_id":1,"points":110.0,"players":["p2"],"starters":["p2"]}
+				{"roster_id":1,"matchup_id":1,"points":80.0,"players":["p1"],"starters":["p1"],"starters_points":[80.0],"players_points":{"p1":80.0}},
+				{"roster_id":2,"matchup_id":1,"points":110.0,"players":["p2"],"starters":["p2"],"starters_points":[110.0],"players_points":{"p2":110.0}}
 			]`))
 		case "/league/l2024/matchups/3", "/league/l2025/matchups/3":
 			_, _ = w.Write([]byte(`[]`))
@@ -766,7 +801,7 @@ func TestIncrementalSyncAutoDiscoveryTTLFreezingAndPreDraft(t *testing.T) {
 			_, _ = w.Write([]byte(`[{"player_id":"p1","roster_id":1,"round":1,"pick_no":1},{"player_id":"p2","roster_id":2,"round":1,"pick_no":2}]`))
 		case "/league/l2024/matchups/1":
 			league2024Calls.Add(1)
-			_, _ = w.Write([]byte(`[{"roster_id":1,"matchup_id":1,"points":100,"players":["p1"],"starters":["p1"]},{"roster_id":2,"matchup_id":1,"points":90,"players":["p2"],"starters":["p2"]}]`))
+			_, _ = w.Write([]byte(`[{"roster_id":1,"matchup_id":1,"points":100,"players":["p1"],"starters":["p1"],"starters_points":[100.0],"players_points":{"p1":100.0}},{"roster_id":2,"matchup_id":1,"points":90,"players":["p2"],"starters":["p2"],"starters_points":[90.0],"players_points":{"p2":90.0}}]`))
 		case "/league/l2024/matchups/2":
 			league2024Calls.Add(1)
 			_, _ = w.Write([]byte(`[]`))
@@ -790,7 +825,7 @@ func TestIncrementalSyncAutoDiscoveryTTLFreezingAndPreDraft(t *testing.T) {
 			_, _ = w.Write([]byte(`[{"player_id":"p1","roster_id":1,"round":1,"pick_no":1},{"player_id":"p2","roster_id":2,"round":1,"pick_no":2}]`))
 		case "/league/l2025/matchups/1":
 			league2025Calls.Add(1)
-			_, _ = w.Write([]byte(`[{"roster_id":1,"matchup_id":1,"points":110,"players":["p1"],"starters":["p1"]},{"roster_id":2,"matchup_id":1,"points":95,"players":["p2"],"starters":["p2"]}]`))
+			_, _ = w.Write([]byte(`[{"roster_id":1,"matchup_id":1,"points":110,"players":["p1"],"starters":["p1"],"starters_points":[110.0],"players_points":{"p1":110.0}},{"roster_id":2,"matchup_id":1,"points":95,"players":["p2"],"starters":["p2"],"starters_points":[95.0],"players_points":{"p2":95.0}}]`))
 		case "/league/l2025/matchups/2":
 			league2025Calls.Add(1)
 			_, _ = w.Write([]byte(`[]`))
@@ -1004,5 +1039,292 @@ func TestInProgressLeagueKeepsFinalStandingsZeroUntilComplete(t *testing.T) {
 	t2 = store.teams[fmt.Sprintf("%d:2", dbLeague.ID)]
 	if t2.FinalStanding != 1 || t1.FinalStanding != 2 {
 		t.Fatalf("expected completed final standings roster2=1 roster1=2, got roster2=%d roster1=%d", t2.FinalStanding, t1.FinalStanding)
+	}
+}
+
+func TestPlayerPointsAndStarterSlotsAndNilSafeJSON(t *testing.T) {
+	store := newFakeStore(nil)
+	ctx := context.Background()
+
+	for _, id := range []string{"p1", "p2", "p3", "p4", "p5", "p6"} {
+		if _, err := store.UpsertPlayer(ctx, sleeperdb.UpsertPlayerParams{SleeperID: id, Name: id}); err != nil {
+			t.Fatalf("upsert player %s: %v", id, err)
+		}
+	}
+
+	league := sleeper.League{
+		LeagueID:        "l1",
+		Season:          "2025",
+		Name:            "Slots League",
+		Status:          "complete",
+		TotalRosters:    1,
+		RosterPositions: []string{"QB", "RB", "FLEX", "DEF", "BN", "IR", "TAXI"},
+	}
+	emptyPosLeague := sleeper.League{
+		LeagueID:     "l2",
+		Season:       "2024",
+		Name:         "No Slots League",
+		Status:       "complete",
+		TotalRosters: 1,
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/league/l1/matchups/1":
+			_, _ = w.Write([]byte(`[{
+				"roster_id":1,"matchup_id":1,"points":31.50,
+				"starters":["p1","p2","p3","p4"],
+				"starters_points":[24.5,0.0,-0.001,-1.5],
+				"players":["p1","p2","p3","p4","p5","p6"],
+				"players_points":{"p1":24.5,"p2":0.0,"p3":-0.001,"p4":-1.5,"p5":8.5,"p6":null}
+			}]`))
+		case "/league/l1/matchups/2", "/league/l2/matchups/2":
+			_, _ = w.Write([]byte(`[]`))
+		case "/league/l2/matchups/1":
+			_, _ = w.Write([]byte(`[{"roster_id":1,"matchup_id":1,"points":10.0,"starters":["p1"],"players":["p1"]}]`))
+		default:
+			http.Error(w, "unexpected path "+r.URL.Path, http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	svc := NewService(Config{SleeperUserID: "u1", StartSeason: 2024, EndSeason: 2025}, sleeper.NewClient(srv.URL, 5*time.Second), store)
+	plans := []SeasonPlan{
+		{Season: 2025, Leagues: []sleeper.League{league}},
+		{Season: 2024, Leagues: []sleeper.League{emptyPosLeague}},
+	}
+	summary, err := func() (Summary, error) {
+		_, leagueIDs, err := svc.archiveLeaguesFromPlans(ctx, plans)
+		if err != nil {
+			return Summary{}, err
+		}
+		mCount, cached, err := svc.archiveMatchupsFromPlans(ctx, plans, leagueIDs)
+		if err != nil {
+			return Summary{}, err
+		}
+		rCount, err := svc.archiveWeeklyRostersFromPlans(ctx, plans, leagueIDs, cached)
+		return Summary{MatchupEntries: mCount, WeeklyRosterEntries: rCount}, err
+	}()
+	if err != nil {
+		t.Fatalf("archive failed: %v", err)
+	}
+	if summary.MatchupEntries != 2 || summary.WeeklyRosterEntries != 7 {
+		t.Fatalf("unexpected summary: %+v", summary)
+	}
+
+	l1ID := store.leagues["l1"].ID
+	byPlayer := make(map[string]sleeperdb.Roster)
+	for _, r := range store.rosters {
+		if r.LeagueID != l1ID || r.Week != 1 {
+			continue
+		}
+		for _, p := range store.players {
+			if p.ID == r.PlayerID {
+				byPlayer[p.SleeperID] = r
+			}
+		}
+	}
+	want := map[string]struct {
+		slot    string
+		starter bool
+		valid   bool
+		points  string
+	}{
+		"p1": {"QB", true, true, "24.50"},
+		"p2": {"RB", true, true, "0.00"},
+		"p3": {"FLEX", true, true, "0.00"},
+		"p4": {"DEF", true, true, "-1.50"},
+		"p5": {"bench", false, true, "8.50"},
+		"p6": {"bench", false, false, ""},
+	}
+	for pid, w := range want {
+		got, ok := byPlayer[pid]
+		if !ok {
+			t.Fatalf("missing roster row for %s", pid)
+		}
+		if got.RosterSlot != w.slot || got.IsStarter != w.starter || got.Points.Valid != w.valid || got.Points.String != w.points {
+			t.Fatalf("%s got=%+v want=%+v", pid, got, w)
+		}
+	}
+
+	l2ID := store.leagues["l2"].ID
+	l2Matchup := store.matchups[fmt.Sprintf("%d:1:1:1", l2ID)]
+	if string(l2Matchup.StartersPoints) != "[]" || string(l2Matchup.PlayersPoints) != "{}" {
+		t.Fatalf("nil JSON fields must serialize to [] and {}, got starters_points=%s players_points=%s", l2Matchup.StartersPoints, l2Matchup.PlayersPoints)
+	}
+	l2Roster := store.rosters[fmt.Sprintf("%d:1:1:%d", l2ID, store.players["p1"].ID)]
+	if l2Roster.RosterSlot != "starter" || l2Roster.Points.Valid {
+		t.Fatalf("empty roster_positions starter fallback got=%+v, want slot=starter points=NULL", l2Roster)
+	}
+}
+
+func TestIncrementalSyncUnfreezesCompletedLeagueWithoutPlayerScoresThenRefreezes(t *testing.T) {
+	now := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
+	var matchupCalls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/players/nfl":
+			_, _ = w.Write([]byte(`{"p1":{"player_id":"p1","first_name":"Pat","last_name":"One","position":"QB"}}`))
+		case "/user/u1/leagues/nfl/2024":
+			_, _ = w.Write([]byte(`[{"league_id":"l2024","season":"2024","name":"Main 2024","status":"complete","total_rosters":2,"roster_positions":["QB","BN"],"settings":{"playoff_week_start":1}}]`))
+		case "/league/l2024/users":
+			_, _ = w.Write([]byte(`[{"user_id":"u1","display_name":"Alice"},{"user_id":"u2","display_name":"Bob"}]`))
+		case "/league/l2024/rosters":
+			_, _ = w.Write([]byte(`[{"roster_id":1,"owner_id":"u1","players":["p1"],"starters":["p1"],"settings":{"wins":10,"losses":4}},{"roster_id":2,"owner_id":"u2","settings":{"wins":4,"losses":10}}]`))
+		case "/league/l2024/drafts":
+			_, _ = w.Write([]byte(`[{"draft_id":"d2024"}]`))
+		case "/draft/d2024/picks":
+			_, _ = w.Write([]byte(`[{"player_id":"p1","roster_id":1,"round":1,"pick_no":1}]`))
+		case "/league/l2024/matchups/1":
+			matchupCalls.Add(1)
+			_, _ = w.Write([]byte(`[{"roster_id":1,"matchup_id":1,"points":24.5,"players":["p1"],"starters":["p1"],"starters_points":[24.5],"players_points":{"p1":24.5}},{"roster_id":2,"matchup_id":1,"points":0,"players":[],"starters":[],"starters_points":[],"players_points":{}}]`))
+		case "/league/l2024/matchups/2":
+			_, _ = w.Write([]byte(`[]`))
+		case "/league/l2024/winners_bracket":
+			_, _ = w.Write([]byte(`[{"r":1,"m":1,"t1":1,"t2":2,"w":1,"l":2,"p":1}]`))
+		case "/league/l2024/losers_bracket":
+			_, _ = w.Write([]byte(`[]`))
+		default:
+			http.Error(w, "unexpected path "+r.URL.Path, http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	store := newFakeStore(func() time.Time { return now })
+	ctx := context.Background()
+	l, _ := store.UpsertLeague(ctx, sleeperdb.UpsertLeagueParams{SleeperLeagueID: "l2024", Season: 2024, Name: "Main 2024", Status: "complete", TotalRosters: 2})
+	p, _ := store.UpsertPlayer(ctx, sleeperdb.UpsertPlayerParams{SleeperID: "p1", Name: "Pat One"})
+	t1, _ := store.UpsertTeam(ctx, sleeperdb.UpsertTeamParams{LeagueID: l.ID, RosterID: 1, OwnerID: "u1", TeamName: "Alpha", FinalStanding: 1})
+	_, _ = store.UpsertTeam(ctx, sleeperdb.UpsertTeamParams{LeagueID: l.ID, RosterID: 2, OwnerID: "u2", TeamName: "Beta", FinalStanding: 2})
+	_, _ = store.UpsertDraftPick(ctx, sleeperdb.UpsertDraftPickParams{LeagueID: l.ID, DraftID: "d2024", TeamID: t1.ID, PlayerID: p.ID, OverallPick: 1, RoundNum: 1, RoundPick: 1})
+	_, _ = store.UpsertMatchup(ctx, sleeperdb.UpsertMatchupParams{LeagueID: l.ID, Week: 1, MatchupID: 1, RosterID: 1, Points: "24.50", Starters: []byte(`["p1"]`), Players: []byte(`["p1"]`), StartersPoints: []byte(`[]`), PlayersPoints: []byte(`{}`)})
+	_, _ = store.UpsertPlayoffBracketMatchup(ctx, sleeperdb.UpsertPlayoffBracketMatchupParams{LeagueID: l.ID, BracketType: "WINNERS_BRACKET", RoundNum: 1, MatchupID: 1, Placement: sql.NullInt32{Int32: 1, Valid: true}, WinnerRosterID: sql.NullInt32{Int32: 1, Valid: true}, LoserRosterID: sql.NullInt32{Int32: 2, Valid: true}})
+	// Pre-migration weekly roster entry with NULL points.
+	_, _ = store.UpsertRosterEntry(ctx, sleeperdb.UpsertRosterEntryParams{LeagueID: l.ID, Week: 1, RosterID: 1, PlayerID: p.ID, RosterSlot: "starter", IsStarter: true, Points: sql.NullString{}})
+
+	svc := NewService(Config{SleeperUserID: "u1", SleeperMainLeagueID: "l2024", StartSeason: 2024, EndSeason: 2024, PlayersRefreshTTL: 24 * time.Hour}, sleeper.NewClient(srv.URL, 5*time.Second), store)
+	svc.SetNowFunc(func() time.Time { return now })
+
+	r1, err := svc.RunTracked(ctx, "incremental")
+	if err != nil {
+		t.Fatalf("run 1: %v", err)
+	}
+	if r1.SkippedCompleteLeagues != 0 || r1.Leagues != 1 || matchupCalls.Load() != 1 {
+		t.Fatalf("expected unscored complete league to backfill once (single matchup fetch); summary=%+v matchupCalls=%d", r1, matchupCalls.Load())
+	}
+	updatedRoster := store.rosters[fmt.Sprintf("%d:1:1:%d", l.ID, p.ID)]
+	if !updatedRoster.Points.Valid || updatedRoster.Points.String != "24.50" || updatedRoster.RosterSlot != "QB" {
+		t.Fatalf("expected backfilled score 24.50 and slot QB, got %+v", updatedRoster)
+	}
+
+	matchupCalls.Store(0)
+	r2, err := svc.RunTracked(ctx, "incremental")
+	if err != nil {
+		t.Fatalf("run 2: %v", err)
+	}
+	if r2.SkippedCompleteLeagues != 1 || r2.Leagues != 0 || matchupCalls.Load() != 0 {
+		t.Fatalf("expected backfilled complete league to freeze on run 2; summary=%+v matchupCalls=%d", r2, matchupCalls.Load())
+	}
+}
+
+func TestInProgressHygienePrunesDroppedPlayersStaleMatchupIDsAndBoundsFutureWeeks(t *testing.T) {
+	ctx := context.Background()
+	store := newFakeStore(nil)
+	p1, _ := store.UpsertPlayer(ctx, sleeperdb.UpsertPlayerParams{SleeperID: "p1", Name: "Keep Player"})
+	p2, _ := store.UpsertPlayer(ctx, sleeperdb.UpsertPlayerParams{SleeperID: "p2", Name: "Dropped Player"})
+
+	var week6Calls atomic.Int32
+	var preDraftMatchupCalls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/league/live/users":
+			_, _ = w.Write([]byte(`[{"user_id":"u1","display_name":"Alice"}]`))
+		case "/league/live/rosters":
+			_, _ = w.Write([]byte(`[{"roster_id":1,"owner_id":"u1","players":["p1"],"starters":["p1"],"settings":{"wins":3,"losses":1}}]`))
+		case "/league/live/matchups/1", "/league/live/matchups/2", "/league/live/matchups/3", "/league/live/matchups/4":
+			_, _ = w.Write([]byte(`[{"roster_id":1,"matchup_id":1,"points":100.0,"players":["p1"],"starters":["p1"],"starters_points":[100.0],"players_points":{"p1":100.0}}]`))
+		case "/league/live/matchups/5":
+			// Transitioned from matchup_id=null (-1) to matchup_id=1 and dropped p2.
+			_, _ = w.Write([]byte(`[{"roster_id":1,"matchup_id":1,"points":24.0,"players":["p1"],"starters":["p1"],"starters_points":[24.0],"players_points":{"p1":24.0}}]`))
+		case "/league/live/matchups/6":
+			week6Calls.Add(1)
+			_, _ = w.Write([]byte(`[{"roster_id":1,"matchup_id":1,"points":0.0}]`))
+		default:
+			if strings.HasPrefix(r.URL.Path, "/league/pre/matchups/") {
+				preDraftMatchupCalls.Add(1)
+				_, _ = w.Write([]byte(`[]`))
+				return
+			}
+			http.Error(w, "unexpected path "+r.URL.Path, http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	l, _ := store.UpsertLeague(ctx, sleeperdb.UpsertLeagueParams{SleeperLeagueID: "live", Season: 2026, Name: "Live", Status: "in_season", TotalRosters: 1})
+	// Pre-existing ghost rows: p2 on week 0 and week 5, and negative matchup_id placeholder on week 5.
+	_, _ = store.UpsertRosterEntry(ctx, sleeperdb.UpsertRosterEntryParams{LeagueID: l.ID, Week: 0, RosterID: 1, PlayerID: p2.ID, RosterSlot: "bench"})
+	_, _ = store.UpsertRosterEntry(ctx, sleeperdb.UpsertRosterEntryParams{LeagueID: l.ID, Week: 5, RosterID: 1, PlayerID: p2.ID, RosterSlot: "WR", IsStarter: true, Points: sql.NullString{String: "15.00", Valid: true}})
+	_, _ = store.UpsertMatchup(ctx, sleeperdb.UpsertMatchupParams{LeagueID: l.ID, Week: 5, MatchupID: -1, RosterID: 1, Points: "0.00"})
+
+	liveLeague := sleeper.League{
+		LeagueID:        "live",
+		Season:          "2026",
+		Name:            "Live",
+		Status:          "in_season",
+		TotalRosters:    1,
+		RosterPositions: []string{"QB", "BN"},
+		Settings:        []byte(`{"leg":5,"last_scored_leg":4}`),
+	}
+	preLeague := sleeper.League{
+		LeagueID:     "pre",
+		Season:       "2027",
+		Name:         "Pre",
+		Status:       "pre_draft",
+		TotalRosters: 1,
+	}
+
+	svc := NewService(Config{SleeperUserID: "u1", StartSeason: 2026, EndSeason: 2027}, sleeper.NewClient(srv.URL, 5*time.Second), store)
+	plans := []SeasonPlan{
+		{Season: 2026, Leagues: []sleeper.League{liveLeague}},
+		{Season: 2027, Leagues: []sleeper.League{preLeague}},
+	}
+	_, leagueIDs, err := svc.archiveLeaguesFromPlans(ctx, plans)
+	if err != nil {
+		t.Fatalf("archiveLeaguesFromPlans: %v", err)
+	}
+	if _, _, err := svc.archiveTeamsAndRostersFromPlans(ctx, plans[:1], leagueIDs); err != nil {
+		t.Fatalf("archiveTeamsAndRostersFromPlans: %v", err)
+	}
+	_, cached, err := svc.archiveMatchupsFromPlans(ctx, plans, leagueIDs)
+	if err != nil {
+		t.Fatalf("archiveMatchupsFromPlans: %v", err)
+	}
+	if _, err := svc.archiveWeeklyRostersFromPlans(ctx, plans, leagueIDs, cached); err != nil {
+		t.Fatalf("archiveWeeklyRostersFromPlans: %v", err)
+	}
+
+	if week6Calls.Load() != 0 {
+		t.Fatalf("expected sync to stop after leg=5, got %d week-6 requests", week6Calls.Load())
+	}
+	if preDraftMatchupCalls.Load() != 0 {
+		t.Fatalf("expected pre_draft league to skip /matchups/, got %d requests", preDraftMatchupCalls.Load())
+	}
+	if _, ok := store.rosters[fmt.Sprintf("%d:0:1:%d", l.ID, p2.ID)]; ok {
+		t.Fatal("expected dropped player p2 pruned from week 0 roster")
+	}
+	if _, ok := store.rosters[fmt.Sprintf("%d:5:1:%d", l.ID, p2.ID)]; ok {
+		t.Fatal("expected dropped player p2 pruned from week 5 roster")
+	}
+	if _, ok := store.rosters[fmt.Sprintf("%d:5:1:%d", l.ID, p1.ID)]; !ok {
+		t.Fatal("expected active player p1 retained on week 5 roster")
+	}
+	if _, ok := store.matchups[fmt.Sprintf("%d:5:-1:1", l.ID)]; ok {
+		t.Fatal("expected stale placeholder matchup_id=-1 pruned for week 5")
+	}
+	if _, ok := store.matchups[fmt.Sprintf("%d:5:1:1", l.ID)]; !ok {
+		t.Fatal("expected active matchup_id=1 retained for week 5")
 	}
 }

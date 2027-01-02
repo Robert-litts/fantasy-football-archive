@@ -140,8 +140,10 @@ type envConfig struct {
 	dbMaxOpenConns            int
 	dbMaxIdleConns            int
 	dbMaxIdleTime             time.Duration
-	espnPositionLookupEnabled bool
-	statsCacheTTL             time.Duration
+	espnPositionLookupEnabled  bool
+	sleeperLiveMatchupsEnabled bool
+	sleeperLiveMatchupsTTL     time.Duration
+	statsCacheTTL              time.Duration
 }
 
 func loadEnvironment() (envConfig, error) {
@@ -240,6 +242,29 @@ func loadEnvironmentFrom(getenv func(string) string) (envConfig, error) {
 		espnPositionLookupEnabled = parsed
 	}
 	cfg.espnPositionLookupEnabled = espnPositionLookupEnabled
+
+	sleeperLiveMatchupsEnabled := true
+	if raw := strings.TrimSpace(getenv("SLEEPER_LIVE_MATCHUPS_ENABLED")); raw != "" {
+		parsed, err := strconv.ParseBool(raw)
+		if err != nil {
+			return envConfig{}, fmt.Errorf("invalid SLEEPER_LIVE_MATCHUPS_ENABLED: %w", err)
+		}
+		sleeperLiveMatchupsEnabled = parsed
+	}
+	cfg.sleeperLiveMatchupsEnabled = sleeperLiveMatchupsEnabled
+
+	sleeperLiveMatchupsTTL := defaultSleeperLiveMatchupsTTL
+	if raw := strings.TrimSpace(getenv("SLEEPER_LIVE_MATCHUPS_TTL")); raw != "" {
+		parsed, err := time.ParseDuration(raw)
+		if err != nil {
+			return envConfig{}, fmt.Errorf("invalid SLEEPER_LIVE_MATCHUPS_TTL: %w", err)
+		}
+		if parsed <= 0 {
+			return envConfig{}, errors.New("invalid SLEEPER_LIVE_MATCHUPS_TTL: must be positive")
+		}
+		sleeperLiveMatchupsTTL = parsed
+	}
+	cfg.sleeperLiveMatchupsTTL = sleeperLiveMatchupsTTL
 
 	statsCacheTTL := defaultStatsCacheTTL
 	if raw := strings.TrimSpace(getenv("STATS_CACHE_TTL")); raw != "" {

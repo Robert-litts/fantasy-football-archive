@@ -37,13 +37,15 @@ INSERT INTO rosters (
     roster_id,
     player_id,
     roster_slot,
-    is_starter
+    is_starter,
+    points
 ) VALUES (
-    $1, $2, $3, $4, $5, $6
+    $1, $2, $3, $4, $5, $6, $7
 )
 ON CONFLICT (league_id, week, roster_id, player_id) DO UPDATE SET
     roster_slot = EXCLUDED.roster_slot,
-    is_starter = EXCLUDED.is_starter
+    is_starter = EXCLUDED.is_starter,
+    points = EXCLUDED.points
 RETURNING *;
 
 -- name: ListRosterEntriesByLeague :many

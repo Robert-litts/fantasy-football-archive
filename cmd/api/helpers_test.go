@@ -163,6 +163,10 @@ func TestLoadEnvironmentFromRejectsMissingOrInvalidVars(t *testing.T) {
 		{name: "invalid DB_MAX_IDLE_CONNS", key: "DB_MAX_IDLE_CONNS", value: "nope"},
 		{name: "invalid DB_MAX_IDLE_TIME", key: "DB_MAX_IDLE_TIME", value: "forever"},
 		{name: "invalid ESPN_POSITION_LOOKUP_ENABLED", key: "ESPN_POSITION_LOOKUP_ENABLED", value: "maybe"},
+		{name: "invalid SLEEPER_LIVE_MATCHUPS_ENABLED", key: "SLEEPER_LIVE_MATCHUPS_ENABLED", value: "maybe"},
+		{name: "invalid SLEEPER_LIVE_MATCHUPS_TTL", key: "SLEEPER_LIVE_MATCHUPS_TTL", value: "soon"},
+		{name: "zero SLEEPER_LIVE_MATCHUPS_TTL", key: "SLEEPER_LIVE_MATCHUPS_TTL", value: "0s"},
+		{name: "negative SLEEPER_LIVE_MATCHUPS_TTL", key: "SLEEPER_LIVE_MATCHUPS_TTL", value: "-10s"},
 		{name: "invalid STATS_CACHE_TTL", key: "STATS_CACHE_TTL", value: "soon"},
 		{name: "negative STATS_CACHE_TTL", key: "STATS_CACHE_TTL", value: "-1m"},
 	}
@@ -188,6 +192,27 @@ func TestLoadEnvironmentFromRejectsMissingOrInvalidVars(t *testing.T) {
 			t.Fatal("expected error when DEMO_MODE=true and SLEEPER_SYNC_ENABLED=true")
 		}
 	})
+}
+
+func TestLoadEnvironmentFromSleeperLiveMatchupsConfig(t *testing.T) {
+	cfg, err := loadEnvironmentFrom(mapGetenv(baseTestEnv()))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !cfg.sleeperLiveMatchupsEnabled || cfg.sleeperLiveMatchupsTTL != 60*time.Second {
+		t.Fatalf("unexpected defaults: enabled=%t ttl=%v", cfg.sleeperLiveMatchupsEnabled, cfg.sleeperLiveMatchupsTTL)
+	}
+
+	env := baseTestEnv()
+	env["SLEEPER_LIVE_MATCHUPS_ENABLED"] = "false"
+	env["SLEEPER_LIVE_MATCHUPS_TTL"] = "2m"
+	cfg2, err := loadEnvironmentFrom(mapGetenv(env))
+	if err != nil {
+		t.Fatalf("unexpected override error: %v", err)
+	}
+	if cfg2.sleeperLiveMatchupsEnabled || cfg2.sleeperLiveMatchupsTTL != 2*time.Minute {
+		t.Fatalf("unexpected overrides: enabled=%t ttl=%v", cfg2.sleeperLiveMatchupsEnabled, cfg2.sleeperLiveMatchupsTTL)
+	}
 }
 
 func TestLoadEnvironmentFromSleeperSyncConfig(t *testing.T) {

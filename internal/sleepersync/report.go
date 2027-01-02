@@ -29,6 +29,8 @@ func ReportWarnings(report sleeperdb.ListLeagueReportsRow) []string {
 	}
 	if report.WeeklyRosterEntryCount == 0 {
 		warnings = append(warnings, "no weekly roster entries archived")
+	} else if report.WeeklyRosterScoredEntryCount == 0 {
+		warnings = append(warnings, "no weekly player scores archived")
 	}
 	if report.PlayoffBracketMatchupCount == 0 {
 		warnings = append(warnings, "no playoff bracket matchups archived")

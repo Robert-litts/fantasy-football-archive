@@ -1,6 +1,7 @@
 package templates
 
 import (
+	"math"
 	"net/url"
 	"strconv"
 	"strings"
@@ -151,6 +152,7 @@ func matchupsWeekViewFromPage(page matchupsview.PageData) matchupsview.WeekViewD
 		HasBracket:        page.SelectedLeague.Provider == archive.ProviderSleeper,
 		BracketAvailable:  page.Brackets.Available,
 		FallbackWeek:      page.FallbackWeek,
+		LiveUpdatedLabel:  page.LiveUpdatedLabel,
 		Matchups:          page.SelectedWeekRows,
 	}
 }
@@ -200,7 +202,7 @@ templ MatchupsContent(page matchupsview.PageData) {
 			<div class="sign-head-main">
 				<h1 class="sign-title">Matchups</h1>
 				<p class="sign-desc">
-					Week-by-week box scores for every season; Sleeper (2022+) adds lineups and playoff brackets.
+					Week-by-week box scores for every season; Sleeper (2022+) adds player-by-player lineups and playoff brackets.
 				</p>
 			</div>
 			<div class="sign-colophon-group">
@@ -531,6 +533,9 @@ templ WeekTableView(data matchupsview.WeekViewData) {
 			</div>
 		</div>
 	} else {
+		if data.LiveUpdatedLabel != "" {
+			<p class="mb-3 text-xs ink-muted">Live scores via Sleeper · updated { data.LiveUpdatedLabel }</p>
+		}
 		<div class="matchup-ledger">
 			for _, matchup := range data.Matchups {
 				<article class={ "matchup-card", templ.KV("is-featured", matchup.IsChampionship || matchup.IsToiletBowl) }>
@@ -660,6 +665,41 @@ func posTagTitle(pos string) string {
 	return ""
 }
 
+func lineupSlotChip(player matchupsview.LineupPlayer) string {
+	if player.IsEmptySlot {
+		return ""
+	}
+	slot := strings.ToUpper(strings.TrimSpace(player.RosterSlot))
+	if slot == "" || slot == "STARTER" || slot == "BENCH" || slot == "BN" {
+		return ""
+	}
+	pos := strings.ToUpper(strings.TrimSpace(player.Position))
+	if pos != "" && slot == pos {
+		return ""
+	}
+	return slot
+}
+
+func lineupPointsClass(val float64, isBench bool) string {
+	cls := "lineup-pts"
+	if isBench {
+		cls += " is-bench"
+	}
+	if val < 0 {
+		cls += " is-negative"
+	} else if math.Abs(val) < 0.005 {
+		cls += " is-zero"
+	}
+	return cls
+}
+
+func lineupAdjustmentClass(adj string) string {
+	if strings.HasPrefix(strings.TrimSpace(adj), "-") {
+		return "lineup-pts is-bench is-negative"
+	}
+	return "lineup-pts is-bench is-positive"
+}
+
 templ MatchupLineupsPanel(data matchupsview.MatchupLineupsData) {
 	<div class="expand-panel">
 		<div class="expand-panel-head">
@@ -690,9 +730,17 @@ templ MatchupLineupsPanel(data matchupsview.MatchupLineupsData) {
 			</div>
 		} else {
 			if data.IsInProgress {
-				<p class="mb-3 text-xs ink-muted">In-progress snapshot — additional starters and bench players may not be synced yet.</p>
+				if data.IsLiveSnapshot && data.LiveUpdatedLabel != "" {
+					<p class="mb-3 text-xs ink-muted">Live snapshot via Sleeper · updated { data.LiveUpdatedLabel } — starters and scores update while games are in progress.</p>
+				} else if !data.HasAnyPlayerScores {
+					<p class="mb-3 text-xs ink-muted">In-progress snapshot — player scores and final lineups update on the next archive sync.</p>
+				} else {
+					<p class="mb-3 text-xs ink-muted">In-progress snapshot — additional starters, bench players, and scores may still update.</p>
+				}
+			} else if !data.HasAnyPlayerScores {
+				<p class="mb-3 text-xs ink-muted">Per-player scores are not archived for this week yet.</p>
 			}
-			<div class={ "grid gap-6", templ.KV("lg:grid-cols-2", data.Away.Present) }>
+			<div class={ "lineup-teams-grid", templ.KV("has-two", data.Away.Present) }>
 				@teamLineupCard(data.Home, data.Away.Winner, data.IsChampionship, data.IsInProgress)
 				if data.Away.Present {
 					@teamLineupCard(data.Away, data.Home.Winner, data.IsChampionship, data.IsInProgress)
@@ -737,40 +785,78 @@ templ teamLineupCard(team matchupsview.TeamLineup, oppWinner, isChampionship, is
 		</div>
 		<div class="mt-3 space-y-4">
 			<div>
-				<p class="mb-1.5 text-xs font-bold uppercase tracking-wider ink-muted">Starters</p>
+				<div class="lineup-section-head">
+					<p class="lineup-section-label">Starters</p>
+					if team.HasStarterPoints {
+						<span class="lineup-section-label" aria-hidden="true">Pts</span>
+					}
+				</div>
 				if len(team.Starters) > 0 {
 					<ul>
 						for _, player := range team.Starters {
-							<li class="flex items-center justify-between gap-3 border-b border-white/15 py-2 text-sm">
-								<div class="flex min-w-0 items-center gap-2.5">
-									<span class={ posTagClass(player.Position) } title={ posTagTitle(player.Position) }>
-										if player.Position != "" {
-											{ player.Position }
-										} else {
-											<span aria-hidden="true">—</span><span class="sr-only">Position not recorded</span>
-										}
-									</span>
-									<span class="truncate font-semibold text-white">
-										@PlayerCareerLink(player.Name, player.ESPNID, "archive-link")
-									</span>
+							{{ slotChip := lineupSlotChip(player) }}
+							<li class="lineup-row">
+								<div class="lineup-player-main">
+									if player.IsEmptySlot {
+										<span class="pos-tag" aria-hidden="true">—</span>
+										<span class="truncate ink-subtle">Empty slot</span>
+									} else {
+										<span class={ posTagClass(player.Position) } title={ posTagTitle(player.Position) }>
+											if player.Position != "" {
+												{ player.Position }
+											} else {
+												<span aria-hidden="true">—</span><span class="sr-only">Position not recorded</span>
+											}
+										</span>
+										<span class="truncate font-semibold text-white">
+											@PlayerCareerLink(player.Name, player.ESPNID, "archive-link")
+										</span>
+									}
 								</div>
-								if player.RosterSlot != "" {
-									<span class="shrink-0 text-xs uppercase tracking-wide ink-muted">{ player.RosterSlot }</span>
-								}
+								<div class="lineup-player-right">
+									if slotChip != "" {
+										<span class="lineup-slot-chip">{ slotChip }</span>
+									}
+									if team.HasStarterPoints {
+										if player.HasPoints {
+											<span class={ lineupPointsClass(player.PointsVal, false) }>{ player.Points }</span>
+										} else {
+											<span class="lineup-pts is-missing"><span aria-hidden="true">—</span><span class="sr-only">Score not recorded</span></span>
+										}
+									}
+								</div>
 							</li>
 						}
 					</ul>
+					if team.HasStarterPoints {
+						<div class="lineup-summary-row">
+							<span class="lineup-summary-label">Starters Total</span>
+							<span class="lineup-summary-pts">{ team.StartersTotal }</span>
+						</div>
+						if team.HasScoreAdjustment {
+							<div class="lineup-summary-row is-adjustment">
+								<span class="ink-muted">{ team.ScoreAdjustmentLabel }</span>
+								<span class={ lineupAdjustmentClass(team.ScoreAdjustment) }>{ team.ScoreAdjustment }</span>
+							</div>
+						}
+					}
 				} else {
 					<p class="text-xs ink-muted">No starters archived.</p>
 				}
 			</div>
 			if len(team.Bench) > 0 {
 				<div>
-					<p class="mb-1.5 text-xs font-bold uppercase tracking-wider ink-muted">Bench</p>
+					<div class="lineup-section-head">
+						<p class="lineup-section-label">Bench</p>
+						if team.HasBenchPoints {
+							<span class="lineup-section-label" aria-hidden="true">Pts</span>
+						}
+					</div>
 					<ul>
 						for _, player := range team.Bench {
-							<li class="flex items-center justify-between gap-3 border-b border-white/15 py-1.5 text-sm">
-								<div class="flex min-w-0 items-center gap-2.5">
+							{{ slotChip := lineupSlotChip(player) }}
+							<li class="lineup-row is-bench">
+								<div class="lineup-player-main">
 									<span class={ posTagClass(player.Position) } title={ posTagTitle(player.Position) }>
 										if player.Position != "" {
 											{ player.Position }
@@ -782,12 +868,27 @@ templ teamLineupCard(team matchupsview.TeamLineup, oppWinner, isChampionship, is
 										@PlayerCareerLink(player.Name, player.ESPNID, "archive-link-muted")
 									</span>
 								</div>
-								if player.RosterSlot != "" {
-									<span class="shrink-0 text-xs uppercase tracking-wide ink-subtle">{ player.RosterSlot }</span>
-								}
+								<div class="lineup-player-right">
+									if slotChip != "" {
+										<span class="lineup-slot-chip">{ slotChip }</span>
+									}
+									if team.HasBenchPoints {
+										if player.HasPoints {
+											<span class={ lineupPointsClass(player.PointsVal, true) }>{ player.Points }</span>
+										} else {
+											<span class="lineup-pts is-missing"><span aria-hidden="true">—</span><span class="sr-only">Score not recorded</span></span>
+										}
+									}
+								</div>
 							</li>
 						}
 					</ul>
+					if team.HasBenchPoints {
+						<div class="lineup-summary-row">
+							<span class="lineup-summary-label">Bench Total</span>
+							<span class="lineup-summary-pts is-bench">{ team.BenchTotal }</span>
+						</div>
+					}
 				</div>
 			}
 		</div>

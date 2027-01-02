@@ -96,6 +96,8 @@ CREATE TABLE matchups (
     matchup_type text NOT NULL DEFAULT 'regular',
     starters jsonb NOT NULL DEFAULT '[]'::jsonb,
     players jsonb NOT NULL DEFAULT '[]'::jsonb,
+    starters_points jsonb NOT NULL DEFAULT '[]'::jsonb,
+    players_points jsonb NOT NULL DEFAULT '{}'::jsonb,
     unique(league_id, week, matchup_id, roster_id)
 );
 
@@ -129,6 +131,7 @@ CREATE TABLE rosters (
     player_id bigint NOT NULL REFERENCES players(id),
     roster_slot text NOT NULL DEFAULT '',
     is_starter boolean NOT NULL DEFAULT false,
+    points numeric(12,2),
     unique(league_id, week, roster_id, player_id)
 );
 

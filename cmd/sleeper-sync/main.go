@@ -260,7 +260,7 @@ func printLeagueReports(reports []sleeperdb.ListLeagueReportsRow) {
 		fmt.Printf("  matchup weeks: %s\n", sleepersync.WeekRange(report.MatchupMinWeek, report.MatchupMaxWeek))
 		fmt.Printf("  matchup entries: %d\n", report.MatchupEntryCount)
 		fmt.Printf("  current roster entries: %d\n", report.CurrentRosterEntryCount)
-		fmt.Printf("  weekly roster entries: %d\n", report.WeeklyRosterEntryCount)
+		fmt.Printf("  weekly roster entries: %d (%d scored)\n", report.WeeklyRosterEntryCount, report.WeeklyRosterScoredEntryCount)
 		fmt.Printf("  playoff bracket matchups: %d\n", report.PlayoffBracketMatchupCount)
 		fmt.Printf("  champion: %s\n", valueOrPlaceholder(report.ChampionTeamName))
 		fmt.Printf("  runner-up: %s\n", valueOrPlaceholder(report.RunnerUpTeamName))

@@ -1,6 +1,8 @@
 package templates
 
 import (
+	"bytes"
+	"context"
 	"strings"
 	"testing"
 
@@ -309,5 +311,76 @@ func TestBuildHomeTimelineViewDefaultsToLatestCompletedAndRendersLiveStop(t *tes
 	}
 	if got := upcomingWeeksRangeLabel(archive.SeasonResult{InProgress: true, LastCompletedWeek: 14, CurrentWeek: 15, TotalWeeks: 17}); got != "Weeks 16–17 · TBD" {
 		t.Fatalf("upcomingWeeksRangeLabel = %q; want Weeks 16–17 · TBD", got)
+	}
+}
+
+func TestSeasonResultsChampionshipLineupsButtonGating(t *testing.T) {
+	var out bytes.Buffer
+	err := SeasonResults(archive.SeasonResultList{
+		Seasons: []archive.SeasonResult{
+			{
+				Provider:             archive.ProviderSleeper,
+				LeagueID:             3,
+				Season:               2025,
+				Champion:             "Champ 25",
+				RunnerUp:             "Runner 25",
+				HasChampionshipScore: true,
+				ChampionScore:        "158.14",
+				RunnerUpScore:        "154.62",
+				FinalWeek:            17,
+				ChampionTeamID:       1,
+				RunnerUpTeamID:       2,
+			},
+			{
+				Provider:             archive.ProviderESPN,
+				LeagueID:             1,
+				Season:               2021,
+				Champion:             "Champ 21",
+				RunnerUp:             "Runner 21",
+				HasChampionshipScore: true,
+				ChampionScore:        "140.00",
+				RunnerUpScore:        "130.00",
+				FinalWeek:            17,
+				ChampionTeamID:       1,
+				RunnerUpTeamID:       2,
+			},
+			{
+				Provider:             archive.ProviderSleeper,
+				LeagueID:             4,
+				Season:               2026,
+				Status:               "in_season",
+				InProgress:           true,
+				CurrentWeek:          15,
+				HasChampionshipScore: true,
+				FinalWeek:            17,
+				ChampionTeamID:       1,
+				RunnerUpTeamID:       2,
+			},
+		},
+	}).Render(context.Background(), &out)
+	if err != nil {
+		t.Fatalf("render SeasonResults: %v", err)
+	}
+	html := out.String()
+	for _, want := range []string{
+		`class="final-bar"`,
+		`/app/fragments/matchups-lineups?id=sleeper%3A3&amp;week=17&amp;home=1&amp;away=2`,
+		`id="home-lineup-sleeper-3-17"`,
+		`aria-label="Inspect 2025 Championship lineups"`,
+		`data-lineup-slot="true"`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Fatalf("SeasonResults missing %q", want)
+		}
+	}
+	for _, unwanted := range []string{
+		`Inspect 2021 Championship lineups`,
+		`Inspect 2026 Championship lineups`,
+		`style="`,
+		`<script`,
+	} {
+		if strings.Contains(strings.ToLower(html), strings.ToLower(unwanted)) {
+			t.Fatalf("SeasonResults must not contain %q", unwanted)
+		}
 	}
 }

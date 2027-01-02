@@ -3,18 +3,22 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Robert-litts/fantasy-football-archive/internal/archive"
 	"github.com/Robert-litts/fantasy-football-archive/internal/db"
 	matchupsview "github.com/Robert-litts/fantasy-football-archive/internal/matchupsview"
 	"github.com/Robert-litts/fantasy-football-archive/internal/playersview"
+	"github.com/Robert-litts/fantasy-football-archive/internal/sleeper"
 	"github.com/Robert-litts/fantasy-football-archive/internal/sleeperdb"
 	"github.com/Robert-litts/fantasy-football-archive/templates"
 )
@@ -41,6 +45,14 @@ type matchupsSleeperBracketLister interface {
 
 type matchupsSleeperRosterLister interface {
 	ListRosterEntriesByLeagueAndWeek(context.Context, sleeperdb.ListRosterEntriesByLeagueAndWeekParams) ([]sleeperdb.ListRosterEntriesByLeagueAndWeekRow, error)
+}
+
+type matchupsSleeperPlayerLister interface {
+	ListPlayersBySleeperIDs(context.Context, []string) ([]sleeperdb.Player, error)
+}
+
+type matchupsSleeperLeagueGetter interface {
+	GetLeagueByID(context.Context, int64) (sleeperdb.League, error)
 }
 
 type sleeperChampionshipResolution struct {
@@ -139,6 +151,7 @@ func matchupsWeekViewData(page matchupsview.PageData) matchupsview.WeekViewData 
 		HasBracket:        page.SelectedLeague.Provider == archive.ProviderSleeper,
 		BracketAvailable:  page.Brackets.Available,
 		FallbackWeek:      page.FallbackWeek,
+		LiveUpdatedLabel:  page.LiveUpdatedLabel,
 		Matchups:          page.SelectedWeekRows,
 	}
 }
@@ -194,13 +207,16 @@ func (app *application) appMatchupLineupsFragmentHandler(w http.ResponseWriter, 
 		}
 	}
 
-	data, err := buildMatchupLineupsData(
+	data, err := buildMatchupLineupsDataWithLive(
 		r.Context(),
 		app.archive,
 		app.sleeperQueries,
 		app.sleeperQueries,
 		app.sleeperQueries,
 		app.sleeperQueries,
+		app.sleeperQueries,
+		app.sleeperQueries,
+		app.sleeperLiveMatchups,
 		leagueKey,
 		int32(week),
 		int32(homeRosterID),
@@ -238,13 +254,15 @@ func (app *application) matchupsPageData(r *http.Request, weekOverride int32) (m
 	}
 
 	wantBracket := strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("view")), "bracket")
-	page, err := buildMatchupsPageDataWithView(
+	page, err := buildMatchupsPageDataWithLive(
 		r.Context(),
 		app.archive,
 		app.queries,
 		app.sleeperQueries,
 		app.sleeperQueries,
 		app.sleeperQueries,
+		app.sleeperQueries,
+		app.sleeperLiveMatchups,
 		selectedLeagueKey,
 		selectedWeek,
 		wantBracket,
@@ -306,6 +324,34 @@ func buildMatchupsPageDataWithView(
 	selectedWeek int32,
 	wantBracket bool,
 ) (matchupsview.PageData, error) {
+	return buildMatchupsPageDataWithLive(
+		ctx,
+		archiveLister,
+		espnLister,
+		sleeperLister,
+		sleeperTeamLister,
+		sleeperBracketLister,
+		nil,
+		nil,
+		selectedLeagueKey,
+		selectedWeek,
+		wantBracket,
+	)
+}
+
+func buildMatchupsPageDataWithLive(
+	ctx context.Context,
+	archiveLister matchupsArchiveLister,
+	espnLister matchupsESPNLister,
+	sleeperLister matchupsSleeperLister,
+	sleeperTeamLister matchupsSleeperTeamLister,
+	sleeperBracketLister matchupsSleeperBracketLister,
+	sleeperLeagueGetter matchupsSleeperLeagueGetter,
+	liveLookup SleeperLiveMatchupsLookup,
+	selectedLeagueKey string,
+	selectedWeek int32,
+	wantBracket bool,
+) (matchupsview.PageData, error) {
 	page := matchupsview.PageData{}
 
 	if archiveLister == nil {
@@ -337,7 +383,18 @@ func buildMatchupsPageDataWithView(
 	page.SelectedLeague = selected
 	page.SelectedLeagueKey = archiveLeagueSelectionKey(selected)
 
-	matchups, brackets, sleeperMessage, err := loadMatchupsForLeague(ctx, selected, espnLister, sleeperLister, sleeperTeamLister, sleeperBracketLister)
+	wantLiveCurrentWeek := wantBracket || selectedWeek == 0 || (selected.CurrentWeek > 0 && selectedWeek == selected.CurrentWeek)
+	matchups, brackets, liveUpdatedLabel, sleeperMessage, err := loadMatchupsForLeagueWithLive(
+		ctx,
+		selected,
+		espnLister,
+		sleeperLister,
+		sleeperTeamLister,
+		sleeperBracketLister,
+		sleeperLeagueGetter,
+		liveLookup,
+		wantLiveCurrentWeek,
+	)
 	if sleeperMessage != "" {
 		page.SleeperMessage = sleeperMessage
 	}
@@ -421,6 +478,9 @@ func buildMatchupsPageDataWithView(
 	} else {
 		page.SelectedWeekRows = filterMatchupsByWeek(matchups, page.ActiveWeek)
 		page.SelectedWeekLoaded = page.ActiveWeek > 0
+		if page.SelectedLeague.CurrentWeek > 0 && page.ActiveWeek == page.SelectedLeague.CurrentWeek {
+			page.LiveUpdatedLabel = liveUpdatedLabel
+		}
 	}
 
 	return page, nil
@@ -456,6 +516,38 @@ func buildMatchupLineupsData(
 	sleeperTeamLister matchupsSleeperTeamLister,
 	sleeperBracketLister matchupsSleeperBracketLister,
 	sleeperRosterLister matchupsSleeperRosterLister,
+	selectedLeagueKey string,
+	week int32,
+	homeRosterID int32,
+	awayRosterID int32,
+) (matchupsview.MatchupLineupsData, error) {
+	return buildMatchupLineupsDataWithLive(
+		ctx,
+		archiveLister,
+		sleeperLister,
+		sleeperTeamLister,
+		sleeperBracketLister,
+		sleeperRosterLister,
+		nil,
+		nil,
+		nil,
+		selectedLeagueKey,
+		week,
+		homeRosterID,
+		awayRosterID,
+	)
+}
+
+func buildMatchupLineupsDataWithLive(
+	ctx context.Context,
+	archiveLister matchupsArchiveLister,
+	sleeperLister matchupsSleeperLister,
+	sleeperTeamLister matchupsSleeperTeamLister,
+	sleeperBracketLister matchupsSleeperBracketLister,
+	sleeperRosterLister matchupsSleeperRosterLister,
+	sleeperPlayerLister matchupsSleeperPlayerLister,
+	sleeperLeagueGetter matchupsSleeperLeagueGetter,
+	liveLookup SleeperLiveMatchupsLookup,
 	selectedLeagueKey string,
 	week int32,
 	homeRosterID int32,
@@ -501,23 +593,20 @@ func buildMatchupLineupsData(
 	if selected.Provider != archive.ProviderSleeper {
 		return data, fmt.Errorf("unsupported league provider %q", selected.Provider)
 	}
-	if sleeperRosterLister == nil {
+	if selected.InProgress && selected.CurrentWeek > 0 && week > selected.CurrentWeek {
+		data.Message = fmt.Sprintf("Week %d hasn't been played yet.", week)
+		return data, nil
+	}
+	if sleeperRosterLister == nil && liveLookup == nil {
 		data.Message = "Sleeper archive database is not configured."
 		return data, nil
 	}
 
-	rosterRows, err := sleeperRosterLister.ListRosterEntriesByLeagueAndWeek(ctx, sleeperdb.ListRosterEntriesByLeagueAndWeekParams{
-		LeagueID: selected.ID,
-		Week:     week,
-	})
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		data.Message = "Sleeper weekly lineups are temporarily unavailable."
-		return data, nil
-	}
-
-	// Best-effort team/matchup metadata enrichment so headers match the scoreboard.
+	// Best-effort team labels so both live and DB lineups match the scoreboard.
+	var teams []sleeperdb.Team
 	if sleeperTeamLister != nil {
-		if teams, teamsErr := sleeperTeamLister.ListTeamsByLeague(ctx, selected.ID); teamsErr == nil {
+		if loadedTeams, teamsErr := sleeperTeamLister.ListTeamsByLeague(ctx, selected.ID); teamsErr == nil {
+			teams = loadedTeams
 			teamsByRosterID := make(map[int32]sleeperdb.Team, len(teams))
 			for _, team := range teams {
 				teamsByRosterID[team.RosterID] = team
@@ -532,57 +621,88 @@ func buildMatchupLineupsData(
 					data.Away.Owner = sleeperTeamOwnerLabel(team)
 				}
 			}
+		}
+	}
 
-			if sleeperLister != nil {
-				if matchupRows, matchupsErr := sleeperLister.ListMatchupsByLeague(ctx, selected.ID); matchupsErr == nil {
-					var brackets []sleeperdb.PlayoffBracketMatchup
-					if sleeperBracketLister != nil {
-						if bracketRows, bracketErr := sleeperBracketLister.ListPlayoffBracketMatchupsByLeague(ctx, selected.ID); bracketErr == nil {
-							brackets = bracketRows
-						}
+	// Bounded live overlay strictly for an in-progress season's current week.
+	if liveLookup != nil && selected.InProgress && selected.CurrentWeek > 0 && week == selected.CurrentWeek && strings.TrimSpace(selected.ExternalID) != "" {
+		if snap, liveErr := liveLookup.GetWeekMatchups(ctx, selected.ExternalID, week); liveErr == nil && len(snap.Matchups) > 0 {
+			if applyLiveMatchupLineups(ctx, &data, selected, snap, week, homeRosterID, awayRosterID, sleeperPlayerLister, sleeperLeagueGetter) {
+				return data, nil
+			}
+		}
+	}
+
+	if sleeperRosterLister == nil {
+		data.Message = "Sleeper archive database is not configured."
+		return data, nil
+	}
+
+	rosterRows, err := sleeperRosterLister.ListRosterEntriesByLeagueAndWeek(ctx, sleeperdb.ListRosterEntriesByLeagueAndWeekParams{
+		LeagueID: selected.ID,
+		Week:     week,
+	})
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		data.Message = "Sleeper weekly lineups are temporarily unavailable."
+		return data, nil
+	}
+
+	weekMatchupByRoster := make(map[int32]sleeperMatchupLineupMeta)
+	if sleeperLister != nil {
+		if matchupRows, matchupsErr := sleeperLister.ListMatchupsByLeague(ctx, selected.ID); matchupsErr == nil {
+			for _, m := range matchupRows {
+				if m.Week == week {
+					weekMatchupByRoster[m.RosterID] = parseSleeperMatchupLineupMeta(m)
+				}
+			}
+			if len(teams) > 0 {
+				var brackets []sleeperdb.PlayoffBracketMatchup
+				if sleeperBracketLister != nil {
+					if bracketRows, bracketErr := sleeperBracketLister.ListPlayoffBracketMatchupsByLeague(ctx, selected.ID); bracketErr == nil {
+						brackets = bracketRows
 					}
-					effectiveTeams := teams
-					if selected.InProgress {
-						effectiveTeams = make([]sleeperdb.Team, len(teams))
-						copy(effectiveTeams, teams)
-						for i := range effectiveTeams {
-							effectiveTeams[i].FinalStanding = 0
-						}
+				}
+				effectiveTeams := teams
+				if selected.InProgress {
+					effectiveTeams = make([]sleeperdb.Team, len(teams))
+					copy(effectiveTeams, teams)
+					for i := range effectiveTeams {
+						effectiveTeams[i].FinalStanding = 0
 					}
-					normalized := normalizeSleeperMatchups(matchupRows, effectiveTeams, brackets)
-					applySleeperInProgressGuards(normalized, selected)
-					for _, row := range normalized {
-						if row.Week != week {
-							continue
-						}
-						if row.HomeRosterID == homeRosterID && row.AwayRosterID == awayRosterID {
-							data.IsChampionship = row.IsChampionship
-							data.IsInProgress = row.IsInProgress
-							data.Home.TeamName = row.HomeTeamName
-							data.Home.Owner = row.HomeOwner
-							data.Home.Score = row.HomeScore
-							data.Home.Winner = row.HomeWinner
-							data.Away.TeamName = row.AwayTeamName
-							data.Away.Owner = row.AwayOwner
-							data.Away.Score = row.AwayScore
-							data.Away.Present = row.AwayPresent
-							data.Away.Winner = row.AwayWinner
-							break
-						}
-						if awayRosterID > 0 && row.HomeRosterID == awayRosterID && row.AwayRosterID == homeRosterID {
-							data.IsChampionship = row.IsChampionship
-							data.IsInProgress = row.IsInProgress
-							data.Home.TeamName = row.AwayTeamName
-							data.Home.Owner = row.AwayOwner
-							data.Home.Score = row.AwayScore
-							data.Home.Winner = row.AwayWinner
-							data.Away.TeamName = row.HomeTeamName
-							data.Away.Owner = row.HomeOwner
-							data.Away.Score = row.HomeScore
-							data.Away.Present = row.HomePresent
-							data.Away.Winner = row.HomeWinner
-							break
-						}
+				}
+				normalized := normalizeSleeperMatchups(matchupRows, effectiveTeams, brackets)
+				applySleeperInProgressGuards(normalized, selected)
+				for _, row := range normalized {
+					if row.Week != week {
+						continue
+					}
+					if row.HomeRosterID == homeRosterID && row.AwayRosterID == awayRosterID {
+						data.IsChampionship = row.IsChampionship
+						data.IsInProgress = row.IsInProgress
+						data.Home.TeamName = row.HomeTeamName
+						data.Home.Owner = row.HomeOwner
+						data.Home.Score = row.HomeScore
+						data.Home.Winner = row.HomeWinner
+						data.Away.TeamName = row.AwayTeamName
+						data.Away.Owner = row.AwayOwner
+						data.Away.Score = row.AwayScore
+						data.Away.Present = row.AwayPresent
+						data.Away.Winner = row.AwayWinner
+						break
+					}
+					if awayRosterID > 0 && row.HomeRosterID == awayRosterID && row.AwayRosterID == homeRosterID {
+						data.IsChampionship = row.IsChampionship
+						data.IsInProgress = row.IsInProgress
+						data.Home.TeamName = row.AwayTeamName
+						data.Home.Owner = row.AwayOwner
+						data.Home.Score = row.AwayScore
+						data.Home.Winner = row.AwayWinner
+						data.Away.TeamName = row.HomeTeamName
+						data.Away.Owner = row.HomeOwner
+						data.Away.Score = row.HomeScore
+						data.Away.Present = row.HomePresent
+						data.Away.Winner = row.HomeWinner
+						break
 					}
 				}
 			}
@@ -596,13 +716,36 @@ func buildMatchupLineupsData(
 		data.Away.Winner = false
 	}
 
+	homeMeta := weekMatchupByRoster[homeRosterID]
+	awayMeta := weekMatchupByRoster[awayRosterID]
+
 	for _, row := range rosterRows {
+		if row.RosterID != homeRosterID && !(awayRosterID > 0 && row.RosterID == awayRosterID) {
+			continue
+		}
+		meta := homeMeta
+		if awayRosterID > 0 && row.RosterID == awayRosterID {
+			meta = awayMeta
+		}
+
+		starterOrder := -1
+		if row.IsStarter {
+			if idx, ok := meta.starterOrder[row.SleeperID]; ok {
+				starterOrder = idx
+			}
+		}
+
+		pointsVal, pointsStr, hasPoints := resolveLineupPlayerPoints(row.Points, row.SleeperID, row.IsStarter, meta)
 		player := matchupsview.LineupPlayer{
-			Name:       sleeperRosterPlayerName(row),
-			ESPNID:     playersview.PositiveESPNID(row.EspnID.String),
-			Position:   normalizeDraftPosition(row.Position.String),
-			RosterSlot: normalizeLineupSlot(row.RosterSlot),
-			IsStarter:  row.IsStarter,
+			Name:         sleeperRosterPlayerName(row),
+			ESPNID:       playersview.PositiveESPNID(row.EspnID.String),
+			Position:     normalizeDraftPosition(row.Position.String),
+			RosterSlot:   normalizeLineupSlot(row.RosterSlot),
+			IsStarter:    row.IsStarter,
+			StarterOrder: starterOrder,
+			HasPoints:    hasPoints,
+			Points:       pointsStr,
+			PointsVal:    pointsVal,
 		}
 		if row.RosterID == homeRosterID {
 			if row.IsStarter {
@@ -610,7 +753,7 @@ func buildMatchupLineupsData(
 			} else {
 				data.Home.Bench = append(data.Home.Bench, player)
 			}
-		} else if awayRosterID > 0 && row.RosterID == awayRosterID {
+		} else {
 			if row.IsStarter {
 				data.Away.Starters = append(data.Away.Starters, player)
 			} else {
@@ -619,16 +762,223 @@ func buildMatchupLineupsData(
 		}
 	}
 
-	sortLineupPlayers(data.Home.Starters)
-	sortLineupPlayers(data.Home.Bench)
-	sortLineupPlayers(data.Away.Starters)
-	sortLineupPlayers(data.Away.Bench)
+	appendEmptyStarterSlots(&data.Home, homeMeta)
+	if awayRosterID > 0 {
+		appendEmptyStarterSlots(&data.Away, awayMeta)
+	}
+
+	sortLineupStarters(data.Home.Starters)
+	sortLineupBench(data.Home.Bench)
+	sortLineupStarters(data.Away.Starters)
+	sortLineupBench(data.Away.Bench)
+
+	finalizeTeamLineupTotals(&data.Home, homeMeta)
+	if data.Away.Present {
+		finalizeTeamLineupTotals(&data.Away, awayMeta)
+	}
+	data.HasAnyPlayerScores = data.Home.HasStarterPoints || data.Home.HasBenchPoints || data.Away.HasStarterPoints || data.Away.HasBenchPoints
 
 	if len(data.Home.Starters) == 0 && len(data.Home.Bench) == 0 && len(data.Away.Starters) == 0 && len(data.Away.Bench) == 0 {
 		data.Message = "Weekly lineups were not archived for this Sleeper week."
 	}
 
 	return data, nil
+}
+
+type sleeperEmptyStarterSlot struct {
+	index     int
+	hasPoints bool
+	pointsVal float64
+	pointsStr string
+}
+
+type sleeperMatchupLineupMeta struct {
+	present       bool
+	matchup       sleeperdb.Matchup
+	starterOrder  map[string]int
+	starterPoints map[string]float64
+	playerPoints  map[string]float64
+	emptySlots    []sleeperEmptyStarterSlot
+}
+
+func parseSleeperMatchupLineupMeta(m sleeperdb.Matchup) sleeperMatchupLineupMeta {
+	meta := sleeperMatchupLineupMeta{
+		present:       true,
+		matchup:       m,
+		starterOrder:  make(map[string]int),
+		starterPoints: make(map[string]float64),
+		playerPoints:  make(map[string]float64),
+	}
+
+	var starters []string
+	if len(m.Starters) > 0 && string(m.Starters) != "null" {
+		_ = json.Unmarshal(m.Starters, &starters)
+	}
+	var startersPoints []*float64
+	if len(m.StartersPoints) > 0 && string(m.StartersPoints) != "null" {
+		_ = json.Unmarshal(m.StartersPoints, &startersPoints)
+	}
+	var playersPoints map[string]*float64
+	if len(m.PlayersPoints) > 0 && string(m.PlayersPoints) != "null" {
+		_ = json.Unmarshal(m.PlayersPoints, &playersPoints)
+	}
+
+	for pid, val := range playersPoints {
+		if val == nil {
+			continue
+		}
+		meta.playerPoints[pid] = normalizeLineupFloat(*val)
+	}
+
+	for i, rawID := range starters {
+		id := strings.TrimSpace(rawID)
+		if id == "" || id == "0" {
+			slot := sleeperEmptyStarterSlot{index: i}
+			if i < len(startersPoints) && startersPoints[i] != nil {
+				val := normalizeLineupFloat(*startersPoints[i])
+				slot.hasPoints = true
+				slot.pointsVal = val
+				slot.pointsStr = formatLineupPoints(val)
+			}
+			meta.emptySlots = append(meta.emptySlots, slot)
+			continue
+		}
+		if _, exists := meta.starterOrder[id]; !exists {
+			meta.starterOrder[id] = i
+		}
+		if i < len(startersPoints) && startersPoints[i] != nil {
+			if _, exists := meta.starterPoints[id]; !exists {
+				meta.starterPoints[id] = normalizeLineupFloat(*startersPoints[i])
+			}
+		}
+	}
+
+	return meta
+}
+
+func normalizeLineupFloat(val float64) float64 {
+	if math.Abs(val) < 0.005 {
+		return 0
+	}
+	return val
+}
+
+func formatLineupPoints(val float64) string {
+	return strconv.FormatFloat(normalizeLineupFloat(val), 'f', 2, 64)
+}
+
+func resolveLineupPlayerPoints(dbPoints sql.NullString, sleeperID string, isStarter bool, meta sleeperMatchupLineupMeta) (float64, string, bool) {
+	if dbPoints.Valid {
+		trimmed := strings.TrimSpace(dbPoints.String)
+		if trimmed != "" {
+			if parsed, err := strconv.ParseFloat(trimmed, 64); err == nil {
+				val := normalizeLineupFloat(parsed)
+				return val, formatLineupPoints(val), true
+			}
+		}
+	}
+	if !meta.present {
+		return 0, "", false
+	}
+	if isStarter {
+		if val, ok := meta.starterPoints[sleeperID]; ok {
+			return val, formatLineupPoints(val), true
+		}
+	}
+	if val, ok := meta.playerPoints[sleeperID]; ok {
+		return val, formatLineupPoints(val), true
+	}
+	return 0, "", false
+}
+
+func appendEmptyStarterSlots(team *matchupsview.TeamLineup, meta sleeperMatchupLineupMeta) {
+	for _, slot := range meta.emptySlots {
+		team.Starters = append(team.Starters, matchupsview.LineupPlayer{
+			Name:         "Empty slot",
+			IsStarter:    true,
+			IsEmptySlot:  true,
+			StarterOrder: slot.index,
+			HasPoints:    slot.hasPoints,
+			Points:       slot.pointsStr,
+			PointsVal:    slot.pointsVal,
+		})
+	}
+}
+
+func parseScoreCents(raw string) (int64, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return 0, false
+	}
+	val, err := strconv.ParseFloat(trimmed, 64)
+	if err != nil {
+		return 0, false
+	}
+	return int64(math.Round(val * 100)), true
+}
+
+func formatCents(cents int64) string {
+	if cents == 0 {
+		return "0.00"
+	}
+	sign := ""
+	if cents < 0 {
+		sign = "-"
+		cents = -cents
+	}
+	return fmt.Sprintf("%s%d.%02d", sign, cents/100, cents%100)
+}
+
+func formatSignedCents(cents int64) string {
+	if cents > 0 {
+		return "+" + formatCents(cents)
+	}
+	return formatCents(cents)
+}
+
+func finalizeTeamLineupTotals(team *matchupsview.TeamLineup, meta sleeperMatchupLineupMeta) {
+	var starterCents int64
+	starterScored := 0
+	for _, p := range team.Starters {
+		if p.HasPoints {
+			starterCents += int64(math.Round(p.PointsVal * 100))
+			starterScored++
+		}
+	}
+	if starterScored > 0 {
+		team.HasStarterPoints = true
+		team.StartersTotal = formatCents(starterCents)
+	}
+
+	var benchCents int64
+	benchScored := 0
+	for _, p := range team.Bench {
+		if p.HasPoints {
+			benchCents += int64(math.Round(p.PointsVal * 100))
+			benchScored++
+		}
+	}
+	if benchScored > 0 {
+		team.HasBenchPoints = true
+		team.BenchTotal = formatCents(benchCents)
+	}
+
+	if team.HasStarterPoints && strings.TrimSpace(team.Score) != "" {
+		if finalCents, ok := parseScoreCents(team.Score); ok {
+			diffCents := finalCents - starterCents
+			if diffCents != 0 {
+				if meta.present && meta.matchup.CustomPoints.Valid && strings.TrimSpace(meta.matchup.CustomPoints.String) != "" {
+					team.HasScoreAdjustment = true
+					team.ScoreAdjustmentLabel = "Commissioner adjustment"
+					team.ScoreAdjustment = formatSignedCents(diffCents)
+				} else if starterScored == len(team.Starters) {
+					team.HasScoreAdjustment = true
+					team.ScoreAdjustmentLabel = "Scoring adjustment"
+					team.ScoreAdjustment = formatSignedCents(diffCents)
+				}
+			}
+		}
+	}
 }
 
 func normalizeLineupSlot(raw string) string {
@@ -640,6 +990,12 @@ func normalizeLineupSlot(raw string) string {
 		return "BN"
 	case "FLEX", "W/R/T", "WR/RB/TE":
 		return "FLEX"
+	case "SUPER_FLEX":
+		return "S-FLEX"
+	case "REC_FLEX":
+		return "REC FLEX"
+	case "WRRB_FLEX":
+		return "W/R"
 	default:
 		return slot
 	}
@@ -671,8 +1027,32 @@ func sleeperRosterPlayerName(row sleeperdb.ListRosterEntriesByLeagueAndWeekRow) 
 	return strings.TrimSpace(row.PlayerName)
 }
 
-func sortLineupPlayers(players []matchupsview.LineupPlayer) {
+func sortLineupStarters(players []matchupsview.LineupPlayer) {
 	sort.Slice(players, func(i, j int) bool {
+		oi, oj := players[i].StarterOrder, players[j].StarterOrder
+		if oi >= 0 && oj >= 0 && oi != oj {
+			return oi < oj
+		}
+		if (oi >= 0) != (oj >= 0) {
+			return oi >= 0
+		}
+		pi := lineupPositionOrder(players[i])
+		pj := lineupPositionOrder(players[j])
+		if pi != pj {
+			return pi < pj
+		}
+		return players[i].Name < players[j].Name
+	})
+}
+
+func sortLineupBench(players []matchupsview.LineupPlayer) {
+	sort.Slice(players, func(i, j int) bool {
+		if players[i].HasPoints != players[j].HasPoints {
+			return players[i].HasPoints
+		}
+		if players[i].HasPoints && players[i].PointsVal != players[j].PointsVal {
+			return players[i].PointsVal > players[j].PointsVal
+		}
 		pi := lineupPositionOrder(players[i])
 		pj := lineupPositionOrder(players[j])
 		if pi != pj {
@@ -684,7 +1064,7 @@ func sortLineupPlayers(players []matchupsview.LineupPlayer) {
 
 func lineupPositionOrder(player matchupsview.LineupPlayer) int {
 	slot := strings.ToUpper(strings.TrimSpace(player.RosterSlot))
-	if player.IsStarter && (slot == "FLEX" || slot == "W/R/T" || slot == "WR/RB/TE" || slot == "SUPER_FLEX" || slot == "REC_FLEX") {
+	if player.IsStarter && (slot == "FLEX" || slot == "W/R/T" || slot == "WR/RB/TE" || slot == "SUPER_FLEX" || slot == "S-FLEX" || slot == "REC_FLEX" || slot == "REC FLEX" || slot == "WRRB_FLEX" || slot == "W/R") {
 		return 5
 	}
 	switch strings.ToUpper(strings.TrimSpace(player.Position)) {
@@ -715,6 +1095,31 @@ func loadMatchupsForLeague(
 	sleeperTeamLister matchupsSleeperTeamLister,
 	sleeperBracketLister matchupsSleeperBracketLister,
 ) ([]matchupsview.MatchupRow, matchupsview.PlayoffBracketsData, string, error) {
+	rows, brackets, _, warning, err := loadMatchupsForLeagueWithLive(
+		ctx,
+		league,
+		espnLister,
+		sleeperLister,
+		sleeperTeamLister,
+		sleeperBracketLister,
+		nil,
+		nil,
+		false,
+	)
+	return rows, brackets, warning, err
+}
+
+func loadMatchupsForLeagueWithLive(
+	ctx context.Context,
+	league archive.LeagueSummary,
+	espnLister matchupsESPNLister,
+	sleeperLister matchupsSleeperLister,
+	sleeperTeamLister matchupsSleeperTeamLister,
+	sleeperBracketLister matchupsSleeperBracketLister,
+	sleeperLeagueGetter matchupsSleeperLeagueGetter,
+	liveLookup SleeperLiveMatchupsLookup,
+	wantLiveCurrentWeek bool,
+) ([]matchupsview.MatchupRow, matchupsview.PlayoffBracketsData, string, string, error) {
 	switch league.Provider {
 	case archive.ProviderESPN:
 		espnBrackets := matchupsview.PlayoffBracketsData{
@@ -722,38 +1127,62 @@ func loadMatchupsForLeague(
 			Message:   "Playoff brackets are only archived for Sleeper seasons (2022+).",
 		}
 		if espnLister == nil {
-			return nil, espnBrackets, "", sql.ErrConnDone
+			return nil, espnBrackets, "", "", sql.ErrConnDone
 		}
 
 		rows, err := espnLister.GetMatchupsByLeagueId(ctx, int32(league.ID))
 		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
-				return nil, espnBrackets, "", nil
+				return nil, espnBrackets, "", "", nil
 			}
-			return nil, espnBrackets, "", err
+			return nil, espnBrackets, "", "", err
 		}
-		return normalizeESPNMatchups(rows), espnBrackets, "", nil
+		return normalizeESPNMatchups(rows), espnBrackets, "", "", nil
 
 	case archive.ProviderSleeper:
 		if sleeperLister == nil || sleeperTeamLister == nil {
 			return nil, matchupsview.PlayoffBracketsData{
 				Available: false,
 				Message:   "Sleeper archive database is not configured.",
-			}, "Sleeper archive database is not configured.", nil
+			}, "", "Sleeper archive database is not configured.", nil
 		}
 
 		matchups, err := sleeperLister.ListMatchupsByLeague(ctx, league.ID)
 		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
+				matchups = nil
+			} else {
 				return nil, matchupsview.PlayoffBracketsData{
 					Available: false,
-					Message:   "No playoff bracket has been archived for this Sleeper season yet.",
-				}, "", nil
+					Message:   "Sleeper playoff bracket data is temporarily unavailable.",
+				}, "", "Sleeper matchup data is temporarily unavailable.", nil
 			}
+		}
+
+		matchups = filterInProgressFutureMatchups(matchups, league)
+
+		liveUpdatedLabel := ""
+		if liveLookup != nil && league.InProgress && league.CurrentWeek > 0 && strings.TrimSpace(league.ExternalID) != "" && wantLiveCurrentWeek {
+			if snap, liveErr := liveLookup.GetWeekMatchups(ctx, league.ExternalID, league.CurrentWeek); liveErr == nil && len(snap.Matchups) > 0 {
+				isPlayoff := inferSleeperWeekIsPlayoff(ctx, matchups, league, sleeperLeagueGetter)
+				liveRows := convertLiveSleeperMatchups(league.ID, league.CurrentWeek, isPlayoff, snap.Matchups)
+				replaced := make([]sleeperdb.Matchup, 0, len(matchups)+len(liveRows))
+				for _, m := range matchups {
+					if m.Week != league.CurrentWeek {
+						replaced = append(replaced, m)
+					}
+				}
+				replaced = append(replaced, liveRows...)
+				matchups = replaced
+				liveUpdatedLabel = formatLiveUpdatedET(snap.FetchedAt)
+			}
+		}
+
+		if len(matchups) == 0 && errors.Is(err, sql.ErrNoRows) {
 			return nil, matchupsview.PlayoffBracketsData{
 				Available: false,
-				Message:   "Sleeper playoff bracket data is temporarily unavailable.",
-			}, "Sleeper matchup data is temporarily unavailable.", nil
+				Message:   "No playoff bracket has been archived for this Sleeper season yet.",
+			}, liveUpdatedLabel, "", nil
 		}
 
 		teams, err := sleeperTeamLister.ListTeamsByLeague(ctx, league.ID)
@@ -761,7 +1190,7 @@ func loadMatchupsForLeague(
 			return nil, matchupsview.PlayoffBracketsData{
 				Available: false,
 				Message:   "Sleeper playoff bracket data is temporarily unavailable.",
-			}, "Sleeper team labels are temporarily unavailable.", nil
+			}, "", "Sleeper team labels are temporarily unavailable.", nil
 		}
 
 		var brackets []sleeperdb.PlayoffBracketMatchup
@@ -811,10 +1240,333 @@ func loadMatchupsForLeague(
 			}
 		}
 
-		return normalized, bracketData, warning, nil
+		return normalized, bracketData, liveUpdatedLabel, warning, nil
 	default:
-		return nil, matchupsview.PlayoffBracketsData{}, "", fmt.Errorf("unsupported league provider %q", league.Provider)
+		return nil, matchupsview.PlayoffBracketsData{}, "", "", fmt.Errorf("unsupported league provider %q", league.Provider)
 	}
+}
+
+func filterInProgressFutureMatchups(rows []sleeperdb.Matchup, league archive.LeagueSummary) []sleeperdb.Matchup {
+	if !league.InProgress {
+		return rows
+	}
+	var maxWeek int32
+	if league.CurrentWeek > 0 {
+		maxWeek = league.CurrentWeek
+	} else if league.LastCompletedWeek > 0 {
+		maxWeek = league.LastCompletedWeek
+	} else {
+		status := strings.ToLower(strings.TrimSpace(league.Status))
+		if status == "pre_draft" || status == "drafting" {
+			return nil
+		}
+		return rows
+	}
+	filtered := make([]sleeperdb.Matchup, 0, len(rows))
+	for _, m := range rows {
+		if m.Week > 0 && m.Week <= maxWeek {
+			filtered = append(filtered, m)
+		}
+	}
+	return filtered
+}
+
+func inferSleeperWeekIsPlayoff(ctx context.Context, existing []sleeperdb.Matchup, league archive.LeagueSummary, leagueGetter matchupsSleeperLeagueGetter) bool {
+	for _, m := range existing {
+		if m.Week == league.CurrentWeek && m.IsPlayoff {
+			return true
+		}
+	}
+	if leagueGetter != nil {
+		if dbLeague, err := leagueGetter.GetLeagueByID(ctx, league.ID); err == nil && len(dbLeague.LeagueSettings) > 0 {
+			var settings struct {
+				PlayoffWeekStart int32 `json:"playoff_week_start"`
+			}
+			if json.Unmarshal(dbLeague.LeagueSettings, &settings) == nil && settings.PlayoffWeekStart > 0 && league.CurrentWeek >= settings.PlayoffWeekStart {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func liveSleeperMatchupOpponents(matchups []sleeper.Matchup) map[int]int {
+	byMatchupID := make(map[int][]int)
+	for _, m := range matchups {
+		if m.RosterID == 0 {
+			continue
+		}
+		mid := -m.RosterID
+		if m.MatchupID.Valid && m.MatchupID.Value != 0 {
+			mid = m.MatchupID.Value
+		}
+		byMatchupID[mid] = append(byMatchupID[mid], m.RosterID)
+	}
+	opponents := make(map[int]int)
+	for _, ids := range byMatchupID {
+		if len(ids) != 2 {
+			continue
+		}
+		opponents[ids[0]] = ids[1]
+		opponents[ids[1]] = ids[0]
+	}
+	return opponents
+}
+
+func marshalLiveJSON(v any, fallback json.RawMessage) json.RawMessage {
+	raw, err := json.Marshal(v)
+	if err != nil || len(raw) == 0 || string(raw) == "null" {
+		return fallback
+	}
+	return raw
+}
+
+func convertLiveSleeperMatchup(leagueID int64, week int32, isPlayoff bool, m sleeper.Matchup, opponentRosterID int) sleeperdb.Matchup {
+	mid := -m.RosterID
+	if m.MatchupID.Valid && m.MatchupID.Value != 0 {
+		mid = m.MatchupID.Value
+	}
+	matchupType := "REGULAR"
+	if isPlayoff {
+		matchupType = "WINNERS_BRACKET"
+	}
+	var opp sql.NullInt32
+	if opponentRosterID > 0 {
+		opp = sql.NullInt32{Int32: int32(opponentRosterID), Valid: true}
+	}
+	var custom sql.NullString
+	if m.CustomPoints != nil {
+		custom = sql.NullString{String: formatLineupPoints(*m.CustomPoints), Valid: true}
+	}
+	return sleeperdb.Matchup{
+		LeagueID:         leagueID,
+		Week:             week,
+		MatchupID:        int32(mid),
+		RosterID:         int32(m.RosterID),
+		OpponentRosterID: opp,
+		Points:           formatLineupPoints(m.Points),
+		CustomPoints:     custom,
+		IsPlayoff:        isPlayoff,
+		MatchupType:      matchupType,
+		Starters:         marshalLiveJSON(m.Starters, []byte("[]")),
+		Players:          marshalLiveJSON(m.Players, []byte("[]")),
+		StartersPoints:   marshalLiveJSON(m.StartersPoints, []byte("[]")),
+		PlayersPoints:    marshalLiveJSON(m.PlayersPoints, []byte("{}")),
+	}
+}
+
+func convertLiveSleeperMatchups(leagueID int64, week int32, isPlayoff bool, live []sleeper.Matchup) []sleeperdb.Matchup {
+	opponents := liveSleeperMatchupOpponents(live)
+	out := make([]sleeperdb.Matchup, 0, len(live))
+	for _, m := range live {
+		if m.RosterID == 0 {
+			continue
+		}
+		out = append(out, convertLiveSleeperMatchup(leagueID, week, isPlayoff, m, opponents[m.RosterID]))
+	}
+	return out
+}
+
+func formatLiveUpdatedET(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	loc, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		return t.UTC().Format("3:04 PM MST")
+	}
+	return t.In(loc).Format("3:04 PM MST")
+}
+
+func sleeperPlayerDisplayName(p sleeperdb.Player, fallbackID string) string {
+	first := strings.TrimSpace(p.FirstName.String)
+	last := strings.TrimSpace(p.LastName.String)
+	if first != "" || last != "" {
+		return strings.TrimSpace(strings.Join([]string{first, last}, " "))
+	}
+	if name := strings.TrimSpace(p.Name); name != "" {
+		return name
+	}
+	return "Player #" + fallbackID
+}
+
+func liveStarterSlotNames(rawPositions json.RawMessage) []string {
+	var raw []string
+	if len(rawPositions) == 0 || string(rawPositions) == "null" {
+		return nil
+	}
+	if err := json.Unmarshal(rawPositions, &raw); err != nil {
+		return nil
+	}
+	slots := make([]string, 0, len(raw))
+	for _, s := range raw {
+		slot := strings.ToUpper(strings.TrimSpace(s))
+		if slot == "" || slot == "BN" || slot == "BENCH" || slot == "IR" || slot == "TAXI" {
+			continue
+		}
+		slots = append(slots, slot)
+	}
+	return slots
+}
+
+func applyLiveMatchupLineups(
+	ctx context.Context,
+	data *matchupsview.MatchupLineupsData,
+	selected archive.LeagueSummary,
+	snap LiveMatchupsSnapshot,
+	week int32,
+	homeRosterID int32,
+	awayRosterID int32,
+	playerLister matchupsSleeperPlayerLister,
+	leagueGetter matchupsSleeperLeagueGetter,
+) bool {
+	var homeLive, awayLive sleeper.Matchup
+	var hasHome, hasAway bool
+	for _, m := range snap.Matchups {
+		if int32(m.RosterID) == homeRosterID {
+			homeLive = m
+			hasHome = true
+		} else if awayRosterID > 0 && int32(m.RosterID) == awayRosterID {
+			awayLive = m
+			hasAway = true
+		}
+	}
+	if !hasHome && !hasAway {
+		return false
+	}
+
+	idSet := make(map[string]bool)
+	collectIDs := func(m sleeper.Matchup, ok bool) {
+		if !ok {
+			return
+		}
+		for _, id := range m.Players {
+			trimmed := strings.TrimSpace(id)
+			if trimmed != "" && trimmed != "0" {
+				idSet[trimmed] = true
+			}
+		}
+		for _, id := range m.Starters {
+			trimmed := strings.TrimSpace(id)
+			if trimmed != "" && trimmed != "0" {
+				idSet[trimmed] = true
+			}
+		}
+	}
+	collectIDs(homeLive, hasHome)
+	collectIDs(awayLive, hasAway)
+
+	playersByID := make(map[string]sleeperdb.Player, len(idSet))
+	if playerLister != nil && len(idSet) > 0 {
+		ids := make([]string, 0, len(idSet))
+		for id := range idSet {
+			ids = append(ids, id)
+		}
+		if rows, err := playerLister.ListPlayersBySleeperIDs(ctx, ids); err == nil {
+			for _, p := range rows {
+				playersByID[p.SleeperID] = p
+			}
+		}
+	}
+
+	var starterSlots []string
+	if leagueGetter != nil {
+		if dbLeague, err := leagueGetter.GetLeagueByID(ctx, selected.ID); err == nil {
+			starterSlots = liveStarterSlotNames(dbLeague.RosterPositions)
+		}
+	}
+
+	buildTeam := func(team *matchupsview.TeamLineup, m sleeper.Matchup, oppID int) {
+		dbm := convertLiveSleeperMatchup(selected.ID, week, false, m, oppID)
+		meta := parseSleeperMatchupLineupMeta(dbm)
+		if m.CustomPoints != nil {
+			team.Score = formatLineupPoints(*m.CustomPoints)
+		} else {
+			team.Score = formatLineupPoints(m.Points)
+		}
+
+		seen := make(map[string]bool, len(m.Players)+len(m.Starters))
+		orderedIDs := make([]string, 0, len(m.Players)+len(m.Starters))
+		for _, raw := range m.Players {
+			id := strings.TrimSpace(raw)
+			if id == "" || id == "0" || seen[id] {
+				continue
+			}
+			seen[id] = true
+			orderedIDs = append(orderedIDs, id)
+		}
+		for _, raw := range m.Starters {
+			id := strings.TrimSpace(raw)
+			if id == "" || id == "0" || seen[id] {
+				continue
+			}
+			seen[id] = true
+			orderedIDs = append(orderedIDs, id)
+		}
+
+		for _, id := range orderedIDs {
+			idx, isStarter := meta.starterOrder[id]
+			slot := "BN"
+			starterOrder := -1
+			if isStarter {
+				starterOrder = idx
+				slot = "starter"
+				if idx < len(starterSlots) {
+					slot = starterSlots[idx]
+				}
+			}
+			name := "Player #" + id
+			pos := ""
+			espnID := ""
+			if p, ok := playersByID[id]; ok {
+				name = sleeperPlayerDisplayName(p, id)
+				pos = normalizeDraftPosition(p.Position.String)
+				espnID = playersview.PositiveESPNID(p.EspnID.String)
+			}
+			ptsVal, ptsStr, hasPts := resolveLineupPlayerPoints(sql.NullString{}, id, isStarter, meta)
+			lp := matchupsview.LineupPlayer{
+				Name:         name,
+				ESPNID:       espnID,
+				Position:     pos,
+				RosterSlot:   normalizeLineupSlot(slot),
+				IsStarter:    isStarter,
+				StarterOrder: starterOrder,
+				HasPoints:    hasPts,
+				Points:       ptsStr,
+				PointsVal:    ptsVal,
+			}
+			if isStarter {
+				team.Starters = append(team.Starters, lp)
+			} else {
+				team.Bench = append(team.Bench, lp)
+			}
+		}
+
+		appendEmptyStarterSlots(team, meta)
+		sortLineupStarters(team.Starters)
+		sortLineupBench(team.Bench)
+		finalizeTeamLineupTotals(team, meta)
+	}
+
+	if hasHome {
+		buildTeam(&data.Home, homeLive, int(awayRosterID))
+	}
+	if hasAway {
+		data.Away.Present = true
+		buildTeam(&data.Away, awayLive, int(homeRosterID))
+	}
+
+	data.IsInProgress = true
+	data.IsChampionship = false
+	data.Home.Winner = false
+	data.Away.Winner = false
+	data.IsLiveSnapshot = true
+	data.LiveUpdatedLabel = formatLiveUpdatedET(snap.FetchedAt)
+	data.HasAnyPlayerScores = data.Home.HasStarterPoints || data.Home.HasBenchPoints || data.Away.HasStarterPoints || data.Away.HasBenchPoints
+	if len(data.Home.Starters) == 0 && len(data.Home.Bench) == 0 && len(data.Away.Starters) == 0 && len(data.Away.Bench) == 0 {
+		data.Message = "Live lineups are not available yet for this week."
+	}
+	return true
 }
 
 func buildSleeperPlayoffBrackets(brackets []sleeperdb.PlayoffBracketMatchup, teams []sleeperdb.Team, matchups []matchupsview.MatchupRow) matchupsview.PlayoffBracketsData {

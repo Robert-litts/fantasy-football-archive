@@ -379,6 +379,9 @@ test("matchups week tabs, lineups drawer, and Sleeper playoff bracket", async ({
 	await expect(lineupSlot).toContainText("Week 17 Lineups");
 	await expect(lineupSlot).toContainText("Drake Maye");
 	await expect(lineupSlot).toContainText("Ja'Marr Chase");
+	for (const scoreText of ["42.54", "36.40", "68.20", "11.00", "158.14", "14.80", "Starters Total", "Bench Total"]) {
+		await expect(lineupSlot).toContainText(scoreText);
+	}
 	await lineupSlot.getByRole("button", { name: "Hide" }).click();
 	await expect(lineupSlot).toBeEmpty();
 
@@ -454,6 +457,16 @@ test("home timeline switches season box score via clicks, steppers, keyboard, UR
 	await expect(page.locator('[data-season-panel="2025"]')).toContainText("3.52 pts");
 	await expect(page.locator('[data-season-panel="2025"]')).toContainText("Gray Ghosts");
 	await expect(page.locator('[data-season-panel="2020"]')).toBeHidden();
+
+	await page.locator('[data-season-panel="2025"]').getByRole("button", { name: /Lineups/i }).click();
+	const homeLineupSlot = page.locator('[data-season-panel="2025"] [data-lineup-slot]');
+	await expect(homeLineupSlot).toContainText("Week 17 Lineups");
+	await expect(homeLineupSlot).toContainText("Drake Maye");
+	await expect(homeLineupSlot).toContainText("42.54");
+	await expect(homeLineupSlot).toContainText("Starters Total");
+	await expect(homeLineupSlot).toContainText("158.14");
+	await homeLineupSlot.getByRole("button", { name: "Hide" }).click();
+	await expect(homeLineupSlot).toBeEmpty();
 
 	await page.locator('[data-season-stop="2020"] .season-hit').click();
 	await expect(page.locator('[data-season-stop="2020"]')).toHaveAttribute("data-selected", "true");

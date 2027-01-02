@@ -31,6 +31,14 @@ func (s diagnosticsSleeperStub) ListLeagueReports(context.Context) ([]sleeperdb.
 	return s.reports, s.err
 }
 
+func (s diagnosticsSleeperStub) GetLeagueByID(context.Context, int64) (sleeperdb.League, error) {
+	return sleeperdb.League{}, nil
+}
+
+func (s diagnosticsSleeperStub) ListPlayersBySleeperIDs(context.Context, []string) ([]sleeperdb.Player, error) {
+	return nil, nil
+}
+
 func (s diagnosticsSleeperStub) ListTeamsByLeague(context.Context, int64) ([]sleeperdb.Team, error) {
 	return nil, nil
 }

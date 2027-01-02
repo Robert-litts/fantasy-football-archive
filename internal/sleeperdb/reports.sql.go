@@ -59,6 +59,13 @@ SELECT
     ) AS weekly_roster_entry_count,
     (
         SELECT count(*)
+        FROM rosters r
+        WHERE r.league_id = l.id
+          AND r.week > 0
+          AND r.points IS NOT NULL
+    ) AS weekly_roster_scored_entry_count,
+    (
+        SELECT count(*)
         FROM playoff_bracket_matchups pbm
         WHERE pbm.league_id = l.id
     ) AS playoff_bracket_matchup_count,
@@ -108,27 +115,28 @@ ORDER BY l.season ASC, l.name ASC
 `
 
 type ListLeagueReportsRow struct {
-	LeagueID                    int64           `json:"league_id"`
-	SleeperLeagueID             string          `json:"sleeper_league_id"`
-	CanonicalLeagueID           string          `json:"canonical_league_id"`
-	Season                      int32           `json:"season"`
-	Name                        string          `json:"name"`
-	Status                      string          `json:"status"`
-	TotalRosters                int32           `json:"total_rosters"`
-	LeagueSettings              json.RawMessage `json:"league_settings"`
-	TeamCount                   int64           `json:"team_count"`
-	DraftPickCount              int64           `json:"draft_pick_count"`
-	MatchupMinWeek              int32           `json:"matchup_min_week"`
-	MatchupMaxWeek              int32           `json:"matchup_max_week"`
-	MatchupEntryCount           int64           `json:"matchup_entry_count"`
-	CurrentRosterEntryCount     int64           `json:"current_roster_entry_count"`
-	WeeklyRosterEntryCount      int64           `json:"weekly_roster_entry_count"`
-	PlayoffBracketMatchupCount  int64           `json:"playoff_bracket_matchup_count"`
-	WinnersBracketRounds        int32           `json:"winners_bracket_rounds"`
-	ChampionTeamName            string          `json:"champion_team_name"`
-	RunnerUpTeamName            string          `json:"runner_up_team_name"`
-	MissingFinalStandingCount   int64           `json:"missing_final_standing_count"`
-	DuplicateFinalStandingCount int64           `json:"duplicate_final_standing_count"`
+	LeagueID                     int64           `json:"league_id"`
+	SleeperLeagueID              string          `json:"sleeper_league_id"`
+	CanonicalLeagueID            string          `json:"canonical_league_id"`
+	Season                       int32           `json:"season"`
+	Name                         string          `json:"name"`
+	Status                       string          `json:"status"`
+	TotalRosters                 int32           `json:"total_rosters"`
+	LeagueSettings               json.RawMessage `json:"league_settings"`
+	TeamCount                    int64           `json:"team_count"`
+	DraftPickCount               int64           `json:"draft_pick_count"`
+	MatchupMinWeek               int32           `json:"matchup_min_week"`
+	MatchupMaxWeek               int32           `json:"matchup_max_week"`
+	MatchupEntryCount            int64           `json:"matchup_entry_count"`
+	CurrentRosterEntryCount      int64           `json:"current_roster_entry_count"`
+	WeeklyRosterEntryCount       int64           `json:"weekly_roster_entry_count"`
+	WeeklyRosterScoredEntryCount int64           `json:"weekly_roster_scored_entry_count"`
+	PlayoffBracketMatchupCount   int64           `json:"playoff_bracket_matchup_count"`
+	WinnersBracketRounds         int32           `json:"winners_bracket_rounds"`
+	ChampionTeamName             string          `json:"champion_team_name"`
+	RunnerUpTeamName             string          `json:"runner_up_team_name"`
+	MissingFinalStandingCount    int64           `json:"missing_final_standing_count"`
+	DuplicateFinalStandingCount  int64           `json:"duplicate_final_standing_count"`
 }
 
 func (q *Queries) ListLeagueReports(ctx context.Context) ([]ListLeagueReportsRow, error) {
@@ -156,6 +164,7 @@ func (q *Queries) ListLeagueReports(ctx context.Context) ([]ListLeagueReportsRow
 			&i.MatchupEntryCount,
 			&i.CurrentRosterEntryCount,
 			&i.WeeklyRosterEntryCount,
+			&i.WeeklyRosterScoredEntryCount,
 			&i.PlayoffBracketMatchupCount,
 			&i.WinnersBracketRounds,
 			&i.ChampionTeamName,

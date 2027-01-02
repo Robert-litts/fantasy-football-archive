@@ -92,6 +92,7 @@ func TestSleeperSyncWriterToReaderIntegration(t *testing.T) {
 		"00002_playoff_brackets.sql",
 		"00003_league_lineage.sql",
 		"00004_sync_runs.sql",
+		"00005_matchup_player_scores.sql",
 	}
 	for _, name := range migrations {
 		path := filepath.Join("..", "..", "db", "sleeper_migrations", name)
@@ -101,10 +102,13 @@ func TestSleeperSyncWriterToReaderIntegration(t *testing.T) {
 		}
 	}
 
-	// EnsureSyncRunsSchema must be idempotent on an already migrated DB.
+	// EnsureSyncRunsSchema and EnsureMatchupPlayerScoresSchema must be idempotent on an already migrated DB.
 	for i := 0; i < 2; i++ {
 		if err := EnsureSyncRunsSchema(ctx, conn); err != nil {
 			t.Fatalf("EnsureSyncRunsSchema attempt %d: %v", i+1, err)
+		}
+		if err := EnsureMatchupPlayerScoresSchema(ctx, conn); err != nil {
+			t.Fatalf("EnsureMatchupPlayerScoresSchema attempt %d: %v", i+1, err)
 		}
 	}
 
@@ -173,17 +177,17 @@ func TestSleeperSyncWriterToReaderIntegration(t *testing.T) {
 			]`))
 		case "/league/l2024/matchups/1", "/league/l2025/matchups/1", "/league/l2026/matchups/1":
 			_, _ = w.Write([]byte(`[
-				{"roster_id":1,"matchup_id":1,"points":120.5,"players":["p1"],"starters":["p1"]},
-				{"roster_id":2,"matchup_id":1,"points":101.25,"players":["p2"],"starters":["p2"]},
-				{"roster_id":3,"matchup_id":2,"points":98.0,"players":["p3"],"starters":["p3"]},
-				{"roster_id":4,"matchup_id":2,"points":89.75,"players":["p4"],"starters":["p4"]}
+				{"roster_id":1,"matchup_id":1,"points":120.5,"players":["p1"],"starters":["p1"],"starters_points":[120.5],"players_points":{"p1":120.5}},
+				{"roster_id":2,"matchup_id":1,"points":101.25,"players":["p2"],"starters":["p2"],"starters_points":[101.25],"players_points":{"p2":101.25}},
+				{"roster_id":3,"matchup_id":2,"points":98.0,"players":["p3"],"starters":["p3"],"starters_points":[98.0],"players_points":{"p3":98.0}},
+				{"roster_id":4,"matchup_id":2,"points":89.75,"players":["p4"],"starters":["p4"],"starters_points":[89.75],"players_points":{"p4":89.75}}
 			]`))
 		case "/league/l2024/matchups/2", "/league/l2025/matchups/2":
 			_, _ = w.Write([]byte(`[
-				{"roster_id":1,"matchup_id":1,"points":105.0,"players":["p1"],"starters":["p1"]},
-				{"roster_id":2,"matchup_id":1,"points":118.0,"players":["p2"],"starters":["p2"]},
-				{"roster_id":3,"matchup_id":2,"points":112.0,"players":["p3"],"starters":["p3"]},
-				{"roster_id":4,"matchup_id":2,"points":99.0,"players":["p4"],"starters":["p4"]}
+				{"roster_id":1,"matchup_id":1,"points":105.0,"players":["p1"],"starters":["p1"],"starters_points":[105.0],"players_points":{"p1":105.0}},
+				{"roster_id":2,"matchup_id":1,"points":118.0,"players":["p2"],"starters":["p2"],"starters_points":[118.0],"players_points":{"p2":118.0}},
+				{"roster_id":3,"matchup_id":2,"points":112.0,"players":["p3"],"starters":["p3"],"starters_points":[112.0],"players_points":{"p3":112.0}},
+				{"roster_id":4,"matchup_id":2,"points":99.0,"players":["p4"],"starters":["p4"],"starters_points":[99.0],"players_points":{"p4":99.0}}
 			]`))
 		case "/league/l2026/matchups/2", "/league/l2024/matchups/3", "/league/l2025/matchups/3":
 			_, _ = w.Write([]byte(`[]`))
@@ -302,6 +306,14 @@ func TestSleeperSyncWriterToReaderIntegration(t *testing.T) {
 	if err != nil || len(matchups) != 8 {
 		t.Fatalf("ListMatchupsByLeague = (len=%d, err=%v), want 8", len(matchups), err)
 	}
+	for _, m := range matchups {
+		if len(m.StartersPoints) == 0 || string(m.StartersPoints) == "[]" {
+			t.Fatalf("expected StartersPoints persisted for matchup %+v", m)
+		}
+		if len(m.PlayersPoints) == 0 || string(m.PlayersPoints) == "{}" {
+			t.Fatalf("expected PlayersPoints persisted for matchup %+v", m)
+		}
+	}
 	rostersW0, err := queries.ListRosterEntriesByLeagueAndWeek(ctx, sleeperdb.ListRosterEntriesByLeagueAndWeekParams{
 		LeagueID: l2025ID,
 		Week:     0,
@@ -315,6 +327,54 @@ func TestSleeperSyncWriterToReaderIntegration(t *testing.T) {
 	})
 	if err != nil || len(rostersW1) != 4 {
 		t.Fatalf("ListRosterEntriesByLeagueAndWeek(1) = (len=%d, err=%v), want 4", len(rostersW1), err)
+	}
+	for _, r := range rostersW1 {
+		if !r.Points.Valid {
+			t.Fatalf("expected week 1 roster entry points persisted for %+v", r)
+		}
+	}
+
+	// Exercise hand-written cleanup and batch player lookup helpers against real Postgres.
+	players, err := queries.ListPlayersBySleeperIDs(ctx, []string{"p1", "p2", "missing"})
+	if err != nil || len(players) != 2 {
+		t.Fatalf("ListPlayersBySleeperIDs = (len=%d, err=%v), want 2", len(players), err)
+	}
+	if _, err := queries.UpsertMatchup(ctx, sleeperdb.UpsertMatchupParams{
+		LeagueID: l2025ID, Week: 1, MatchupID: -1, RosterID: 1, Points: "0.00",
+		Starters: []byte("[]"), Players: []byte("[]"), StartersPoints: []byte("[]"), PlayersPoints: []byte("{}"),
+	}); err != nil {
+		t.Fatalf("insert stale matchup: %v", err)
+	}
+	if err := queries.DeleteStaleMatchupEntries(ctx, sleeperdb.DeleteStaleMatchupEntriesParams{
+		LeagueID: l2025ID, Week: 1, RosterID: 1, MatchupID: 1,
+	}); err != nil {
+		t.Fatalf("DeleteStaleMatchupEntries: %v", err)
+	}
+	afterPruneMatchups, err := queries.ListMatchupsByLeague(ctx, l2025ID)
+	if err != nil || len(afterPruneMatchups) != 8 {
+		t.Fatalf("expected stale matchup pruned (len=8), got len=%d err=%v", len(afterPruneMatchups), err)
+	}
+	p2, err := queries.GetPlayerBySleeperID(ctx, "p2")
+	if err != nil {
+		t.Fatalf("GetPlayerBySleeperID(p2): %v", err)
+	}
+	if _, err := queries.UpsertRosterEntry(ctx, sleeperdb.UpsertRosterEntryParams{
+		LeagueID: l2025ID, Week: 1, RosterID: 1, PlayerID: p2.ID, RosterSlot: "bench", IsStarter: false,
+	}); err != nil {
+		t.Fatalf("insert stale roster entry: %v", err)
+	}
+	p1, err := queries.GetPlayerBySleeperID(ctx, "p1")
+	if err != nil {
+		t.Fatalf("GetPlayerBySleeperID(p1): %v", err)
+	}
+	if err := queries.DeleteStaleRosterEntries(ctx, l2025ID, 1, 1, []int64{p1.ID}); err != nil {
+		t.Fatalf("DeleteStaleRosterEntries: %v", err)
+	}
+	afterPruneRosters, err := queries.ListRosterEntriesByLeagueAndWeek(ctx, sleeperdb.ListRosterEntriesByLeagueAndWeekParams{
+		LeagueID: l2025ID, Week: 1,
+	})
+	if err != nil || len(afterPruneRosters) != 4 {
+		t.Fatalf("expected stale roster entry pruned (len=4), got len=%d err=%v", len(afterPruneRosters), err)
 	}
 	brackets, err := queries.ListPlayoffBracketMatchupsByLeague(ctx, l2025ID)
 	if err != nil || len(brackets) != 3 {

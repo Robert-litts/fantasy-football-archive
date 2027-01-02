@@ -11,8 +11,33 @@ import (
 	"encoding/json"
 )
 
+const deleteStaleMatchupEntries = `-- name: DeleteStaleMatchupEntries :exec
+DELETE FROM matchups
+WHERE league_id = $1
+  AND week = $2
+  AND roster_id = $3
+  AND matchup_id <> $4
+`
+
+type DeleteStaleMatchupEntriesParams struct {
+	LeagueID  int64 `json:"league_id"`
+	Week      int32 `json:"week"`
+	RosterID  int32 `json:"roster_id"`
+	MatchupID int32 `json:"matchup_id"`
+}
+
+func (q *Queries) DeleteStaleMatchupEntries(ctx context.Context, arg DeleteStaleMatchupEntriesParams) error {
+	_, err := q.db.ExecContext(ctx, deleteStaleMatchupEntries,
+		arg.LeagueID,
+		arg.Week,
+		arg.RosterID,
+		arg.MatchupID,
+	)
+	return err
+}
+
 const listMatchupsByLeague = `-- name: ListMatchupsByLeague :many
-SELECT id, league_id, week, matchup_id, roster_id, opponent_roster_id, points, custom_points, is_playoff, matchup_type, starters, players FROM matchups
+SELECT id, league_id, week, matchup_id, roster_id, opponent_roster_id, points, custom_points, is_playoff, matchup_type, starters, players, starters_points, players_points FROM matchups
 WHERE league_id = $1
 ORDER BY week ASC, matchup_id ASC, roster_id ASC
 `
@@ -39,6 +64,8 @@ func (q *Queries) ListMatchupsByLeague(ctx context.Context, leagueID int64) ([]M
 			&i.MatchupType,
 			&i.Starters,
 			&i.Players,
+			&i.StartersPoints,
+			&i.PlayersPoints,
 		); err != nil {
 			return nil, err
 		}
@@ -65,9 +92,11 @@ INSERT INTO matchups (
     is_playoff,
     matchup_type,
     starters,
-    players
+    players,
+    starters_points,
+    players_points
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11
+    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13
 )
 ON CONFLICT (league_id, week, matchup_id, roster_id) DO UPDATE SET
     opponent_roster_id = EXCLUDED.opponent_roster_id,
@@ -76,8 +105,10 @@ ON CONFLICT (league_id, week, matchup_id, roster_id) DO UPDATE SET
     is_playoff = EXCLUDED.is_playoff,
     matchup_type = EXCLUDED.matchup_type,
     starters = EXCLUDED.starters,
-    players = EXCLUDED.players
-RETURNING id, league_id, week, matchup_id, roster_id, opponent_roster_id, points, custom_points, is_playoff, matchup_type, starters, players
+    players = EXCLUDED.players,
+    starters_points = EXCLUDED.starters_points,
+    players_points = EXCLUDED.players_points
+RETURNING id, league_id, week, matchup_id, roster_id, opponent_roster_id, points, custom_points, is_playoff, matchup_type, starters, players, starters_points, players_points
 `
 
 type UpsertMatchupParams struct {
@@ -92,6 +123,8 @@ type UpsertMatchupParams struct {
 	MatchupType      string          `json:"matchup_type"`
 	Starters         json.RawMessage `json:"starters"`
 	Players          json.RawMessage `json:"players"`
+	StartersPoints   json.RawMessage `json:"starters_points"`
+	PlayersPoints    json.RawMessage `json:"players_points"`
 }
 
 func (q *Queries) UpsertMatchup(ctx context.Context, arg UpsertMatchupParams) (Matchup, error) {
@@ -107,6 +140,8 @@ func (q *Queries) UpsertMatchup(ctx context.Context, arg UpsertMatchupParams) (M
 		arg.MatchupType,
 		arg.Starters,
 		arg.Players,
+		arg.StartersPoints,
+		arg.PlayersPoints,
 	)
 	var i Matchup
 	err := row.Scan(
@@ -122,6 +157,8 @@ func (q *Queries) UpsertMatchup(ctx context.Context, arg UpsertMatchupParams) (M
 		&i.MatchupType,
 		&i.Starters,
 		&i.Players,
+		&i.StartersPoints,
+		&i.PlayersPoints,
 	)
 	return i, err
 }

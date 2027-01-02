@@ -34,6 +34,15 @@ ON sleeper_sync_runs(finished_at DESC)
 WHERE status = 'succeeded' AND players_refreshed = true;
 `
 
+const matchupPlayerScoresSchemaDDL = `
+ALTER TABLE matchups
+    ADD COLUMN IF NOT EXISTS starters_points jsonb NOT NULL DEFAULT '[]'::jsonb,
+    ADD COLUMN IF NOT EXISTS players_points jsonb NOT NULL DEFAULT '{}'::jsonb;
+
+ALTER TABLE rosters
+    ADD COLUMN IF NOT EXISTS points numeric(12,2);
+`
+
 func EnsureSyncRunsSchema(ctx context.Context, db *sql.DB) error {
 	if db == nil {
 		return fmt.Errorf("database is not configured")
@@ -42,4 +51,21 @@ func EnsureSyncRunsSchema(ctx context.Context, db *sql.DB) error {
 		return fmt.Errorf("ensure sleeper_sync_runs schema: %w", err)
 	}
 	return nil
+}
+
+func EnsureMatchupPlayerScoresSchema(ctx context.Context, db *sql.DB) error {
+	if db == nil {
+		return fmt.Errorf("database is not configured")
+	}
+	if _, err := db.ExecContext(ctx, matchupPlayerScoresSchemaDDL); err != nil {
+		return fmt.Errorf("ensure matchup player scores schema: %w", err)
+	}
+	return nil
+}
+
+func EnsureArchiveSchema(ctx context.Context, db *sql.DB) error {
+	if err := EnsureSyncRunsSchema(ctx, db); err != nil {
+		return err
+	}
+	return EnsureMatchupPlayerScoresSchema(ctx, db)
 }
