@@ -7,6 +7,17 @@
 	var globalsBound = false;
 	var inFlightHTMX = 0;
 	var pendingMatchupsTab = null;
+	var drawerOpenSeq = 0;
+
+	function announceLiveRegion(text) {
+		if (!text) {
+			return;
+		}
+		var routeLive = document.getElementById("route-live-region");
+		if (routeLive) {
+			routeLive.textContent = text;
+		}
+	}
 
 	function revealTabInScroller(tab) {
 		if (!tab) {
@@ -20,9 +31,17 @@
 		if (maxScroll <= 0) {
 			return;
 		}
+		if (tab.classList.contains("is-pinned-end")) {
+			scroller.scrollLeft = maxScroll;
+			updateScrollFades(scroller);
+			return;
+		}
+		var pinned = scroller.querySelector(".underline-tab.is-pinned-end");
+		var pinnedWidth = pinned ? pinned.getBoundingClientRect().width : 0;
+		var availableWidth = Math.max(80, scroller.clientWidth - pinnedWidth);
 		var sRect = scroller.getBoundingClientRect();
 		var tRect = tab.getBoundingClientRect();
-		var targetLeft = (tRect.left - sRect.left) + (tRect.width / 2) + scroller.scrollLeft - (scroller.clientWidth / 2);
+		var targetLeft = (tRect.left - sRect.left) + (tRect.width / 2) + scroller.scrollLeft - (availableWidth / 2);
 		scroller.scrollLeft = Math.max(0, Math.min(maxScroll, targetLeft));
 		updateScrollFades(scroller);
 	}
@@ -57,6 +76,26 @@
 		return heading;
 	}
 
+	function findMatchupsTabFromURL() {
+		var tabs = document.getElementById("matchups-week-tabs");
+		if (!tabs) {
+			return null;
+		}
+		try {
+			var params = new URLSearchParams(window.location.search);
+			if (params.get("view") === "bracket") {
+				return document.getElementById("matchups-tab-bracket");
+			}
+			var week = params.get("week");
+			if (week) {
+				return document.getElementById("matchups-tab-week-" + week);
+			}
+		} catch (e) {
+			// Ignore malformed URLs.
+		}
+		return null;
+	}
+
 	function commitMatchupsWeekTab(weekButton) {
 		if (!weekButton) {
 			return;
@@ -64,6 +103,19 @@
 		var tabs = weekButton.closest("#matchups-week-tabs");
 		if (!tabs) {
 			return;
+		}
+		if (tabs.getAttribute("role") !== "tablist") {
+			tabs.setAttribute("role", "tablist");
+			tabs.setAttribute("aria-label", "Matchup weeks");
+			tabs.setAttribute("aria-describedby", "matchups-tabs-hint");
+			tabs.querySelectorAll("[data-matchups-week-tab]").forEach(function (tab) {
+				tab.setAttribute("role", "tab");
+				tab.setAttribute("aria-controls", "week-table-container");
+			});
+			var hint = document.getElementById("matchups-tabs-hint");
+			if (hint) {
+				hint.textContent = "Use left and right arrow keys to browse weeks, then press Enter to load the selected week.";
+			}
 		}
 		tabs.querySelectorAll("[data-matchups-week-tab]").forEach(function (tab) {
 			var isActive = tab === weekButton;
@@ -74,7 +126,27 @@
 		if (label && weekButton.dataset.weekLabel) {
 			label.textContent = weekButton.dataset.weekLabel;
 		}
+		var meta = document.getElementById("matchups-active-meta");
+		if (meta && weekButton.dataset.weekMeta) {
+			meta.textContent = weekButton.dataset.weekMeta;
+		}
+		var panel = document.getElementById("week-table-container");
+		if (panel && weekButton.id) {
+			panel.setAttribute("role", "tabpanel");
+			panel.setAttribute("tabindex", "0");
+			panel.setAttribute("aria-labelledby", weekButton.id);
+		}
 		revealActiveTabs(tabs);
+		if (weekButton.dataset.weekLabel) {
+			announceLiveRegion("Showing " + weekButton.dataset.weekLabel);
+		}
+	}
+
+	function syncCommittedSelects(scope) {
+		var container = scope && scope.querySelectorAll ? scope : document;
+		container.querySelectorAll("select[data-committed-value]").forEach(function (sel) {
+			sel.dataset.committedValue = sel.value;
+		});
 	}
 
 	function setActiveStatsTab(root, tabName, opts) {
@@ -451,9 +523,97 @@
 		}
 		var maxScroll = scroller.scrollWidth - scroller.clientWidth;
 		var canScroll = maxScroll > 2;
+		var canLeft = canScroll && scroller.scrollLeft > 4;
+		var canRight = canScroll && scroller.scrollLeft < maxScroll - 4;
 		wrap.setAttribute("data-can-scroll", canScroll ? "true" : "false");
-		wrap.setAttribute("data-can-scroll-left", canScroll && scroller.scrollLeft > 4 ? "true" : "false");
-		wrap.setAttribute("data-can-scroll-right", canScroll && scroller.scrollLeft < maxScroll - 4 ? "true" : "false");
+		wrap.setAttribute("data-can-scroll-left", canLeft ? "true" : "false");
+		wrap.setAttribute("data-can-scroll-right", canRight ? "true" : "false");
+
+		var cue = wrap.querySelector('[data-scroll-cue="weeks"]');
+		if (cue && canScroll) {
+			if (canLeft && canRight) {
+				cue.textContent = "\u2190 Earlier \u00b7 Later \u2192";
+			} else if (canLeft) {
+				cue.textContent = "\u2190 Earlier weeks";
+			} else {
+				cue.textContent = "Later weeks \u2192";
+			}
+		}
+		var prevBtn = wrap.querySelector('[data-hscroll-step="prev"]');
+		if (prevBtn) {
+			prevBtn.disabled = !canLeft;
+		}
+		var nextBtn = wrap.querySelector('[data-hscroll-step="next"]');
+		if (nextBtn) {
+			nextBtn.disabled = !canRight;
+		}
+		updateTabStripFadeWidths(scroller, wrap, canLeft, canRight);
+	}
+
+	function tabFadeBucket(px) {
+		if (px <= 0) {
+			return "0";
+		}
+		var b = Math.ceil(px / 8) * 8;
+		if (b > 160) {
+			b = 160;
+		}
+		return String(b);
+	}
+
+	function updateTabStripFadeWidths(scroller, wrap, canLeft, canRight) {
+		if (!scroller.querySelector('.underline-tabs [data-matchups-week-tab]')) {
+			return;
+		}
+		var stripRect = scroller.getBoundingClientRect();
+		var tabs = Array.prototype.slice.call(scroller.querySelectorAll('.underline-tab:not(.is-pinned-end)'));
+		var visible = tabs.filter(function (tab) {
+			var r = tab.getBoundingClientRect();
+			return r.width > 0 && r.right > stripRect.left + 0.5 && r.left < stripRect.right - 0.5;
+		});
+		var leftNeed = 0;
+		var rightNeed = 0;
+		if (visible.length > 0) {
+			if (canLeft) {
+				var first = visible[0];
+				var firstRect = first.getBoundingClientRect();
+				if (firstRect.left < stripRect.left - 0.5) {
+					var visibleLeft = firstRect.right - stripRect.left;
+					var nextLeft = null;
+					if (visible.length > 1) {
+						nextLeft = visible[1].getBoundingClientRect().left - stripRect.left;
+					} else {
+						var pinnedLeft = scroller.querySelector('.underline-tab.is-pinned-end');
+						if (pinnedLeft) {
+							nextLeft = pinnedLeft.getBoundingClientRect().left - stripRect.left;
+						}
+					}
+					leftNeed = visibleLeft + 4;
+					if (nextLeft !== null) {
+						leftNeed = Math.min(leftNeed, nextLeft - 2);
+					}
+					leftNeed = Math.max(0, leftNeed);
+				}
+			}
+			if (canRight) {
+				var last = visible[visible.length - 1];
+				var lastRect = last.getBoundingClientRect();
+				if (lastRect.right > stripRect.right + 0.5) {
+					var visibleRight = stripRect.right - lastRect.left;
+					var prevRight = null;
+					if (visible.length > 1) {
+						prevRight = stripRect.right - visible[visible.length - 2].getBoundingClientRect().right;
+					}
+					rightNeed = visibleRight + 4;
+					if (prevRight !== null) {
+						rightNeed = Math.min(rightNeed, prevRight - 2);
+					}
+					rightNeed = Math.max(0, rightNeed);
+				}
+			}
+		}
+		wrap.setAttribute("data-tab-fade-left", tabFadeBucket(leftNeed));
+		wrap.setAttribute("data-tab-fade-right", tabFadeBucket(rightNeed));
 	}
 
 	function initScrollWraps(scope) {
@@ -776,17 +936,40 @@
 		}, 60);
 	}
 
+	function restorePanelTrigger(trigger) {
+		if (!trigger) {
+			return;
+		}
+		trigger.setAttribute("aria-expanded", "false");
+		if (trigger.dataset.collapsedLabel) {
+			trigger.textContent = trigger.dataset.collapsedLabel;
+		}
+		if (trigger.dataset.collapsedAriaLabel) {
+			trigger.setAttribute("aria-label", trigger.dataset.collapsedAriaLabel);
+		}
+	}
+
 	function closeExpandableSlot(slot, restoreFocus) {
 		if (!slot) {
 			return;
 		}
+		slot._lineupRequestSeq = (slot._lineupRequestSeq || 0) + 1;
 		slot.innerHTML = "";
+		delete slot.dataset.openedAt;
 		if (!slot.id) {
 			return;
 		}
-		var trigger = document.querySelector('[aria-controls="' + slot.id + '"]');
+		var activeTrigger = slot._activeTrigger || null;
+		slot._activeTrigger = null;
+		slot._pendingTrigger = null;
+		if (slot.hasAttribute("data-shared-lineup-slot")) {
+			document.querySelectorAll('[aria-controls="' + slot.id + '"]').forEach(function (btn) {
+				restorePanelTrigger(btn);
+			});
+		}
+		var trigger = activeTrigger || document.querySelector('[aria-controls="' + slot.id + '"]');
 		if (trigger) {
-			trigger.setAttribute("aria-expanded", "false");
+			restorePanelTrigger(trigger);
 			if (restoreFocus) {
 				trigger.focus({ preventScroll: true });
 			}
@@ -799,9 +982,48 @@
 			return;
 		}
 		if (target.hasAttribute("data-lineup-slot") || target.hasAttribute("data-roster-slot")) {
-			var trigger = document.querySelector('[aria-controls="' + target.id + '"]');
+			var isShared = target.hasAttribute("data-shared-lineup-slot");
+			var trigger = target._pendingTrigger || target._activeTrigger || document.querySelector('[aria-controls="' + target.id + '"]');
+			var isOpen = target.children.length > 0;
+			if (isShared) {
+				document.querySelectorAll('[aria-controls="' + target.id + '"]').forEach(function (btn) {
+					if (!isOpen || btn !== trigger) {
+						restorePanelTrigger(btn);
+					}
+				});
+			}
 			if (trigger) {
-				trigger.setAttribute("aria-expanded", target.children.length > 0 ? "true" : "false");
+				if (isOpen) {
+					drawerOpenSeq += 1;
+					target.dataset.openedAt = String(drawerOpenSeq);
+					target._activeTrigger = trigger;
+					target._pendingTrigger = null;
+					if (!trigger.dataset.collapsedLabel) {
+						trigger.dataset.collapsedLabel = trigger.textContent.replace(/\s+/g, " ").trim();
+					}
+					if (!trigger.dataset.collapsedAriaLabel) {
+						trigger.dataset.collapsedAriaLabel = trigger.getAttribute("aria-label") || "";
+					}
+					trigger.setAttribute("aria-expanded", "true");
+					if (target.hasAttribute("data-lineup-slot") && trigger.dataset.collapsedAriaLabel) {
+						trigger.setAttribute("aria-label", trigger.dataset.collapsedAriaLabel.replace(/^Inspect\b/i, "Hide"));
+					}
+				} else {
+					delete target.dataset.openedAt;
+					target._activeTrigger = null;
+					target._pendingTrigger = null;
+					restorePanelTrigger(trigger);
+				}
+			}
+			if (isOpen) {
+				if (isShared && target.scrollIntoView) {
+					var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+					target.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "nearest" });
+				}
+				var heading = target.querySelector("h3");
+				if (heading) {
+					announceLiveRegion("Loaded " + heading.textContent.replace(/\s+/g, " ").trim());
+				}
 			}
 		}
 	}
@@ -825,11 +1047,56 @@
 		}
 		var elt = detail && detail.elt ? detail.elt : null;
 		var swap = elt && elt.getAttribute ? (elt.getAttribute("hx-swap") || "innerHTML") : "innerHTML";
+		var path = req.path || "";
+		var verb = (req.verb || "GET").toUpperCase();
+		if (verb === "GET" && path && req.parameters) {
+			try {
+				var parsed = new URL(path, window.location.origin);
+				Object.keys(req.parameters).forEach(function (key) {
+					if (!parsed.searchParams.has(key)) {
+						var val = req.parameters[key];
+						if (val !== undefined && val !== null && val !== "") {
+							parsed.searchParams.set(key, String(val));
+						}
+					}
+				});
+				path = parsed.pathname + parsed.search;
+			} catch (e) {
+				// Keep raw path if URL parsing fails.
+			}
+		}
+		var tabId = "";
+		var selectId = "";
+		var attemptedLabel = "";
+		if (elt && elt.matches && elt.matches("[data-matchups-week-tab]")) {
+			if (elt.id) {
+				tabId = elt.id;
+			}
+			attemptedLabel = (elt.dataset.weekLabel || elt.textContent || "").replace(/\s+/g, " ").trim();
+		} else if (elt && elt.dataset && elt.dataset.matchupsRecoveryTab) {
+			tabId = elt.dataset.matchupsRecoveryTab;
+			attemptedLabel = (elt.textContent || "").replace(/\s+/g, " ").trim();
+		} else if (elt && elt.matches && elt.matches("button[data-panel-toggle]")) {
+			var rawAria = (elt.dataset.collapsedAriaLabel || elt.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim();
+			if (rawAria) {
+				attemptedLabel = rawAria.replace(/^(?:Inspect|Hide)\s+/i, "");
+			}
+		}
+		if (elt && elt.tagName === "SELECT") {
+			selectId = elt.id || "";
+			var selOpt = elt.options && elt.selectedIndex >= 0 ? elt.options[elt.selectedIndex] : null;
+			if (selOpt) {
+				attemptedLabel = (selOpt.textContent || "").replace(/\s+/g, " ").trim();
+			}
+		}
 		return {
-			path: req.path || "",
-			verb: (req.verb || "GET").toUpperCase(),
+			path: path,
+			verb: verb,
 			target: targetSel || "#app-main",
-			swap: swap
+			swap: swap,
+			tabId: tabId,
+			selectId: selectId,
+			attemptedLabel: attemptedLabel
 		};
 	}
 
@@ -898,6 +1165,17 @@
 				target.removeAttribute("aria-busy");
 			}
 		}
+	}
+
+	function finishHTMXRequest(detail) {
+		var xhr = detail && detail.xhr;
+		if (xhr) {
+			if (xhr._htmxDone) {
+				return;
+			}
+			xhr._htmxDone = true;
+		}
+		setHTMXLoading(-1, detail && detail.target);
 	}
 
 	function bindGlobals() {
@@ -979,6 +1257,30 @@
 			}, 120);
 		});
 
+		document.addEventListener("change", function (event) {
+			if (event.target && event.target.id === "matchups-league-select") {
+				var content = document.getElementById("matchups-content");
+				if (content) {
+					content._seasonRequestSeq = (content._seasonRequestSeq || 0) + 1;
+				}
+			}
+		}, true);
+
+		function isStaleGuardedRequest(detail) {
+			var target = detail && detail.target;
+			var xhr = detail && detail.xhr;
+			if (!target || !xhr) {
+				return false;
+			}
+			if (xhr._lineupRequestSeq && target._lineupRequestSeq && xhr._lineupRequestSeq !== target._lineupRequestSeq) {
+				return true;
+			}
+			if (xhr._seasonRequestSeq && target._seasonRequestSeq && xhr._seasonRequestSeq !== target._seasonRequestSeq) {
+				return true;
+			}
+			return false;
+		}
+
 		document.addEventListener("htmx:beforeRequest", function (event) {
 			var detail = event.detail || {};
 			setHTMXLoading(1, detail.target);
@@ -990,17 +1292,47 @@
 			}
 			if (detail.elt && detail.elt.matches && detail.elt.matches("[data-matchups-week-tab]")) {
 				pendingMatchupsTab = detail.elt;
+			} else if (detail.elt && detail.elt.dataset && detail.elt.dataset.matchupsRecoveryTab) {
+				pendingMatchupsTab = document.getElementById(detail.elt.dataset.matchupsRecoveryTab);
+			}
+			if (detail.elt && detail.elt.matches && detail.elt.matches("[data-bracket-lineup]") && detail.target) {
+				detail.target._pendingTrigger = detail.elt;
+				var nextLineupSeq = (detail.target._lineupRequestSeq || 0) + 1;
+				detail.target._lineupRequestSeq = nextLineupSeq;
+				if (detail.xhr) {
+					detail.xhr._lineupRequestSeq = nextLineupSeq;
+				}
+			}
+			if (detail.elt && detail.elt.id === "matchups-league-select" && detail.target && detail.target.id === "matchups-content") {
+				var seasonSeq = detail.target._seasonRequestSeq || 1;
+				detail.target._seasonRequestSeq = seasonSeq;
+				if (detail.xhr) {
+					detail.xhr._seasonRequestSeq = seasonSeq;
+				}
+			}
+		});
+
+		document.addEventListener("htmx:beforeSwap", function (event) {
+			var detail = event.detail || {};
+			var target = detail.target;
+			var xhr = detail.xhr;
+			if (target && xhr) {
+				if (xhr._lineupRequestSeq && target._lineupRequestSeq && xhr._lineupRequestSeq !== target._lineupRequestSeq) {
+					detail.shouldSwap = false;
+				}
+				if (xhr._seasonRequestSeq && target._seasonRequestSeq && xhr._seasonRequestSeq !== target._seasonRequestSeq) {
+					detail.shouldSwap = false;
+				}
 			}
 		});
 
 		document.addEventListener("htmx:afterRequest", function (event) {
-			var detail = event.detail || {};
-			setHTMXLoading(-1, detail.target);
+			finishHTMXRequest(event.detail || {});
 		});
 
 		document.addEventListener("htmx:sendAbort", function (event) {
 			var detail = event.detail || {};
-			setHTMXLoading(-1, detail.target);
+			finishHTMXRequest(detail);
 			if (detail.elt && detail.elt === pendingMatchupsTab) {
 				pendingMatchupsTab = null;
 			}
@@ -1008,30 +1340,40 @@
 
 		document.addEventListener("htmx:responseError", function (event) {
 			var detail = event.detail || {};
-			setHTMXLoading(-1, detail.target);
+			if (isStaleGuardedRequest(detail)) {
+				return;
+			}
 			if (!detail.elt || detail.elt === pendingMatchupsTab) {
 				pendingMatchupsTab = null;
 			}
+			var retryInfo = extractHTMXRetryInfo(detail);
+			if (detail.elt && detail.elt.tagName === "SELECT" && detail.elt.dataset.committedValue) {
+				detail.elt.value = detail.elt.dataset.committedValue;
+			}
 			var xhr = detail.xhr || {};
 			var status = xhr.status || 0;
-			renderHTMXError(
-				detail.target,
-				status > 0 ? ("Request failed (HTTP " + status + "). Please try again.") : "Request failed. Please try again.",
-				extractHTMXRetryInfo(detail)
-			);
+			var msg = retryInfo.attemptedLabel
+				? (status > 0 ? ("Failed to load " + retryInfo.attemptedLabel + " (HTTP " + status + "). Please try again.") : ("Failed to load " + retryInfo.attemptedLabel + ". Please try again."))
+				: (status > 0 ? ("Request failed (HTTP " + status + "). Please try again.") : "Request failed. Please try again.");
+			renderHTMXError(detail.target, msg, retryInfo);
 		});
 
 		document.addEventListener("htmx:sendError", function (event) {
 			var detail = event.detail || {};
-			setHTMXLoading(-1, detail.target);
+			if (isStaleGuardedRequest(detail)) {
+				return;
+			}
 			if (!detail.elt || detail.elt === pendingMatchupsTab) {
 				pendingMatchupsTab = null;
 			}
-			renderHTMXError(
-				detail.target,
-				"Network error while loading archive data. Check your connection and try again.",
-				extractHTMXRetryInfo(detail)
-			);
+			var retryInfo = extractHTMXRetryInfo(detail);
+			if (detail.elt && detail.elt.tagName === "SELECT" && detail.elt.dataset.committedValue) {
+				detail.elt.value = detail.elt.dataset.committedValue;
+			}
+			var msg = retryInfo.attemptedLabel
+				? ("Network error loading " + retryInfo.attemptedLabel + ". Check your connection and try again.")
+				: "Network error while loading archive data. Check your connection and try again.";
+			renderHTMXError(detail.target, msg, retryInfo);
 		});
 	}
 
@@ -1045,6 +1387,7 @@
 		initDraftFilters(document);
 		initHomeTimeline(document);
 		initScrollWraps(document);
+		syncCommittedSelects(document);
 		revealActiveTabs(document);
 		syncPlayersClearLink();
 		syncDocumentTitle(document);
@@ -1074,6 +1417,11 @@
 		initDraftFilters(document);
 		initHomeTimeline(document);
 		initScrollWraps(document);
+		syncCommittedSelects(document);
+		var restoredTab = findMatchupsTabFromURL();
+		if (restoredTab) {
+			commitMatchupsWeekTab(restoredTab);
+		}
 		revealActiveTabs(document);
 	});
 
@@ -1087,6 +1435,7 @@
 		initDraftFilters(target);
 		initHomeTimeline(target);
 		initScrollWraps(target);
+		syncCommittedSelects(target);
 		syncExpandedTriggers(target);
 		syncPlayersClearLink();
 		if (target && target.id === "app-main") {
@@ -1098,17 +1447,27 @@
 			if (target.focus) {
 				target.focus({ preventScroll: true });
 			}
-			var routeLive = document.getElementById("route-live-region");
-			if (routeLive && heading) {
-				routeLive.textContent = heading;
-			}
+			announceLiveRegion(heading);
 		} else if (target && target.id === "matchups-content") {
 			pendingMatchupsTab = null;
-		} else if (target && target.id === "week-table-container") {
-			if (pendingMatchupsTab) {
-				commitMatchupsWeekTab(pendingMatchupsTab);
-				pendingMatchupsTab = null;
+			var sel = target.querySelector("#matchups-league-select");
+			var selOpt = sel && sel.options && sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex] : null;
+			var seasonText = selOpt ? (selOpt.textContent || "").replace(/\s+/g, " ").trim() : "";
+			var weekLabelEl = target.querySelector("#matchups-active-week-label");
+			var weekText = weekLabelEl ? (weekLabelEl.textContent || "").replace(/\s+/g, " ").trim() : "";
+			if (seasonText && weekText) {
+				announceLiveRegion("Showing " + seasonText + " — " + weekText);
+			} else if (seasonText) {
+				announceLiveRegion("Showing " + seasonText);
+			} else if (weekText) {
+				announceLiveRegion("Showing " + weekText);
 			}
+		} else if (target && target.id === "week-table-container") {
+			var committedTab = pendingMatchupsTab || findMatchupsTabFromURL();
+			if (committedTab) {
+				commitMatchupsWeekTab(committedTab);
+			}
+			pendingMatchupsTab = null;
 		}
 		revealActiveTabs(target);
 	});
@@ -1160,7 +1519,25 @@
 				}
 				return;
 			}
-			var openSlot = document.querySelector("[data-lineup-slot]:not(:empty), [data-roster-slot]:not(:empty)");
+			var activeEl = document.activeElement;
+			var openSlot = activeEl && activeEl.closest ? activeEl.closest("[data-lineup-slot]:not(:empty), [data-roster-slot]:not(:empty)") : null;
+			if (!openSlot && activeEl && activeEl.matches && activeEl.matches('button[data-panel-toggle][aria-expanded="true"][aria-controls]')) {
+				var ctrlSlot = document.getElementById(activeEl.getAttribute("aria-controls"));
+				if (ctrlSlot && ctrlSlot.children.length > 0) {
+					openSlot = ctrlSlot;
+				}
+			}
+			if (!openSlot) {
+				var openSlots = document.querySelectorAll("[data-lineup-slot]:not(:empty), [data-roster-slot]:not(:empty)");
+				var bestSeq = -1;
+				openSlots.forEach(function (el) {
+					var seq = parseInt(el.dataset.openedAt || "0", 10);
+					if (seq >= bestSeq) {
+						bestSeq = seq;
+						openSlot = el;
+					}
+				});
+			}
 			if (openSlot) {
 				event.preventDefault();
 				closeExpandableSlot(openSlot, true);
@@ -1241,13 +1618,17 @@
 
 	document.addEventListener("click", function (event) {
 		var panelTrigger = event.target.closest("button[data-panel-toggle][aria-controls]");
-		if (panelTrigger && panelTrigger.getAttribute("aria-expanded") === "true") {
+		if (panelTrigger) {
 			var slotEl = document.getElementById(panelTrigger.getAttribute("aria-controls"));
-			if (slotEl) {
-				event.preventDefault();
-				event.stopPropagation();
-				closeExpandableSlot(slotEl, false);
-				return;
+			if (panelTrigger.getAttribute("aria-expanded") === "true") {
+				if (slotEl) {
+					event.preventDefault();
+					event.stopPropagation();
+					closeExpandableSlot(slotEl, false);
+					return;
+				}
+			} else if (slotEl && slotEl.hasAttribute("data-shared-lineup-slot")) {
+				slotEl._pendingTrigger = panelTrigger;
 			}
 		}
 	}, true);
@@ -1262,11 +1643,26 @@
 			return;
 		}
 
+		var hscrollStepBtn = event.target.closest("[data-hscroll-step]");
+		if (hscrollStepBtn) {
+			var stepWrap = hscrollStepBtn.closest("[data-scroll-wrap]");
+			var stepTrack = stepWrap ? stepWrap.querySelector("[data-scroll-track]") : null;
+			if (stepTrack) {
+				var delta = hscrollStepBtn.dataset.hscrollStep === "prev" ? -240 : 240;
+				var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+				stepTrack.scrollBy({ left: delta, behavior: reduceMotion ? "auto" : "smooth" });
+			}
+			return;
+		}
+
 		var retryBtn = event.target.closest("[data-htmx-retry]");
 		if (retryBtn) {
 			var retryBanner = retryBtn.closest("[data-htmx-error-banner]");
 			var info = retryBanner && retryBanner._htmxRetryInfo ? retryBanner._htmxRetryInfo : null;
 			if (info && info.path && window.htmx && typeof window.htmx.ajax === "function") {
+				if (info.tabId) {
+					pendingMatchupsTab = document.getElementById(info.tabId);
+				}
 				retryBanner.remove();
 				window.htmx.ajax(info.verb || "GET", info.path, {
 					target: info.target || "#app-main",

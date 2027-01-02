@@ -28,26 +28,195 @@ func tabIndexForSelected(selected bool) string {
 	return "-1"
 }
 
+func matchupsWeekTabID(week int32) string {
+	return "matchups-tab-week-" + strconv.Itoa(int(week))
+}
+
+func matchupsActiveTabID(page matchupsview.PageData) string {
+	if page.ActiveView == "bracket" && page.SelectedLeague.Provider == archive.ProviderSleeper {
+		return "matchups-tab-bracket"
+	}
+	for _, week := range page.Weeks {
+		if week.Week == page.ActiveWeek {
+			return matchupsWeekTabID(week.Week)
+		}
+	}
+	return ""
+}
+
+func matchupsTabMatchesActive(page matchupsview.PageData) bool {
+	if page.ActiveView == "bracket" && page.SelectedLeague.Provider == archive.ProviderSleeper {
+		return true
+	}
+	for _, week := range page.Weeks {
+		if week.Week == page.ActiveWeek {
+			return true
+		}
+	}
+	return false
+}
+
+func matchupWeekTabsAttrs(useTabSemantics bool) templ.Attributes {
+	attrs := templ.Attributes{
+		"aria-label":         "Matchup weeks",
+		"aria-describedby":   "matchups-tabs-hint",
+	}
+	if useTabSemantics {
+		attrs["role"] = "tablist"
+	} else {
+		attrs["role"] = "group"
+	}
+	return attrs
+}
+
+func matchupsWeekMetaLabel(week matchupsview.WeekTab) string {
+	if week.IsUpcoming {
+		return "Upcoming"
+	}
+	if week.GameCount == 0 && week.ByeCount == 0 && week.FinishedCount == 0 {
+		return "No games"
+	}
+	parts := make([]string, 0, 4)
+	if week.IsInProgress {
+		parts = append(parts, "In progress")
+	}
+	if week.GameCount > 0 {
+		parts = append(parts, pluralize(week.GameCount, "game", "games"))
+	}
+	if week.ByeCount > 0 {
+		parts = append(parts, pluralize(week.ByeCount, "bye", "byes"))
+	}
+	if week.FinishedCount > 0 {
+		parts = append(parts, pluralize(week.FinishedCount, "finished", "finished"))
+	}
+	return strings.Join(parts, " · ")
+}
+
+func matchupsActiveMetaLabel(page matchupsview.PageData) string {
+	if page.ActiveView == "bracket" {
+		if page.BracketGameCount > 0 {
+			return pluralize(page.BracketGameCount, "bracket game", "bracket games")
+		}
+		return "No bracket archived"
+	}
+	if page.ActiveWeekInvalid {
+		return "Not archived"
+	}
+	if page.ActiveWeek == 0 {
+		return "0 games"
+	}
+	if page.ActiveWeekIsUpcoming {
+		return "Upcoming"
+	}
+	if page.ActiveWeekGameCount == 0 && page.ActiveWeekByeCount == 0 && page.ActiveWeekFinishedCount == 0 {
+		return "No games"
+	}
+	parts := make([]string, 0, 4)
+	if page.ActiveWeekInProgress {
+		parts = append(parts, "In progress")
+	}
+	if page.ActiveWeekGameCount > 0 {
+		parts = append(parts, pluralize(page.ActiveWeekGameCount, "game", "games"))
+	}
+	if page.ActiveWeekByeCount > 0 {
+		parts = append(parts, pluralize(page.ActiveWeekByeCount, "bye", "byes"))
+	}
+	if page.ActiveWeekFinishedCount > 0 {
+		parts = append(parts, pluralize(page.ActiveWeekFinishedCount, "finished", "finished"))
+	}
+	return strings.Join(parts, " · ")
+}
+
+func matchupsRetryTableURL(page matchupsview.PageData) string {
+	u := "/app/fragments/matchups-table?id=" + url.QueryEscape(page.SelectedLeagueKey)
+	if page.ActiveView == "bracket" {
+		u += "&view=bracket"
+	} else if page.ActiveWeek > 0 && !page.ActiveWeekInvalid {
+		u += "&week=" + strconv.Itoa(int(page.ActiveWeek))
+	}
+	return u
+}
+
+func isTemporarilyUnavailableMessage(msg string) bool {
+	return strings.Contains(strings.ToLower(msg), "temporarily unavailable")
+}
+
+func matchupsWeekViewFromPage(page matchupsview.PageData) matchupsview.WeekViewData {
+	return matchupsview.WeekViewData{
+		LeagueKey:         page.SelectedLeagueKey,
+		ActiveWeek:        page.ActiveWeek,
+		IsUpcoming:        page.ActiveWeekIsUpcoming,
+		NoWeeks:           !page.HasWeeks,
+		ActiveWeekInvalid: page.ActiveWeekInvalid,
+		HasBracket:        page.SelectedLeague.Provider == archive.ProviderSleeper,
+		BracketAvailable:  page.Brackets.Available,
+		FallbackWeek:      page.FallbackWeek,
+		Matchups:          page.SelectedWeekRows,
+	}
+}
+
+func isNonZeroScore(score string) bool {
+	trimmed := strings.TrimSpace(score)
+	if trimmed == "" {
+		return false
+	}
+	val, err := strconv.ParseFloat(trimmed, 64)
+	if err != nil {
+		return true
+	}
+	return val != 0
+}
+
+func toiletBowlBadgeLabel(placement int32, isTerminal bool) string {
+	if placement == 1 {
+		return "Last Place"
+	}
+	if placement == 3 {
+		return "3rd-to-Last"
+	}
+	if isTerminal {
+		return "Lost"
+	}
+	return "Advances"
+}
+
+func toiletBowlNote(placement int32, isTerminal bool) string {
+	if placement == 1 {
+		return "Lower score takes last place"
+	}
+	if placement == 3 {
+		return "Lower score takes 3rd-to-last"
+	}
+	if isTerminal {
+		return "Lower score loses placement"
+	}
+	return "Lower score advances"
+}
+
 templ MatchupsContent(page matchupsview.PageData) {
-	<section class="enamel-sign" aria-label="Season matchups">
+	<section class="enamel-sign matchups-sign" aria-label="Season matchups">
 		<div class="sign-top-rule" aria-hidden="true"></div>
 		<div class="sign-head">
 			<div class="sign-head-main">
 				<h1 class="sign-title">Matchups</h1>
 				<p class="sign-desc">
-					Week-by-week box scores, lineups, and playoff brackets across every ESPN and Sleeper season.
+					Week-by-week box scores for every season; Sleeper (2022+) adds lineups and playoff brackets.
 				</p>
 			</div>
 			<div class="sign-colophon-group">
 				<p id="matchups-active-week-label" class="sign-colophon">
 					if page.ActiveView == "bracket" {
 						Playoff Bracket
-					} else {
+					} else if page.ActiveWeekInvalid {
+						Week unavailable
+					} else if page.ActiveWeek > 0 {
 						Week { strconv.Itoa(int(page.ActiveWeek)) }
+					} else {
+						No weeks
 					}
 				</p>
 				if page.SelectedLeague.Name != "" {
-					<p class="sign-draft-note">{ pluralize(len(page.Matchups), "matchup", "matchups") }</p>
+					<p id="matchups-active-meta" class="sign-draft-note">{ matchupsActiveMetaLabel(page) }</p>
 				}
 			</div>
 		</div>
@@ -64,16 +233,56 @@ templ MatchupsContent(page matchupsview.PageData) {
 							}
 							aria-hidden="true"
 						></span>
-						<span>{ providerTitleLabel(page.SelectedLeague.Provider) } · { page.SelectedLeague.Name }</span>
+						<span>
+							{ providerTitleLabel(page.SelectedLeague.Provider) }
+							if page.SelectedLeague.TeamCount > 0 {
+								{ " · " + pluralize(int(page.SelectedLeague.TeamCount), "team", "teams") }
+							}
+						</span>
 					</span>
-					@SeasonQuickLinks(page.SelectedLeague.Provider, page.SelectedLeague.ID, "matchups")
+					if page.SelectedLeague.Provider == archive.ProviderESPN {
+						<span class="sign-era-note">Box scores only</span>
+					}
 				</div>
+				@SeasonQuickLinks(page.SelectedLeague.Provider, page.SelectedLeague.ID, "matchups")
 			}
 		</div>
 	</section>
 	if page.SleeperMessage != "" {
 		<div role="status" class="enamel-notice is-warning mt-4">
-			{ page.SleeperMessage }
+			if isTemporarilyUnavailableMessage(page.SleeperMessage) && page.SelectedLeagueKey != "" {
+				<div class="enamel-notice-row">
+					<span>{ page.SleeperMessage }</span>
+					<button
+						type="button"
+						hx-get={ matchupsRetryTableURL(page) }
+						hx-target="#matchups-content"
+						hx-swap="innerHTML"
+						class="enamel-btn shrink-0"
+					>
+						Retry
+					</button>
+				</div>
+			} else {
+				{ page.SleeperMessage }
+			}
+		</div>
+	}
+	if len(page.Notices) > 1 {
+		<div role="status" class="enamel-notice is-warning mt-4">
+			<ul class="space-y-1">
+				for _, notice := range page.Notices {
+					<li>{ notice }</li>
+				}
+			</ul>
+		</div>
+	} else if len(page.Notices) == 1 {
+		<div role="status" class="enamel-notice is-warning mt-4">
+			{ page.Notices[0] }
+		</div>
+	} else if page.NoticeMessage != "" {
+		<div role="status" class="enamel-notice is-warning mt-4">
+			{ page.NoticeMessage }
 		</div>
 	}
 	<div id="matchups-container" class="section-block">
@@ -90,6 +299,8 @@ templ LeagueMatchupSelector(leagues []archive.LeagueSummary, selectedLeagueKey s
 			hx-target="#matchups-content"
 			hx-swap="innerHTML"
 			hx-trigger="change"
+			hx-sync="#matchups-content:queue last"
+			data-committed-value={ selectedLeagueKey }
 			name="id"
 			class="enamel-select w-full sm:w-auto"
 		>
@@ -106,40 +317,82 @@ templ LeagueMatchupSelector(leagues []archive.LeagueSummary, selectedLeagueKey s
 }
 
 templ WeekContent(page matchupsview.PageData) {
+	{{ activeTabID := matchupsActiveTabID(page) }}
 	<div class="space-y-5">
 		@MatchupWeekTabs(page)
-		<div id="week-table-container">
+		<div
+			id="week-table-container"
+			if activeTabID != "" {
+				role="tabpanel"
+				tabindex="0"
+				aria-labelledby={ activeTabID }
+			}
+		>
 			if page.ActiveView == "bracket" {
 				@PlayoffBrackets(page.Brackets)
 			} else {
-				@WeekTable(page.SelectedWeekRows)
+				@WeekTableView(matchupsWeekViewFromPage(page))
 			}
 		</div>
 	</div>
 }
 
 templ MatchupWeekTabs(page matchupsview.PageData) {
-	if len(page.Weeks) > 0 || page.SelectedLeague.Provider == archive.ProviderSleeper {
+	{{ showBracketTab := page.SelectedLeague.Provider == archive.ProviderSleeper && (len(page.Weeks) > 0 || page.Brackets.Available) }}
+	{{ showJumpChamp := page.HasChampionshipWeek && page.ActiveView != "bracket" && !page.ActiveWeekInvalid && page.FallbackWeek > 0 && page.ActiveWeek != page.FallbackWeek && page.SelectedLeagueKey != "" }}
+	if len(page.Weeks) > 0 || showBracketTab {
+		{{ hasMatch := matchupsTabMatchesActive(page) }}
 		<div class="underline-tabs-bar">
-			<div class="hscroll-wrap" data-scroll-wrap>
+			<p id="matchups-tabs-hint" class="sr-only">
+				if hasMatch {
+					Use left and right arrow keys to browse weeks, then press Enter to load the selected week.
+				} else {
+					Select a week to load its matchups.
+				}
+			</p>
+			<div
+				class={
+					"hscroll-wrap",
+					templ.KV("has-sticky-end", showBracketTab),
+				}
+				data-scroll-wrap
+			>
 				<div class="hscroll" data-scroll-track>
-					<div id="matchups-week-tabs" class="underline-tabs" role="tablist" aria-label="Matchup weeks" hx-sync="#week-table-container:replace">
+					<div
+						id="matchups-week-tabs"
+						class="underline-tabs"
+						{ matchupWeekTabsAttrs(hasMatch)... }
+						hx-sync="#week-table-container:replace"
+					>
 						for _, week := range page.Weeks {
-							@matchupWeekTab(week, page.ActiveWeek, page.ActiveView != "bracket", page.SelectedLeagueKey)
+							if week.StartsPlayoffs {
+								<span class="underline-tab-divider" aria-hidden="true"></span>
+							}
+							@matchupWeekTab(week, page.ActiveWeek, page.ActiveView != "bracket", page.SelectedLeagueKey, hasMatch)
 						}
-						if page.SelectedLeague.Provider == archive.ProviderSleeper {
+						if showBracketTab {
+							{{ bracketSelected := page.ActiveView == "bracket" }}
+							{{ bracketMeta := "No bracket archived" }}
+							if page.BracketGameCount > 0 {
+								{{ bracketMeta = pluralize(page.BracketGameCount, "bracket game", "bracket games") }}
+							}
 							<button
+								id="matchups-tab-bracket"
 								type="button"
-								class="underline-tab"
+								class="underline-tab is-pinned-end"
 								hx-get={ "/app/fragments/matchups-bracket?id=" + url.QueryEscape(page.SelectedLeagueKey) }
 								hx-target="#week-table-container"
 								hx-swap="innerHTML"
 								hx-trigger="click"
 								data-matchups-week-tab="true"
 								data-week-label="Playoff Bracket"
-								role="tab"
-								aria-selected={ strconv.FormatBool(page.ActiveView == "bracket") }
-								tabindex={ tabIndexForSelected(page.ActiveView == "bracket") }
+								data-week-meta={ bracketMeta }
+								if hasMatch {
+									role="tab"
+									aria-controls="week-table-container"
+									aria-selected={ strconv.FormatBool(bracketSelected) }
+									tabindex={ tabIndexForSelected(bracketSelected) }
+								}
 							>
 								Playoff Bracket
 							</button>
@@ -148,15 +401,36 @@ templ MatchupWeekTabs(page matchupsview.PageData) {
 				</div>
 				<span class="hscroll-fade-left" aria-hidden="true"></span>
 				<span class="hscroll-fade-right" aria-hidden="true"></span>
-				<div class="hscroll-cue" aria-hidden="true">Scroll weeks sideways</div>
+				<div class={ "hscroll-cue-row", templ.KV("has-jump", showJumpChamp) }>
+					if showJumpChamp {
+						<button
+							type="button"
+							class="enamel-btn hscroll-jump-btn"
+							hx-get={ "/app/fragments/matchups-week/" + strconv.Itoa(int(page.FallbackWeek)) + "?id=" + url.QueryEscape(page.SelectedLeagueKey) }
+							hx-target="#week-table-container"
+							hx-swap="innerHTML"
+							data-matchups-recovery-tab={ matchupsWeekTabID(page.FallbackWeek) }
+						>
+							Jump to Championship (Wk { strconv.Itoa(int(page.FallbackWeek)) })
+						</button>
+					}
+					<div class="hscroll-cue-tools">
+						<div class="hscroll-cue" data-scroll-cue="weeks" aria-hidden="true">Scroll weeks sideways</div>
+						<div class="hscroll-step-group">
+							<button type="button" class="hscroll-step-btn" tabindex="-1" data-hscroll-step="prev" aria-label="Scroll weeks earlier">‹</button>
+							<button type="button" class="hscroll-step-btn" tabindex="-1" data-hscroll-step="next" aria-label="Scroll weeks later">›</button>
+						</div>
+					</div>
+				</div>
 			</div>
 		</div>
 	}
 }
 
-templ matchupWeekTab(week matchupsview.WeekTab, activeWeek int32, showWeekActive bool, selectedLeagueKey string) {
+templ matchupWeekTab(week matchupsview.WeekTab, activeWeek int32, showWeekActive bool, selectedLeagueKey string, useTabSemantics bool) {
 	{{ isSelected := showWeekActive && week.Week == activeWeek }}
 	<button
+		id={ matchupsWeekTabID(week.Week) }
 		type="button"
 		class="underline-tab"
 		hx-get={ "/app/fragments/matchups-week/" + strconv.Itoa(int(week.Week)) + "?id=" + url.QueryEscape(selectedLeagueKey) }
@@ -165,43 +439,119 @@ templ matchupWeekTab(week matchupsview.WeekTab, activeWeek int32, showWeekActive
 		hx-trigger="click"
 		data-matchups-week-tab="true"
 		data-week-label={ "Week " + strconv.Itoa(int(week.Week)) }
-		role="tab"
-		aria-selected={ strconv.FormatBool(isSelected) }
-		tabindex={ tabIndexForSelected(isSelected) }
+		data-week-meta={ matchupsWeekMetaLabel(week) }
+		if useTabSemantics {
+			role="tab"
+			aria-controls="week-table-container"
+			aria-selected={ strconv.FormatBool(isSelected) }
+			tabindex={ tabIndexForSelected(isSelected) }
+		}
 	>
 		<span>Week { strconv.Itoa(int(week.Week)) }</span>
 		if week.IsInProgress {
-			<span class="enamel-tag is-sleeper">Live</span>
+			<span class="enamel-tag is-live">In Progress</span>
 		} else if week.IsUpcoming {
 			<span class="enamel-tag">TBD</span>
 		} else if week.IsChampionship {
 			<span class="enamel-tag is-gold">Title</span>
 		} else if week.IsPlayoff {
-			<span class="enamel-tag is-sleeper">Playoffs</span>
+			<span class="enamel-tag is-playoff">Playoffs</span>
 		}
 	</button>
 }
 
 templ WeekTable(weekMatchups []matchupsview.MatchupRow) {
-	if len(weekMatchups) == 0 {
-		<div class="enamel-notice">
-			No matchups found for this week.
+	@WeekTableView(matchupsview.WeekViewData{Matchups: weekMatchups})
+}
+
+templ WeekTableView(data matchupsview.WeekViewData) {
+	<h2 class="sr-only">
+		if data.ActiveWeekInvalid {
+			Unavailable week
+		} else if data.NoWeeks {
+			No archived weeks
+		} else if data.ActiveWeek > 0 {
+			Week { strconv.Itoa(int(data.ActiveWeek)) } box scores
+		} else {
+			Weekly box scores
+		}
+	</h2>
+	if len(data.Matchups) == 0 {
+		<div
+			class="enamel-notice space-y-3"
+			if data.ActiveWeekInvalid {
+				role="region"
+				aria-label="Unavailable week"
+			}
+		>
+			if data.NoWeeks {
+				<p>No weeks are archived for this season yet.</p>
+			} else if data.ActiveWeekInvalid && data.ActiveWeek > 0 {
+				<p>Week { strconv.Itoa(int(data.ActiveWeek)) } isn't archived for this season.</p>
+			} else if data.IsUpcoming && data.ActiveWeek > 0 {
+				<p>Week { strconv.Itoa(int(data.ActiveWeek)) } hasn't been played yet.</p>
+			} else {
+				<p>No matchups found for this week.</p>
+			}
+			<div class="flex flex-wrap items-center gap-2">
+				if data.LeagueKey != "" && data.FallbackWeek > 0 && data.FallbackWeek != data.ActiveWeek {
+					<a
+						href={ templ.SafeURL("/app/matchups?id=" + url.QueryEscape(data.LeagueKey) + "&week=" + strconv.Itoa(int(data.FallbackWeek))) }
+						hx-get={ "/app/fragments/matchups-week/" + strconv.Itoa(int(data.FallbackWeek)) + "?id=" + url.QueryEscape(data.LeagueKey) }
+						hx-target="#week-table-container"
+						hx-swap="innerHTML"
+						data-matchups-recovery-tab={ matchupsWeekTabID(data.FallbackWeek) }
+						class="enamel-btn"
+					>
+						Go to Week { strconv.Itoa(int(data.FallbackWeek)) }
+					</a>
+				}
+				if data.LeagueKey != "" && data.BracketAvailable {
+					<a
+						href={ templ.SafeURL(leagueBracketURL(data.LeagueKey)) }
+						hx-get={ "/app/fragments/matchups-bracket?id=" + url.QueryEscape(data.LeagueKey) }
+						hx-target="#week-table-container"
+						hx-swap="innerHTML"
+						data-matchups-recovery-tab="matchups-tab-bracket"
+						class="enamel-btn"
+					>
+						Playoff Bracket
+					</a>
+				}
+				<a
+					href="/app/leagues"
+					hx-get="/app/leagues"
+					hx-target="#app-main"
+					hx-swap="innerHTML"
+					hx-push-url="true"
+					class="enamel-btn"
+				>
+					Browse Seasons
+				</a>
+			</div>
 		</div>
 	} else {
 		<div class="matchup-ledger">
-			for _, matchup := range weekMatchups {
-				<article class="matchup-card">
+			for _, matchup := range data.Matchups {
+				<article class={ "matchup-card", templ.KV("is-featured", matchup.IsChampionship || matchup.IsToiletBowl) }>
 					<div class="matchup-card-head">
 						<div class="flex flex-wrap items-center gap-2">
 							<span class={
 								"enamel-tag",
 								templ.KV("is-gold", matchup.IsChampionship),
-								templ.KV("is-sleeper", matchup.IsPlayoff && !matchup.IsChampionship),
+								templ.KV("is-negative", matchup.IsToiletBowl),
+								templ.KV("is-muted", !matchup.AwayPresent),
+								templ.KV("is-playoff", matchup.IsPlayoff && !matchup.IsChampionship && !matchup.IsToiletBowl && matchup.AwayPresent),
 							}>
 								{ matchup.TypeLabel }
 							</span>
 							if matchup.IsInProgress {
-								<span class="enamel-tag is-sleeper">In Progress</span>
+								<span class="enamel-tag is-live">In Progress</span>
+							}
+							if matchup.IsToiletBowl && !matchup.IsInProgress {
+								<span class="text-xs ink-muted">{ toiletBowlNote(matchup.Placement, matchup.IsTerminalPlacement) }</span>
+							} else if matchup.IsESPNLosersBracket && !matchup.IsInProgress {
+								<span class="text-xs ink-muted">ESPN bracket rules not archived</span>
 							}
 						</div>
 						if matchup.CanInspectLineups {
@@ -213,16 +563,24 @@ templ WeekTable(weekMatchups []matchupsview.MatchupRow) {
 								data-panel-toggle="true"
 								aria-expanded="false"
 								aria-controls={ matchupLineupTargetID(matchup) }
-								aria-label={ "Inspect lineups for " + matchup.HomeTeamName + " vs " + matchup.AwayTeamName }
+								aria-label={ matchupLineupAriaLabel(matchup) }
 								class="enamel-btn"
 							>
-								Lineups
+								if matchup.AwayPresent {
+									Lineups
+								} else {
+									Lineup
+								}
 							</button>
 						}
 					</div>
 					<div class="matchup-card-rows">
-						@matchupTeamRow(matchup.HomeTeamName, matchup.HomeOwner, matchup.HomeScore, matchup.HomePresent, matchup.AwayPresent, matchup.HomeWinner, matchup.AwayWinner, matchup.IsChampionship)
-						@matchupTeamRow(matchup.AwayTeamName, matchup.AwayOwner, matchup.AwayScore, matchup.AwayPresent, matchup.HomePresent, matchup.AwayWinner, matchup.HomeWinner, matchup.IsChampionship)
+						if matchup.HomePresent || !matchup.AwayPresent {
+							@matchupTeamRow(matchup.HomeTeamName, matchup.HomeOwner, matchup.HomeScore, matchup.HomePresent, matchup.AwayPresent, matchup.HomeWinner, matchup.AwayWinner, matchup.IsPlayoff, matchup.IsChampionship, matchup.IsToiletBowl, matchup.IsSeasonComplete, matchup.IsESPNLosersBracket, matchup.HomeToiletAdvance, matchup.AwayToiletAdvance, matchup.Placement, matchup.IsTerminalPlacement, matchup.IsInProgress)
+						}
+						if matchup.AwayPresent {
+							@matchupTeamRow(matchup.AwayTeamName, matchup.AwayOwner, matchup.AwayScore, matchup.AwayPresent, matchup.HomePresent, matchup.AwayWinner, matchup.HomeWinner, matchup.IsPlayoff, matchup.IsChampionship, matchup.IsToiletBowl, matchup.IsSeasonComplete, matchup.IsESPNLosersBracket, matchup.AwayToiletAdvance, matchup.HomeToiletAdvance, matchup.Placement, matchup.IsTerminalPlacement, matchup.IsInProgress)
+						}
 					</div>
 					if matchup.CanInspectLineups {
 						<div id={ matchupLineupTargetID(matchup) } data-lineup-slot="true" class="matchup-drawer-slot"></div>
@@ -233,15 +591,28 @@ templ WeekTable(weekMatchups []matchupsview.MatchupRow) {
 	}
 }
 
-templ matchupTeamRow(teamName, owner, score string, present, oppPresent, isWinner, oppWinner, isChampionship bool) {
+func matchupLineupAriaLabel(matchup matchupsview.MatchupRow) string {
+	if matchup.AwayPresent {
+		return "Inspect lineups for " + matchup.HomeTeamName + " vs " + matchup.AwayTeamName
+	}
+	return "Inspect lineup for " + matchup.HomeTeamName
+}
+
+templ matchupTeamRow(teamName, owner, score string, present, oppPresent, isWinner, oppWinner, isPlayoff, isChampionship, isToiletBowl, isSeasonComplete, isESPNLosersBracket, toiletAdvance, oppToiletAdvance bool, placement int32, isTerminal, isInProgress bool) {
 	<div class="matchup-team-row">
 		<div class="matchup-team-main">
-			<div class={ "matchup-team-name", templ.KV("is-winner", present && isWinner) }>
+			<div class={ "matchup-team-name", templ.KV("is-winner", present && !isToiletBowl && !isESPNLosersBracket && isWinner), templ.KV("is-toilet-row", present && isToiletBowl && toiletAdvance) }>
 				<span>{ teamName }</span>
-				if isChampionship && isWinner {
+				if !isInProgress && isChampionship && isWinner {
 					<span class="enamel-tag is-gold">Champion</span>
-				} else if isChampionship && oppWinner && !isWinner {
+				} else if !isInProgress && isChampionship && oppWinner && !isWinner {
 					<span class="enamel-tag">Runner-Up</span>
+				} else if !isInProgress && isToiletBowl && toiletAdvance {
+					<span class="enamel-tag is-negative">{ toiletBowlBadgeLabel(placement, isTerminal) }</span>
+				} else if !isInProgress && isToiletBowl && oppToiletAdvance && present && oppPresent {
+					<span class="enamel-tag is-positive">Safe</span>
+				} else if !isInProgress && isPlayoff && !isChampionship && !isToiletBowl && !isESPNLosersBracket && isWinner && present && oppPresent {
+					<span class="enamel-tag is-positive">Win</span>
 				}
 			</div>
 			if owner != "" {
@@ -250,9 +621,20 @@ templ matchupTeamRow(teamName, owner, score string, present, oppPresent, isWinne
 				</div>
 			}
 		</div>
-		<div class={ "matchup-score", templ.KV("is-winner", present && oppPresent && isWinner) }>
+		<div class={ "matchup-score", templ.KV("is-winner", present && oppPresent && !isToiletBowl && !isESPNLosersBracket && isWinner), templ.KV("is-toilet-score", present && oppPresent && isToiletBowl && toiletAdvance) }>
 			if present && oppPresent {
 				{ score }
+			} else if present && isNonZeroScore(score) {
+				<div class="matchup-bye-score">
+					<span class="ink-muted">{ score }</span>
+					<span class="matchup-bye-label">
+						if isSeasonComplete {
+							Final week pts
+						} else {
+							Bye pts
+						}
+					</span>
+				</div>
 			} else {
 				<span class="ink-subtle">—</span>
 			}
@@ -271,15 +653,53 @@ func matchupLineupsURL(matchup matchupsview.MatchupRow) string {
 		"&away=" + strconv.Itoa(int(matchup.AwayRosterID))
 }
 
+func posTagTitle(pos string) string {
+	if strings.TrimSpace(pos) == "" {
+		return "Position not recorded"
+	}
+	return ""
+}
+
 templ MatchupLineupsPanel(data matchupsview.MatchupLineupsData) {
 	<div class="expand-panel">
 		<div class="expand-panel-head">
 			<div>
-				<h3 class="text-base font-extrabold text-white">Week { strconv.Itoa(int(data.Week)) } Lineups</h3>
+				<div class="flex flex-wrap items-center gap-2">
+					<h3 class="text-base font-extrabold text-white">Week { strconv.Itoa(int(data.Week)) } Lineups</h3>
+					if data.IsInProgress {
+						<span class="enamel-tag is-live">In Progress</span>
+					}
+				</div>
+				if data.Home.TeamName != "" {
+					<p class="mt-0.5 text-sm ink-body">
+						if data.Away.Present && data.Away.TeamName != "" {
+							{ data.Home.TeamName } vs { data.Away.TeamName }
+						} else {
+							{ data.Home.TeamName }
+						}
+					</p>
+				}
 				if data.LeagueName != "" {
 					<p class="mt-0.5 text-xs ink-muted">{ data.LeagueName } · { strconv.Itoa(int(data.Season)) }</p>
 				}
 			</div>
+		</div>
+		if data.Message != "" {
+			<div class="enamel-notice is-warning">
+				{ data.Message }
+			</div>
+		} else {
+			if data.IsInProgress {
+				<p class="mb-3 text-xs ink-muted">In-progress snapshot — additional starters and bench players may not be synced yet.</p>
+			}
+			<div class={ "grid gap-6", templ.KV("lg:grid-cols-2", data.Away.Present) }>
+				@teamLineupCard(data.Home, data.Away.Winner, data.IsChampionship, data.IsInProgress)
+				if data.Away.Present {
+					@teamLineupCard(data.Away, data.Home.Winner, data.IsChampionship, data.IsInProgress)
+				}
+			</div>
+		}
+		<div class="expand-panel-foot">
 			<button
 				type="button"
 				data-close-lineup-panel="true"
@@ -288,28 +708,20 @@ templ MatchupLineupsPanel(data matchupsview.MatchupLineupsData) {
 				Hide
 			</button>
 		</div>
-		if data.Message != "" {
-			<div class="enamel-notice is-warning">
-				{ data.Message }
-			</div>
-		} else {
-			<div class={ "grid gap-6", templ.KV("lg:grid-cols-2", data.Away.Present) }>
-				@teamLineupCard(data.Home)
-				if data.Away.Present {
-					@teamLineupCard(data.Away)
-				}
-			</div>
-		}
 	</div>
 }
 
-templ teamLineupCard(team matchupsview.TeamLineup) {
+templ teamLineupCard(team matchupsview.TeamLineup, oppWinner, isChampionship, isInProgress bool) {
 	<div class="min-w-0">
 		<div class="flex items-center justify-between gap-3 border-b-2 border-white pb-2">
 			<div class="min-w-0">
 				<div class="flex flex-wrap items-center gap-2">
 					<h4 class="text-sm font-extrabold text-white">{ team.TeamName }</h4>
-					if team.Winner {
+					if !isInProgress && isChampionship && team.Winner {
+						<span class="enamel-tag is-gold">Champion</span>
+					} else if !isInProgress && isChampionship && oppWinner && !team.Winner {
+						<span class="enamel-tag">Runner-Up</span>
+					} else if !isInProgress && team.Winner {
 						<span class="enamel-tag is-positive">Win</span>
 					}
 				</div>
@@ -331,15 +743,15 @@ templ teamLineupCard(team matchupsview.TeamLineup) {
 						for _, player := range team.Starters {
 							<li class="flex items-center justify-between gap-3 border-b border-white/15 py-2 text-sm">
 								<div class="flex min-w-0 items-center gap-2.5">
-									<span class={ posTagClass(player.Position) }>
+									<span class={ posTagClass(player.Position) } title={ posTagTitle(player.Position) }>
 										if player.Position != "" {
 											{ player.Position }
 										} else {
-											—
+											<span aria-hidden="true">—</span><span class="sr-only">Position not recorded</span>
 										}
 									</span>
 									<span class="truncate font-semibold text-white">
-										@PlayerCareerLink(player.Name, "", "archive-link")
+										@PlayerCareerLink(player.Name, player.ESPNID, "archive-link")
 									</span>
 								</div>
 								if player.RosterSlot != "" {
@@ -359,15 +771,15 @@ templ teamLineupCard(team matchupsview.TeamLineup) {
 						for _, player := range team.Bench {
 							<li class="flex items-center justify-between gap-3 border-b border-white/15 py-1.5 text-sm">
 								<div class="flex min-w-0 items-center gap-2.5">
-									<span class={ posTagClass(player.Position) }>
+									<span class={ posTagClass(player.Position) } title={ posTagTitle(player.Position) }>
 										if player.Position != "" {
 											{ player.Position }
 										} else {
-											—
+											<span aria-hidden="true">—</span><span class="sr-only">Position not recorded</span>
 										}
 									</span>
 									<span class="truncate ink-muted">
-										@PlayerCareerLink(player.Name, "", "archive-link-muted")
+										@PlayerCareerLink(player.Name, player.ESPNID, "archive-link-muted")
 									</span>
 								</div>
 								if player.RosterSlot != "" {
@@ -382,10 +794,30 @@ templ teamLineupCard(team matchupsview.TeamLineup) {
 	</div>
 }
 
+func bracketMatchupLineupsURL(card matchupsview.BracketMatchupCard) string {
+	return "/app/fragments/matchups-lineups?id=" + url.QueryEscape(card.LeagueKey) +
+		"&week=" + strconv.Itoa(int(card.Week)) +
+		"&home=" + strconv.Itoa(int(card.HomeRosterID)) +
+		"&away=" + strconv.Itoa(int(card.AwayRosterID))
+}
+
 templ PlayoffBrackets(brackets matchupsview.PlayoffBracketsData) {
 	if !brackets.Available {
 		<div class="enamel-notice is-warning">
-			if brackets.Message != "" {
+			if isTemporarilyUnavailableMessage(brackets.Message) && brackets.LeagueKey != "" {
+				<div class="enamel-notice-row">
+					<span>{ brackets.Message }</span>
+					<button
+						type="button"
+						hx-get={ "/app/fragments/matchups-bracket?id=" + url.QueryEscape(brackets.LeagueKey) }
+						hx-target="#week-table-container"
+						hx-swap="innerHTML"
+						class="enamel-btn shrink-0"
+					>
+						Retry
+					</button>
+				</div>
+			} else if brackets.Message != "" {
 				{ brackets.Message }
 			} else {
 				Playoff bracket data is not available for this season.
@@ -394,20 +826,21 @@ templ PlayoffBrackets(brackets matchupsview.PlayoffBracketsData) {
 	} else {
 		<div class="space-y-8">
 			if len(brackets.Winners) > 0 {
-				@bracketSection("Winners Bracket", "Championship race round by round.", brackets.Winners, false)
+				@bracketSection("winners", "Winners Bracket", "Championship race round by round.", brackets.Winners, false)
 			}
 			if len(brackets.Consolation) > 0 {
 				if brackets.IsToiletBowl {
-					@bracketSection("Toilet Bowl (Losers Bracket)", "Lower-scoring teams advance toward last place.", brackets.Consolation, true)
+					@bracketSection("consolation", "Toilet Bowl (Losers Bracket)", "Lower-scoring teams advance toward last place; final round decides bottom placements.", brackets.Consolation, true)
 				} else {
-					@bracketSection("Consolation Bracket", "Placement and losers-bracket matchups.", brackets.Consolation, false)
+					@bracketSection("consolation", "Consolation Bracket", "Placement and losers-bracket matchups.", brackets.Consolation, false)
 				}
 			}
 		</div>
 	}
 }
 
-templ bracketSection(title, subtitle string, rounds []matchupsview.BracketRound, isToiletBowl bool) {
+templ bracketSection(sectionKey, title, subtitle string, rounds []matchupsview.BracketRound, isToiletBowl bool) {
+	{{ slotID := "bracket-lineup-slot-" + sectionKey }}
 	<section class="space-y-3">
 		<div class="section-head">
 			<div>
@@ -415,13 +848,16 @@ templ bracketSection(title, subtitle string, rounds []matchupsview.BracketRound,
 				<p class="section-sub">{ subtitle }</p>
 			</div>
 		</div>
-		<div class="hscroll-wrap" data-scroll-wrap>
+		<div class="hscroll-wrap is-flush" data-scroll-wrap>
 			<div class="hscroll" data-scroll-track>
 				<div class="bracket-rounds">
 					for _, round := range rounds {
 						<div class="bracket-round-col">
 							<div class="bracket-round-head">{ round.Label }</div>
 							for _, matchup := range round.Matchups {
+								if matchup.IsPlacementSubgroupStart {
+									<div class="bracket-round-subhead">Placement</div>
+								}
 								<article class={ "bracket-card", templ.KV("is-championship", matchup.IsChampionship) }>
 									<div class="bracket-card-head">
 										<span class={ templ.KV("ink-gold", matchup.IsChampionship) }>
@@ -436,8 +872,27 @@ templ bracketSection(title, subtitle string, rounds []matchupsview.BracketRound,
 										}
 									</div>
 									<div>
-										@bracketTeamSlot(matchup.Slot1TeamName, matchup.Slot1Owner, matchup.Slot1Score, matchup.Slot1Winner, matchup.IsChampionship, isToiletBowl, matchup.Placement)
-										@bracketTeamSlot(matchup.Slot2TeamName, matchup.Slot2Owner, matchup.Slot2Score, matchup.Slot2Winner, matchup.IsChampionship, isToiletBowl, matchup.Placement)
+										@bracketTeamSlot(matchup.Slot1TeamName, matchup.Slot1Owner, matchup.Slot1Score, matchup.Slot1Note, matchup.Slot1Winner, matchup.Slot2Winner, matchup.IsChampionship, isToiletBowl, matchup.Placement, matchup.IsTerminal)
+										@bracketTeamSlot(matchup.Slot2TeamName, matchup.Slot2Owner, matchup.Slot2Score, matchup.Slot2Note, matchup.Slot2Winner, matchup.Slot1Winner, matchup.IsChampionship, isToiletBowl, matchup.Placement, matchup.IsTerminal)
+									</div>
+									<div class="bracket-card-foot">
+										<span class="bracket-next-note">{ matchup.NextMatchupNote }</span>
+										if matchup.CanInspectLineups {
+											<button
+												type="button"
+												hx-get={ bracketMatchupLineupsURL(matchup) }
+												hx-target={ "#" + slotID }
+												hx-swap="innerHTML"
+												data-panel-toggle="true"
+												data-bracket-lineup="true"
+												aria-expanded="false"
+												aria-controls={ slotID }
+												aria-label={ "Inspect lineups for " + matchup.Slot1TeamName + " vs " + matchup.Slot2TeamName }
+												class="enamel-btn bracket-lineup-btn"
+											>
+												Lineups
+											</button>
+										}
 									</div>
 								</article>
 							}
@@ -449,37 +904,47 @@ templ bracketSection(title, subtitle string, rounds []matchupsview.BracketRound,
 			<span class="hscroll-fade-right" aria-hidden="true"></span>
 			<div class="hscroll-cue" aria-hidden="true">Scroll bracket sideways to view all rounds</div>
 		</div>
+		<div id={ slotID } data-lineup-slot="true" data-shared-lineup-slot="true" class="matchup-drawer-slot"></div>
 	</section>
 }
 
-templ bracketTeamSlot(teamName, owner, score string, isWinner, isChampionship, isToiletBowl bool, placement int32) {
+templ bracketTeamSlot(teamName, owner, score, slotNote string, isWinner, oppWinner, isChampionship, isToiletBowl bool, placement int32, isTerminal bool) {
 	<div class={
 		"bracket-slot",
 		templ.KV("is-championship-winner", !isToiletBowl && isWinner && isChampionship),
 		templ.KV("is-bracket-winner", !isToiletBowl && isWinner && !isChampionship),
 		templ.KV("is-toilet-advance", isToiletBowl && isWinner),
 	}>
-		<div class="min-w-0">
-			<div class="flex items-center gap-1.5 min-w-0">
-				<span class="truncate">{ teamName }</span>
-				if isToiletBowl && isWinner {
-					<span class="enamel-tag is-negative shrink-0">
-						if placement == 1 {
-							Last Place
-						} else {
-							Advances
-						}
-					</span>
-				}
-			</div>
-			if owner != "" {
-				<div class="truncate text-xs ink-muted">
-					@OwnerProfileLink(owner, "archive-link-muted")
-				</div>
+		<div class="bracket-slot-top">
+			<span class="bracket-team-name">{ teamName }</span>
+			if score != "" {
+				<span class="bracket-score">{ score }</span>
 			}
 		</div>
-		if score != "" {
-			<span class="bracket-score">{ score }</span>
-		}
+		<div class="bracket-slot-meta">
+			<span class="min-w-0 truncate text-xs ink-muted">
+				if owner != "" {
+					@OwnerProfileLink(owner, "archive-link-muted")
+				}
+			</span>
+			<span class="bracket-slot-badges">
+				if slotNote != "" {
+					<span class="bracket-slot-note">{ slotNote }</span>
+				}
+				if isToiletBowl && isWinner {
+					<span class="enamel-tag is-negative shrink-0">
+						{ toiletBowlBadgeLabel(placement, isTerminal) }
+					</span>
+				} else if isToiletBowl && oppWinner && !isWinner {
+					<span class="enamel-tag is-positive shrink-0">Safe</span>
+				} else if !isToiletBowl && isChampionship && isWinner {
+					<span class="enamel-tag is-gold shrink-0">Champion</span>
+				} else if !isToiletBowl && isChampionship && oppWinner && !isWinner {
+					<span class="enamel-tag shrink-0">Runner-Up</span>
+				} else if !isToiletBowl && isWinner {
+					<span class="enamel-tag is-positive shrink-0">Win</span>
+				}
+			</span>
+		</div>
 	</div>
 }
