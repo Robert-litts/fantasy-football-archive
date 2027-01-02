@@ -107,7 +107,8 @@ ci: templ/generate
 	@echo 'Building native binaries...'
 	@VERSION=$${VERSION:-$(shell git describe --tags --always --dirty 2>/dev/null || echo development)}; \
 		GOTOOLCHAIN=go1.27.5 go build -trimpath -ldflags="-s -w -X main.version=$$VERSION" -o=./bin/api ./cmd/api && \
-		GOTOOLCHAIN=go1.27.5 go build -trimpath -ldflags="-s -w" -o=./bin/sleeper-sync ./cmd/sleeper-sync
+		GOTOOLCHAIN=go1.27.5 go build -trimpath -ldflags="-s -w" -o=./bin/sleeper-sync ./cmd/sleeper-sync && \
+		GOTOOLCHAIN=go1.27.5 go build -trimpath -ldflags="-s -w" -o=./bin/sleeper-migrate ./cmd/sleeper-migrate
 
 ## test/live: run read-only Postgres integration smoke tests (uses LIVE_*_DATABASE_URL or .env)
 .PHONY: test/live
@@ -131,15 +132,21 @@ build/sleeper-sync:
 	@echo 'Building cmd/sleeper-sync...'
 	GOTOOLCHAIN=go1.27.5 go build -trimpath -ldflags="-s -w" -o=./bin/sleeper-sync ./cmd/sleeper-sync
 
+## build/sleeper-migrate: build the cmd/sleeper-migrate CLI binary
+.PHONY: build/sleeper-migrate
+build/sleeper-migrate:
+	@echo 'Building cmd/sleeper-migrate...'
+	GOTOOLCHAIN=go1.27.5 go build -trimpath -ldflags="-s -w" -o=./bin/sleeper-migrate ./cmd/sleeper-migrate
+
 ## run/sleeper-sync: run the cmd/sleeper-sync CLI (override MODE=inspect|report|sync|sync-history|backfill-basic|...)
 .PHONY: run/sleeper-sync
 run/sleeper-sync:
 	GOTOOLCHAIN=go1.27.5 go run ./cmd/sleeper-sync -mode $${MODE:-inspect}
 
-## migrate/sleeper/up: run goose migrations up for the Sleeper archive database
+## migrate/sleeper/up: run embedded goose-compatible migrations up for the Sleeper archive database
 .PHONY: migrate/sleeper/up
 migrate/sleeper/up:
-	goose -dir ./db/sleeper_migrations postgres "$${SLEEPER_SYNC_DATABASE_URL:-$$SLEEPER_DATABASE_URL}" up
+	GOTOOLCHAIN=go1.27.5 go run ./cmd/sleeper-migrate -dsn "$${SLEEPER_MIGRATE_DATABASE_URL:-$${SLEEPER_SYNC_DATABASE_URL:-$$SLEEPER_DATABASE_URL}}"
 
 ## migrate/sleeper/down: roll back one goose migration for the Sleeper archive database
 .PHONY: migrate/sleeper/down

@@ -91,7 +91,7 @@ func EnsureSyncRunsSchema(ctx context.Context, db *sql.DB) error {
 		return nil
 	}
 	if _, err := db.ExecContext(ctx, syncRunsSchemaDDL); err != nil {
-		return fmt.Errorf("ensure sleeper_sync_runs schema (apply db/sleeper_migrations/00004_sync_runs.sql as database owner): %w", err)
+		return fmt.Errorf("ensure sleeper_sync_runs schema (run sleeper-migrate with SLEEPER_MIGRATE_DATABASE_URL or apply db/sleeper_migrations/00004_sync_runs.sql as database owner): %w", err)
 	}
 	return nil
 }
@@ -108,7 +108,7 @@ func EnsureMatchupPlayerScoresSchema(ctx context.Context, db *sql.DB) error {
 		return nil
 	}
 	if _, err := db.ExecContext(ctx, matchupPlayerScoresSchemaDDL); err != nil {
-		return fmt.Errorf("ensure matchup player scores schema (apply db/sleeper_migrations/00005_matchup_player_scores.sql as table owner): %w", err)
+		return fmt.Errorf("ensure matchup player scores schema (run sleeper-migrate with SLEEPER_MIGRATE_DATABASE_URL or apply db/sleeper_migrations/00005_matchup_player_scores.sql as table owner): %w", err)
 	}
 	return nil
 }
