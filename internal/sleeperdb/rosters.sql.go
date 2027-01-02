@@ -11,7 +11,7 @@ import (
 )
 
 const listRosterEntriesByLeague = `-- name: ListRosterEntriesByLeague :many
-SELECT id, league_id, week, roster_id, player_id, roster_slot, is_starter FROM rosters
+SELECT id, league_id, week, roster_id, player_id, roster_slot, is_starter, points FROM rosters
 WHERE league_id = $1
 ORDER BY week ASC, roster_id ASC, player_id ASC
 `
@@ -33,6 +33,7 @@ func (q *Queries) ListRosterEntriesByLeague(ctx context.Context, leagueID int64)
 			&i.PlayerID,
 			&i.RosterSlot,
 			&i.IsStarter,
+			&i.Points,
 		); err != nil {
 			return nil, err
 		}
@@ -49,7 +50,7 @@ func (q *Queries) ListRosterEntriesByLeague(ctx context.Context, leagueID int64)
 
 const listRosterEntriesByLeagueAndWeek = `-- name: ListRosterEntriesByLeagueAndWeek :many
 SELECT
-    r.id, r.league_id, r.week, r.roster_id, r.player_id, r.roster_slot, r.is_starter,
+    r.id, r.league_id, r.week, r.roster_id, r.player_id, r.roster_slot, r.is_starter, r.points,
     p.sleeper_id,
     p.espn_id,
     p.name AS player_name,
@@ -76,6 +77,7 @@ type ListRosterEntriesByLeagueAndWeekRow struct {
 	PlayerID   int64          `json:"player_id"`
 	RosterSlot string         `json:"roster_slot"`
 	IsStarter  bool           `json:"is_starter"`
+	Points     sql.NullString `json:"points"`
 	SleeperID  string         `json:"sleeper_id"`
 	EspnID     sql.NullString `json:"espn_id"`
 	PlayerName string         `json:"player_name"`
@@ -101,6 +103,7 @@ func (q *Queries) ListRosterEntriesByLeagueAndWeek(ctx context.Context, arg List
 			&i.PlayerID,
 			&i.RosterSlot,
 			&i.IsStarter,
+			&i.Points,
 			&i.SleeperID,
 			&i.EspnID,
 			&i.PlayerName,
@@ -123,7 +126,7 @@ func (q *Queries) ListRosterEntriesByLeagueAndWeek(ctx context.Context, arg List
 
 const listRosterEntriesByLeagueWeekAndRoster = `-- name: ListRosterEntriesByLeagueWeekAndRoster :many
 SELECT
-    r.id, r.league_id, r.week, r.roster_id, r.player_id, r.roster_slot, r.is_starter,
+    r.id, r.league_id, r.week, r.roster_id, r.player_id, r.roster_slot, r.is_starter, r.points,
     p.sleeper_id,
     p.espn_id,
     p.name AS player_name,
@@ -153,6 +156,7 @@ type ListRosterEntriesByLeagueWeekAndRosterRow struct {
 	PlayerID   int64          `json:"player_id"`
 	RosterSlot string         `json:"roster_slot"`
 	IsStarter  bool           `json:"is_starter"`
+	Points     sql.NullString `json:"points"`
 	SleeperID  string         `json:"sleeper_id"`
 	EspnID     sql.NullString `json:"espn_id"`
 	PlayerName string         `json:"player_name"`
@@ -179,6 +183,7 @@ func (q *Queries) ListRosterEntriesByLeagueWeekAndRoster(ctx context.Context, ar
 			&i.PlayerID,
 			&i.RosterSlot,
 			&i.IsStarter,
+			&i.Points,
 			&i.SleeperID,
 			&i.EspnID,
 			&i.PlayerName,
@@ -207,23 +212,26 @@ INSERT INTO rosters (
     roster_id,
     player_id,
     roster_slot,
-    is_starter
+    is_starter,
+    points
 ) VALUES (
-    $1, $2, $3, $4, $5, $6
+    $1, $2, $3, $4, $5, $6, $7
 )
 ON CONFLICT (league_id, week, roster_id, player_id) DO UPDATE SET
     roster_slot = EXCLUDED.roster_slot,
-    is_starter = EXCLUDED.is_starter
-RETURNING id, league_id, week, roster_id, player_id, roster_slot, is_starter
+    is_starter = EXCLUDED.is_starter,
+    points = EXCLUDED.points
+RETURNING id, league_id, week, roster_id, player_id, roster_slot, is_starter, points
 `
 
 type UpsertRosterEntryParams struct {
-	LeagueID   int64  `json:"league_id"`
-	Week       int32  `json:"week"`
-	RosterID   int32  `json:"roster_id"`
-	PlayerID   int64  `json:"player_id"`
-	RosterSlot string `json:"roster_slot"`
-	IsStarter  bool   `json:"is_starter"`
+	LeagueID   int64          `json:"league_id"`
+	Week       int32          `json:"week"`
+	RosterID   int32          `json:"roster_id"`
+	PlayerID   int64          `json:"player_id"`
+	RosterSlot string         `json:"roster_slot"`
+	IsStarter  bool           `json:"is_starter"`
+	Points     sql.NullString `json:"points"`
 }
 
 func (q *Queries) UpsertRosterEntry(ctx context.Context, arg UpsertRosterEntryParams) (Roster, error) {
@@ -234,6 +242,7 @@ func (q *Queries) UpsertRosterEntry(ctx context.Context, arg UpsertRosterEntryPa
 		arg.PlayerID,
 		arg.RosterSlot,
 		arg.IsStarter,
+		arg.Points,
 	)
 	var i Roster
 	err := row.Scan(
@@ -244,6 +253,7 @@ func (q *Queries) UpsertRosterEntry(ctx context.Context, arg UpsertRosterEntryPa
 		&i.PlayerID,
 		&i.RosterSlot,
 		&i.IsStarter,
+		&i.Points,
 	)
 	return i, err
 }

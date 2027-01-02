@@ -57,6 +57,8 @@ type Matchup struct {
 	MatchupType      string          `json:"matchup_type"`
 	Starters         json.RawMessage `json:"starters"`
 	Players          json.RawMessage `json:"players"`
+	StartersPoints   json.RawMessage `json:"starters_points"`
+	PlayersPoints    json.RawMessage `json:"players_points"`
 }
 
 type Player struct {
@@ -92,13 +94,14 @@ type PlayoffBracketMatchup struct {
 }
 
 type Roster struct {
-	ID         int64  `json:"id"`
-	LeagueID   int64  `json:"league_id"`
-	Week       int32  `json:"week"`
-	RosterID   int32  `json:"roster_id"`
-	PlayerID   int64  `json:"player_id"`
-	RosterSlot string `json:"roster_slot"`
-	IsStarter  bool   `json:"is_starter"`
+	ID         int64          `json:"id"`
+	LeagueID   int64          `json:"league_id"`
+	Week       int32          `json:"week"`
+	RosterID   int32          `json:"roster_id"`
+	PlayerID   int64          `json:"player_id"`
+	RosterSlot string         `json:"roster_slot"`
+	IsStarter  bool           `json:"is_starter"`
+	Points     sql.NullString `json:"points"`
 }
 
 type SleeperSyncRun struct {

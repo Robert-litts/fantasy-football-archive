@@ -135,6 +135,20 @@ INSERT INTO matchups (league_id, week, matchup_id, roster_id, opponent_roster_id
     (3, 18, -9,  9,  NULL, 60.00, TRUE, 'WINNERS_BRACKET'),
     (3, 18, -10, 10, NULL, 58.00, TRUE, 'WINNERS_BRACKET');
 
+UPDATE matchups
+SET starters = '["11564","9224","7564","NO"]'::jsonb,
+    players = '["11564","9224","7564","NO","10859"]'::jsonb,
+    starters_points = '[42.54,36.40,68.20,11.00]'::jsonb,
+    players_points = '{"11564":42.54,"9224":36.40,"7564":68.20,"NO":11.00,"10859":14.80}'::jsonb
+WHERE league_id = 3 AND week = 17 AND matchup_id = 1 AND roster_id = 1;
+
+UPDATE matchups
+SET starters = '["7002","9224"]'::jsonb,
+    players = '["7002","9224"]'::jsonb,
+    starters_points = '[54.62,100.00]'::jsonb,
+    players_points = '{"7002":54.62,"9224":100.00}'::jsonb
+WHERE league_id = 3 AND week = 17 AND matchup_id = 1 AND roster_id = 2;
+
 INSERT INTO playoff_bracket_matchups (
     league_id, bracket_type, round_num, matchup_id, placement,
     slot1_roster_id, slot2_roster_id, winner_roster_id, loser_roster_id
@@ -158,25 +172,25 @@ INSERT INTO playoff_bracket_matchups (
     (3, 'LOSERS_BRACKET', 2, 3, 1,    7, 9,  7, 9),
     (3, 'LOSERS_BRACKET', 2, 4, 3,    8, 10, 8, 10);
 
-INSERT INTO rosters (league_id, week, roster_id, player_id, roster_slot, is_starter) VALUES
+INSERT INTO rosters (league_id, week, roster_id, player_id, roster_slot, is_starter, points) VALUES
     -- Week 0 season rosters
-    (2, 0, 1, 1, 'starter', TRUE),
-    (2, 0, 1, 2, 'starter', TRUE),
-    (2, 0, 1, 6, 'bench',   FALSE),
-    (3, 0, 1, 1, 'starter', TRUE),
-    (3, 0, 1, 2, 'starter', TRUE),
-    (3, 0, 1, 3, 'starter', TRUE),
-    (3, 0, 1, 5, 'starter', TRUE),
-    (3, 0, 1, 6, 'bench',   FALSE),
-    (3, 0, 2, 2, 'starter', TRUE),
+    (2, 0, 1, 1, 'starter', TRUE,  NULL),
+    (2, 0, 1, 2, 'starter', TRUE,  NULL),
+    (2, 0, 1, 6, 'bench',   FALSE, NULL),
+    (3, 0, 1, 1, 'starter', TRUE,  NULL),
+    (3, 0, 1, 2, 'starter', TRUE,  NULL),
+    (3, 0, 1, 3, 'starter', TRUE,  NULL),
+    (3, 0, 1, 5, 'starter', TRUE,  NULL),
+    (3, 0, 1, 6, 'bench',   FALSE, NULL),
+    (3, 0, 2, 2, 'starter', TRUE,  NULL),
     -- Week 17 starters and bench for championship matchup (R1 vs R2)
-    (3, 17, 1, 1, 'starter', TRUE),
-    (3, 17, 1, 2, 'starter', TRUE),
-    (3, 17, 1, 3, 'starter', TRUE),
-    (3, 17, 1, 5, 'starter', TRUE),
-    (3, 17, 1, 6, 'bench',   FALSE),
-    (3, 17, 2, 4, 'starter', TRUE),
-    (3, 17, 2, 2, 'starter', TRUE);
+    (3, 17, 1, 1, 'QB',    TRUE,  42.54),
+    (3, 17, 1, 2, 'RB',    TRUE,  36.40),
+    (3, 17, 1, 3, 'WR',    TRUE,  68.20),
+    (3, 17, 1, 5, 'DEF',   TRUE,  11.00),
+    (3, 17, 1, 6, 'bench', FALSE, 14.80),
+    (3, 17, 2, 4, 'TE',    TRUE,  54.62),
+    (3, 17, 2, 2, 'RB',    TRUE,  100.00);
 
 SELECT setval(pg_get_serial_sequence('leagues', 'id'), (SELECT COALESCE(MAX(id), 1) FROM leagues));
 SELECT setval(pg_get_serial_sequence('teams', 'id'), (SELECT COALESCE(MAX(id), 1) FROM teams));

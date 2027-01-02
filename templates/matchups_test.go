@@ -123,12 +123,96 @@ func TestWeekTableAndMatchupLineupsPanel(t *testing.T) {
 			t.Fatalf("in-progress lineup panel must not render Win badge: %s", liveHTML)
 		}
 
+		var liveOverlayOut bytes.Buffer
+		liveOverlayData := data
+		liveOverlayData.IsInProgress = true
+		liveOverlayData.IsLiveSnapshot = true
+		liveOverlayData.LiveUpdatedLabel = "3:14 PM EST"
+		if err := MatchupLineupsPanel(liveOverlayData).Render(context.Background(), &liveOverlayOut); err != nil {
+			t.Fatalf("render live overlay MatchupLineupsPanel: %v", err)
+		}
+		assertContains(t, liveOverlayOut.String(), "Live snapshot via Sleeper · updated 3:14 PM EST")
+		if strings.Contains(strings.ToLower(liveOverlayOut.String()), `style="`) {
+			t.Fatal("live overlay lineup panel must not emit inline styles")
+		}
+
+		var liveWeekOut bytes.Buffer
+		if err := WeekTableView(matchupsview.WeekViewData{
+			LeagueKey:        "sleeper:5001",
+			ActiveWeek:       15,
+			LiveUpdatedLabel: "3:14 PM EST",
+			Matchups:         []matchupsview.MatchupRow{{LeagueKey: "sleeper:5001", Week: 15, HomeTeamName: "A", HomePresent: true, AwayTeamName: "B", AwayPresent: true, IsInProgress: true, TypeLabel: "Regular Season"}},
+		}).Render(context.Background(), &liveWeekOut); err != nil {
+			t.Fatalf("render live WeekTableView: %v", err)
+		}
+		assertContains(t, liveWeekOut.String(), "Live scores via Sleeper · updated 3:14 PM EST")
+		if strings.Contains(strings.ToLower(liveWeekOut.String()), `style="`) {
+			t.Fatal("live WeekTableView must not emit inline styles")
+		}
+
 		var empty bytes.Buffer
 		if err := MatchupLineupsPanel(matchupsview.MatchupLineupsData{Week: 4, Message: "Not archived"}).Render(context.Background(), &empty); err != nil {
 			t.Fatalf("render MatchupLineupsPanel message: %v", err)
 		}
 		if !strings.Contains(empty.String(), "Not archived") {
 			t.Fatalf("expected message banner, got %s", empty.String())
+		}
+
+		var unscoredOut bytes.Buffer
+		if err := MatchupLineupsPanel(data).Render(context.Background(), &unscoredOut); err != nil {
+			t.Fatalf("render unscored MatchupLineupsPanel: %v", err)
+		}
+		assertContains(t, unscoredOut.String(), "Per-player scores are not archived for this week yet.")
+
+		var scoredOut bytes.Buffer
+		scoredData := matchupsview.MatchupLineupsData{
+			LeagueName:         "Main 2025",
+			Season:             2025,
+			Week:               17,
+			IsChampionship:     true,
+			HasAnyPlayerScores: true,
+			Home: matchupsview.TeamLineup{
+				TeamName:             "Alpha",
+				Owner:                "Alice",
+				Score:                "43.50",
+				Present:              true,
+				Winner:               true,
+				HasStarterPoints:     true,
+				StartersTotal:        "40.50",
+				HasBenchPoints:       true,
+				BenchTotal:           "12.00",
+				HasScoreAdjustment:   true,
+				ScoreAdjustmentLabel: "Commissioner adjustment",
+				ScoreAdjustment:      "+3.00",
+				Starters: []matchupsview.LineupPlayer{
+					{Name: "Josh Allen", Position: "QB", RosterSlot: "QB", IsStarter: true, HasPoints: true, Points: "42.00", PointsVal: 42.0},
+					{Name: "Flex Guy", Position: "WR", RosterSlot: "FLEX", IsStarter: true, HasPoints: true, Points: "0.00", PointsVal: 0.0},
+					{Name: "Bad DEF", Position: "D/ST", RosterSlot: "D/ST", IsStarter: true, HasPoints: true, Points: "-1.50", PointsVal: -1.5},
+					{Name: "Empty slot", IsStarter: true, IsEmptySlot: true},
+				},
+				Bench: []matchupsview.LineupPlayer{
+					{Name: "Backup WR", Position: "WR", RosterSlot: "BN", IsStarter: false, HasPoints: true, Points: "12.00", PointsVal: 12.0},
+					{Name: "Starter Tag Hidden", Position: "RB", RosterSlot: "STARTER", IsStarter: false},
+				},
+			},
+			Away: matchupsview.TeamLineup{
+				TeamName: "Beta",
+				Owner:    "Bob",
+				Score:    "30.00",
+				Present:  true,
+			},
+		}
+		if err := MatchupLineupsPanel(scoredData).Render(context.Background(), &scoredOut); err != nil {
+			t.Fatalf("render scored MatchupLineupsPanel: %v", err)
+		}
+		scoredHTML := scoredOut.String()
+		for _, want := range []string{"42.00", "0.00", "-1.50", "is-negative", "is-zero", "Starters Total", "40.50", "Bench Total", "12.00", "Commissioner adjustment", "+3.00", "FLEX", "Empty slot", "lineup-teams-grid has-two", "Score not recorded"} {
+			assertContains(t, scoredHTML, want)
+		}
+		for _, unwanted := range []string{`lineup-slot-chip">STARTER<`, `lineup-slot-chip">BN<`, `style="`} {
+			if strings.Contains(strings.ToLower(scoredHTML), strings.ToLower(unwanted)) {
+				t.Fatalf("scored lineup HTML must not emit %q: %s", unwanted, scoredHTML)
+			}
 		}
 	})
 

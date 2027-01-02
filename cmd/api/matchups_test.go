@@ -12,7 +12,9 @@ import (
 	"github.com/Robert-litts/fantasy-football-archive/internal/archive"
 	"github.com/Robert-litts/fantasy-football-archive/internal/db"
 	matchupsview "github.com/Robert-litts/fantasy-football-archive/internal/matchupsview"
+	"github.com/Robert-litts/fantasy-football-archive/internal/sleeper"
 	"github.com/Robert-litts/fantasy-football-archive/internal/sleeperdb"
+	"time"
 )
 
 func TestBuildMatchupsPageDataUsesProviderAwareSelectionKey(t *testing.T) {
@@ -916,6 +918,14 @@ func (s matchupsLineupsFullSleeperStub) ListLeagueReports(context.Context) ([]sl
 	return nil, nil
 }
 
+func (s matchupsLineupsFullSleeperStub) GetLeagueByID(context.Context, int64) (sleeperdb.League, error) {
+	return sleeperdb.League{}, nil
+}
+
+func (s matchupsLineupsFullSleeperStub) ListPlayersBySleeperIDs(context.Context, []string) ([]sleeperdb.Player, error) {
+	return nil, nil
+}
+
 func (s matchupsLineupsFullSleeperStub) ListTeamsByLeague(context.Context, int64) ([]sleeperdb.Team, error) {
 	return s.teams, nil
 }
@@ -1381,6 +1391,304 @@ func TestMatchupsCritiqueFixes(t *testing.T) {
 		}, tiedIdx)
 		if isTB || !isTied {
 			t.Fatalf("detectToiletBowl tie = (%v, %v); want (false, true)", isTB, isTied)
+		}
+	})
+}
+
+func TestBuildMatchupLineupsDataPlayerScoresTotalsAdjustmentsAndFallbacks(t *testing.T) {
+	archiveStub := matchupsArchiveStub{leagueList: archive.LeagueList{
+		Leagues:          []archive.LeagueSummary{{Provider: archive.ProviderSleeper, ID: 2001, Season: 2025, Name: "Main 2025"}},
+		SleeperAvailable: true,
+	}}
+	teamsStub := matchupsSleeperTeamsStub{rows: map[int64][]sleeperdb.Team{
+		2001: {
+			{RosterID: 1, TeamName: "Home Squad", DisplayName: sqlNullString("Alice")},
+			{RosterID: 2, TeamName: "Away Squad", DisplayName: sqlNullString("Bob")},
+		},
+	}}
+
+	t.Run("scores from rosters.points, starter ordering, bench DESC, empty slot, and commissioner adjustment", func(t *testing.T) {
+		data, err := buildMatchupLineupsData(
+			context.Background(),
+			archiveStub,
+			matchupsSleeperStub{rows: map[int64][]sleeperdb.Matchup{
+				2001: {
+					{
+						Week: 17, MatchupID: 1, RosterID: 1, OpponentRosterID: sqlNullInt32(2),
+						Points: "23.00", CustomPoints: sqlNullString("26.00"),
+						Starters:       []byte(`["p-flex","0","p-qb","p-def"]`),
+						StartersPoints: []byte(`[0.1,0,24.4,-1.5]`),
+					},
+					{
+						Week: 17, MatchupID: 1, RosterID: 2, OpponentRosterID: sqlNullInt32(1),
+						Points: "17.50", CustomPoints: sqlNullString("15.00"),
+						Starters:       []byte(`["p-rb"]`),
+						StartersPoints: []byte(`[17.5]`),
+					},
+				},
+			}},
+			teamsStub,
+			matchupsSleeperBracketsStub{},
+			&matchupsSleeperRostersStub{rows: []sleeperdb.ListRosterEntriesByLeagueAndWeekRow{
+				{LeagueID: 2001, Week: 17, RosterID: 1, SleeperID: "p-qb", PlayerName: "QB One", Position: sqlNullString("QB"), RosterSlot: "QB", IsStarter: true, Points: sqlNullString("24.40")},
+				{LeagueID: 2001, Week: 17, RosterID: 1, SleeperID: "p-flex", PlayerName: "Flex WR", Position: sqlNullString("WR"), RosterSlot: "FLEX", IsStarter: true, Points: sqlNullString("0.10")},
+				{LeagueID: 2001, Week: 17, RosterID: 1, SleeperID: "p-def", PlayerName: "Bad DEF", Position: sqlNullString("DEF"), RosterSlot: "SUPER_FLEX", IsStarter: true, Points: sqlNullString("-1.50")},
+				{LeagueID: 2001, Week: 17, RosterID: 1, SleeperID: "p-b1", PlayerName: "Low Bench", Position: sqlNullString("WR"), RosterSlot: "bench", IsStarter: false, Points: sqlNullString("0.00")},
+				{LeagueID: 2001, Week: 17, RosterID: 1, SleeperID: "p-b2", PlayerName: "High Bench", Position: sqlNullString("RB"), RosterSlot: "bench", IsStarter: false, Points: sqlNullString("14.20")},
+				{LeagueID: 2001, Week: 17, RosterID: 1, SleeperID: "p-b3", PlayerName: "Unscored Bench", Position: sqlNullString("TE"), RosterSlot: "IR", IsStarter: false},
+				{LeagueID: 2001, Week: 17, RosterID: 2, SleeperID: "p-rb", PlayerName: "Away RB", Position: sqlNullString("RB"), RosterSlot: "RB", IsStarter: true, Points: sqlNullString("17.50")},
+			}},
+			"sleeper:2001", 17, 1, 2,
+		)
+		if err != nil {
+			t.Fatalf("buildMatchupLineupsData: %v", err)
+		}
+		if !data.HasAnyPlayerScores {
+			t.Fatal("expected HasAnyPlayerScores=true")
+		}
+		// Starter order follows matchups.starters: p-flex (0), empty slot (1), p-qb (2), p-def (3).
+		if len(data.Home.Starters) != 4 ||
+			data.Home.Starters[0].Name != "Flex WR" ||
+			!data.Home.Starters[1].IsEmptySlot || data.Home.Starters[1].Name != "Empty slot" || data.Home.Starters[1].Points != "0.00" ||
+			data.Home.Starters[2].Name != "QB One" ||
+			data.Home.Starters[3].Name != "Bad DEF" || data.Home.Starters[3].RosterSlot != "S-FLEX" || data.Home.Starters[3].Points != "-1.50" {
+			t.Fatalf("unexpected Home.Starters: %+v", data.Home.Starters)
+		}
+		// Bench order: scored DESC (14.20 then 0.00), unscored last.
+		if len(data.Home.Bench) != 3 ||
+			data.Home.Bench[0].Name != "High Bench" || data.Home.Bench[0].Points != "14.20" ||
+			data.Home.Bench[1].Name != "Low Bench" || data.Home.Bench[1].Points != "0.00" ||
+			data.Home.Bench[2].Name != "Unscored Bench" || data.Home.Bench[2].HasPoints {
+			t.Fatalf("unexpected Home.Bench: %+v", data.Home.Bench)
+		}
+		if !data.Home.HasStarterPoints || data.Home.StartersTotal != "23.00" ||
+			!data.Home.HasBenchPoints || data.Home.BenchTotal != "14.20" ||
+			!data.Home.HasScoreAdjustment || data.Home.ScoreAdjustmentLabel != "Commissioner adjustment" || data.Home.ScoreAdjustment != "+3.00" {
+			t.Fatalf("unexpected Home totals/adjustment: %+v", data.Home)
+		}
+		if !data.Away.HasScoreAdjustment || data.Away.ScoreAdjustmentLabel != "Commissioner adjustment" || data.Away.ScoreAdjustment != "-2.50" {
+			t.Fatalf("unexpected Away adjustment: %+v", data.Away)
+		}
+	})
+
+	t.Run("fallback to matchup JSON points when rosters.points is NULL and scoring adjustment on exact drift", func(t *testing.T) {
+		data, err := buildMatchupLineupsData(
+			context.Background(),
+			archiveStub,
+			matchupsSleeperStub{rows: map[int64][]sleeperdb.Matchup{
+				2001: {
+					{
+						Week: 3, MatchupID: 1, RosterID: 1, Points: "12.50",
+						Starters:       []byte(`["p1","p2"]`),
+						StartersPoints: []byte(`[10.1,0.2]`),
+						PlayersPoints:  mapFallbackJSON(),
+					},
+				},
+			}},
+			nil, nil,
+			&matchupsSleeperRostersStub{rows: []sleeperdb.ListRosterEntriesByLeagueAndWeekRow{
+				{LeagueID: 2001, Week: 3, RosterID: 1, SleeperID: "p1", PlayerName: "P1", Position: sqlNullString("QB"), RosterSlot: "QB", IsStarter: true},
+				{LeagueID: 2001, Week: 3, RosterID: 1, SleeperID: "p2", PlayerName: "P2", Position: sqlNullString("RB"), RosterSlot: "RB", IsStarter: true},
+				{LeagueID: 2001, Week: 3, RosterID: 1, SleeperID: "p3", PlayerName: "P3", Position: sqlNullString("WR"), RosterSlot: "bench", IsStarter: false},
+			}},
+			"sleeper:2001", 3, 1, 0,
+		)
+		if err != nil {
+			t.Fatalf("buildMatchupLineupsData: %v", err)
+		}
+		if !data.HasAnyPlayerScores || data.Home.StartersTotal != "10.30" || data.Home.BenchTotal != "6.40" {
+			t.Fatalf("unexpected fallback totals: %+v", data.Home)
+		}
+		if data.Home.Starters[0].Points != "10.10" || data.Home.Starters[1].Points != "0.20" || data.Home.Bench[0].Points != "6.40" {
+			t.Fatalf("unexpected fallback player points: starters=%+v bench=%+v", data.Home.Starters, data.Home.Bench)
+		}
+	})
+
+	t.Run("pre-backfill unscored week sets HasAnyPlayerScores=false without fabricating 0.00", func(t *testing.T) {
+		data, err := buildMatchupLineupsData(
+			context.Background(),
+			archiveStub,
+			matchupsSleeperStub{rows: map[int64][]sleeperdb.Matchup{
+				2001: {{Week: 1, MatchupID: 1, RosterID: 1, Points: "100.00"}},
+			}},
+			teamsStub, nil,
+			&matchupsSleeperRostersStub{rows: []sleeperdb.ListRosterEntriesByLeagueAndWeekRow{
+				{LeagueID: 2001, Week: 1, RosterID: 1, SleeperID: "p1", PlayerName: "Unscored", Position: sqlNullString("QB"), RosterSlot: "starter", IsStarter: true},
+			}},
+			"sleeper:2001", 1, 1, 0,
+		)
+		if err != nil {
+			t.Fatalf("buildMatchupLineupsData: %v", err)
+		}
+		if data.HasAnyPlayerScores || data.Home.HasStarterPoints || data.Home.HasBenchPoints || data.Home.Starters[0].HasPoints {
+			t.Fatalf("expected unscored week flags false, got %+v", data)
+		}
+	})
+}
+
+func mapFallbackJSON() []byte {
+	return []byte(`{"p1":10.1,"p2":0.2,"p3":6.4}`)
+}
+
+type liveMatchupsLookupStub struct {
+	calls int
+	snap  LiveMatchupsSnapshot
+	err   error
+}
+
+func (s *liveMatchupsLookupStub) GetWeekMatchups(context.Context, string, int32) (LiveMatchupsSnapshot, error) {
+	s.calls++
+	return s.snap, s.err
+}
+
+type sleeperPlayersStub struct {
+	players []sleeperdb.Player
+}
+
+func (s sleeperPlayersStub) ListPlayersBySleeperIDs(context.Context, []string) ([]sleeperdb.Player, error) {
+	return s.players, nil
+}
+
+type sleeperLeagueGetterStub struct {
+	league sleeperdb.League
+}
+
+func (s sleeperLeagueGetterStub) GetLeagueByID(context.Context, int64) (sleeperdb.League, error) {
+	return s.league, nil
+}
+
+func floatPtr(v float64) *float64 { return &v }
+
+func TestLiveOverlayAndFutureWeekGuards(t *testing.T) {
+	inProgressLeague := archive.LeagueSummary{
+		Provider:          archive.ProviderSleeper,
+		ID:                5001,
+		ExternalID:        "live-2026",
+		Season:            2026,
+		Name:              "Main 2026",
+		Status:            "in_season",
+		InProgress:        true,
+		LastCompletedWeek: 14,
+		CurrentWeek:       15,
+		TotalWeeks:        17,
+	}
+	archiveStub := matchupsArchiveStub{leagueList: archive.LeagueList{
+		Leagues:          []archive.LeagueSummary{inProgressLeague},
+		SleeperAvailable: true,
+	}}
+	teamsStub := matchupsSleeperTeamsStub{rows: map[int64][]sleeperdb.Team{
+		5001: {{RosterID: 1, TeamName: "Alpha"}, {RosterID: 2, TeamName: "Beta"}},
+	}}
+	dbMatchups := matchupsSleeperStub{rows: map[int64][]sleeperdb.Matchup{
+		5001: {
+			{Week: 14, MatchupID: 1, RosterID: 1, OpponentRosterID: sqlNullInt32(2), Points: "110.00"},
+			{Week: 14, MatchupID: 1, RosterID: 2, OpponentRosterID: sqlNullInt32(1), Points: "99.00"},
+			{Week: 15, MatchupID: 1, RosterID: 1, OpponentRosterID: sqlNullInt32(2), Points: "10.00"},
+			{Week: 15, MatchupID: 1, RosterID: 2, OpponentRosterID: sqlNullInt32(1), Points: "8.00"},
+			// Future scheduled week shell must be filtered out.
+			{Week: 16, MatchupID: 1, RosterID: 1, OpponentRosterID: sqlNullInt32(2), Points: "0.00"},
+			{Week: 16, MatchupID: 1, RosterID: 2, OpponentRosterID: sqlNullInt32(1), Points: "0.00"},
+		},
+	}}
+	live := &liveMatchupsLookupStub{
+		snap: LiveMatchupsSnapshot{
+			FetchedAt: time.Date(2027, 1, 3, 20, 14, 0, 0, time.UTC), // 3:14 PM EST
+			Matchups: []sleeper.Matchup{
+				{
+					RosterID: 1, MatchupID: sleeper.FlexibleInt{Value: 1, Valid: true}, Points: 45.25,
+					Starters:       []string{"p1", "99999", "0"},
+					StartersPoints: []*float64{floatPtr(24.5), floatPtr(20.75), nil},
+					Players:        []string{"p1", "99999", "p2"},
+					PlayersPoints:  map[string]*float64{"p1": floatPtr(24.5), "99999": floatPtr(20.75), "p2": floatPtr(9.0)},
+				},
+				{
+					RosterID: 2, MatchupID: sleeper.FlexibleInt{Value: 1, Valid: true}, Points: 31.0,
+					Starters:       []string{"p2"},
+					StartersPoints: []*float64{floatPtr(31.0)},
+					Players:        []string{"p2"},
+					PlayersPoints:  map[string]*float64{"p2": floatPtr(31.0)},
+				},
+			},
+		},
+	}
+
+	t.Run("matchups page overlays current week and filters future week 16", func(t *testing.T) {
+		live.calls = 0
+		page, err := buildMatchupsPageDataWithLive(context.Background(), archiveStub, nil, dbMatchups, teamsStub, matchupsSleeperBracketsStub{}, nil, live, "sleeper:5001", 0, false)
+		if err != nil {
+			t.Fatalf("buildMatchupsPageDataWithLive: %v", err)
+		}
+		if live.calls != 1 || page.ActiveWeek != 15 || !strings.Contains(page.LiveUpdatedLabel, "3:14 PM EST") {
+			t.Fatalf("unexpected live page metadata: calls=%d activeWeek=%d label=%q", live.calls, page.ActiveWeek, page.LiveUpdatedLabel)
+		}
+		if len(page.SelectedWeekRows) != 1 || page.SelectedWeekRows[0].HomeScore != "45.25" || page.SelectedWeekRows[0].AwayScore != "31.00" {
+			t.Fatalf("expected live scores on week 15, got %+v", page.SelectedWeekRows)
+		}
+		// Week 16 must be marked upcoming with zero box score rows.
+		for _, m := range page.Matchups {
+			if m.Week == 16 {
+				t.Fatalf("future week 16 matchup should be filtered out: %+v", m)
+			}
+		}
+	})
+
+	t.Run("past week 14 skips live lookup completely", func(t *testing.T) {
+		live.calls = 0
+		page, err := buildMatchupsPageDataWithLive(context.Background(), archiveStub, nil, dbMatchups, teamsStub, matchupsSleeperBracketsStub{}, nil, live, "sleeper:5001", 14, false)
+		if err != nil {
+			t.Fatalf("buildMatchupsPageDataWithLive: %v", err)
+		}
+		if live.calls != 0 || page.LiveUpdatedLabel != "" {
+			t.Fatalf("past week 14 must not invoke live lookup: calls=%d label=%q", live.calls, page.LiveUpdatedLabel)
+		}
+	})
+
+	t.Run("lineup overlay resolves players, fallback IDs, slots, empty slot, and falls back to DB on error", func(t *testing.T) {
+		players := sleeperPlayersStub{players: []sleeperdb.Player{
+			{SleeperID: "p1", FirstName: sqlNullString("Drake"), LastName: sqlNullString("Maye"), Position: sqlNullString("QB"), EspnID: sqlNullString("4040715")},
+			{SleeperID: "p2", FirstName: sqlNullString("Chase"), LastName: sqlNullString("Brown"), Position: sqlNullString("RB")},
+		}}
+		leagueGetter := sleeperLeagueGetterStub{league: sleeperdb.League{
+			RosterPositions: []byte(`["QB","FLEX","DEF","BN"]`),
+		}}
+		data, err := buildMatchupLineupsDataWithLive(
+			context.Background(), archiveStub, dbMatchups, teamsStub, matchupsSleeperBracketsStub{}, &matchupsSleeperRostersStub{},
+			players, leagueGetter, live, "sleeper:5001", 15, 1, 2,
+		)
+		if err != nil {
+			t.Fatalf("buildMatchupLineupsDataWithLive: %v", err)
+		}
+		if !data.IsLiveSnapshot || !data.IsInProgress || data.Home.Score != "45.25" || data.Home.StartersTotal != "45.25" || data.Home.BenchTotal != "9.00" {
+			t.Fatalf("unexpected live lineup: %+v", data)
+		}
+		if len(data.Home.Starters) != 3 || data.Home.Starters[0].Name != "Drake Maye" || data.Home.Starters[1].Name != "Player #99999" || data.Home.Starters[1].RosterSlot != "FLEX" || !data.Home.Starters[2].IsEmptySlot {
+			t.Fatalf("unexpected live starters: %+v", data.Home.Starters)
+		}
+		if data.Home.Winner || data.Away.Winner || data.IsChampionship {
+			t.Fatalf("live lineup must suppress winner/champion flags: %+v", data)
+		}
+
+		// Future week 16 returns clean message with zero live calls.
+		live.calls = 0
+		future, err := buildMatchupLineupsDataWithLive(
+			context.Background(), archiveStub, dbMatchups, teamsStub, matchupsSleeperBracketsStub{}, &matchupsSleeperRostersStub{},
+			players, leagueGetter, live, "sleeper:5001", 16, 1, 2,
+		)
+		if err != nil || live.calls != 0 || !strings.Contains(future.Message, "hasn't been played yet") {
+			t.Fatalf("future week lineup = (%+v, err=%v, calls=%d)", future, err, live.calls)
+		}
+
+		// Live lookup error falls back seamlessly to Postgres rows.
+		failing := &liveMatchupsLookupStub{err: errors.New("sleeper down")}
+		dbFallback, err := buildMatchupLineupsDataWithLive(
+			context.Background(), archiveStub, dbMatchups, teamsStub, matchupsSleeperBracketsStub{},
+			&matchupsSleeperRostersStub{rows: []sleeperdb.ListRosterEntriesByLeagueAndWeekRow{
+				{LeagueID: 5001, Week: 15, RosterID: 1, SleeperID: "p1", PlayerName: "DB Starter", Position: sqlNullString("QB"), RosterSlot: "QB", IsStarter: true, Points: sqlNullString("10.00")},
+			}},
+			players, leagueGetter, failing, "sleeper:5001", 15, 1, 2,
+		)
+		if err != nil || dbFallback.IsLiveSnapshot || dbFallback.Home.Score != "10.00" || dbFallback.Home.Starters[0].Name != "DB Starter" {
+			t.Fatalf("expected DB fallback on live error, got %+v (err=%v)", dbFallback, err)
 		}
 	})
 }

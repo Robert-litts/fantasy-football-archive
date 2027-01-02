@@ -164,7 +164,7 @@ func TestClientEndpoints(t *testing.T) {
 		case "/draft/d1/picks":
 			_, _ = w.Write([]byte(`[{"player_id":"p1","roster_id":1,"picked_by":"u1","round":1,"draft_slot":1,"pick_no":1,"is_keeper":true}]`))
 		case "/league/l1/matchups/1":
-			_, _ = w.Write([]byte(`[{"roster_id":1,"matchup_id":1,"points":101.25,"starters":["p1"],"players":["p1"]}]`))
+			_, _ = w.Write([]byte(`[{"roster_id":1,"matchup_id":1,"points":101.25,"starters":["p1"],"starters_points":[24.5],"players":["p1","p2","p3","p4"],"players_points":{"p1":24.5,"p2":0.0,"p3":-1.5,"p4":null}}]`))
 		case "/league/l1/winners_bracket":
 			_, _ = w.Write([]byte(`[{"r":1,"m":1,"t1":1,"t2":{"w":2},"w":1,"l":2,"p":1}]`))
 		case "/league/l1/losers_bracket":
@@ -209,6 +209,16 @@ func TestClientEndpoints(t *testing.T) {
 	matchups, err := client.GetLeagueMatchups(ctx, "l1", 1)
 	if err != nil || len(matchups) != 1 || matchups[0].MatchupID.Value != 1 {
 		t.Fatalf("GetLeagueMatchups = (%+v, %v)", matchups, err)
+	}
+	if len(matchups[0].StartersPoints) != 1 || matchups[0].StartersPoints[0] == nil || *matchups[0].StartersPoints[0] != 24.5 {
+		t.Fatalf("StartersPoints = %+v, want [24.5]", matchups[0].StartersPoints)
+	}
+	pp := matchups[0].PlayersPoints
+	if len(pp) != 4 || pp["p1"] == nil || *pp["p1"] != 24.5 || pp["p2"] == nil || *pp["p2"] != 0.0 || pp["p3"] == nil || *pp["p3"] != -1.5 {
+		t.Fatalf("PlayersPoints = %+v, want p1=24.5 p2=0.0 p3=-1.5 p4=nil", pp)
+	}
+	if val, ok := pp["p4"]; !ok || val != nil {
+		t.Fatalf("PlayersPoints[p4] = (%v, ok=%t), want (nil, true)", val, ok)
 	}
 	winners, err := client.GetLeagueWinnersBracket(ctx, "l1")
 	if err != nil || len(winners) != 1 || winners[0].Team2.Source.WinnerOf == nil || *winners[0].Team2.Source.WinnerOf != 2 {

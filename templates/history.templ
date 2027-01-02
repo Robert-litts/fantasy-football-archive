@@ -1,10 +1,32 @@
 package templates
 
 import (
+	"net/url"
 	"strconv"
 
 	"github.com/Robert-litts/fantasy-football-archive/internal/archive"
 )
+
+func canInspectHomeChampionshipLineups(season archive.SeasonResult) bool {
+	return !season.InProgress &&
+		season.Provider == archive.ProviderSleeper &&
+		season.LeagueID > 0 &&
+		season.HasChampionshipScore &&
+		season.FinalWeek > 0 &&
+		season.ChampionTeamID > 0 &&
+		season.RunnerUpTeamID > 0
+}
+
+func homeChampionshipLineupTargetID(season archive.SeasonResult) string {
+	return "home-lineup-sleeper-" + strconv.FormatInt(season.LeagueID, 10) + "-" + strconv.Itoa(int(season.FinalWeek))
+}
+
+func homeChampionshipLineupsURL(season archive.SeasonResult) string {
+	return "/app/fragments/matchups-lineups?id=" + url.QueryEscape(archiveLeagueKey(season.Provider, season.LeagueID)) +
+		"&week=" + strconv.Itoa(int(season.FinalWeek)) +
+		"&home=" + strconv.FormatInt(season.ChampionTeamID, 10) +
+		"&away=" + strconv.FormatInt(season.RunnerUpTeamID, 10)
+}
 
 templ SeasonResults(page archive.SeasonResultList) {
 	{{ leaders := buildTrophyLeaders(page.Seasons) }}
@@ -250,51 +272,72 @@ templ SeasonResults(page archive.SeasonResultList) {
 					}
 					}
 					if season.LeagueID > 0 && season.Provider != "" {
-						<nav class="scoped-bar" aria-label={ yrStr + " season pages" }>
-							<span class="scoped-label">{ yrStr }:</span>
-							<div class="scoped-links">
-								<a
-									href={ templ.SafeURL(leagueTeamsURL(leagueKey)) }
-									hx-get={ leagueTeamsURL(leagueKey) }
-									hx-target="#app-main"
-									hx-swap="innerHTML"
-									hx-push-url="true"
-									class="scoped-link"
-								>Teams</a>
-								<span class="scoped-sep" aria-hidden="true">·</span>
-								<a
-									href={ templ.SafeURL(leagueMatchupsURL(leagueKey)) }
-									hx-get={ leagueMatchupsURL(leagueKey) }
-									hx-target="#app-main"
-									hx-swap="innerHTML"
-									hx-push-url="true"
-									class="scoped-link"
-								>Matchups</a>
-								<span class="scoped-sep" aria-hidden="true">·</span>
-								<a
-									href={ templ.SafeURL(leagueDraftsURL(leagueKey)) }
-									hx-get={ leagueDraftsURL(leagueKey) }
-									hx-target="#app-main"
-									hx-swap="innerHTML"
-									hx-push-url="true"
-									class="scoped-link"
-								>Draft</a>
-								if season.Provider == archive.ProviderSleeper {
-									<span class="scoped-sep" aria-hidden="true">·</span>
+						{{ canLineups := canInspectHomeChampionshipLineups(season) }}
+						<div class="final-bar">
+							<nav class="scoped-bar" aria-label={ yrStr + " season pages" }>
+								<span class="scoped-label">{ yrStr }:</span>
+								<div class="scoped-links">
 									<a
-										href={ templ.SafeURL(leagueBracketURL(leagueKey)) }
-										hx-get={ leagueBracketURL(leagueKey) }
+										href={ templ.SafeURL(leagueTeamsURL(leagueKey)) }
+										hx-get={ leagueTeamsURL(leagueKey) }
 										hx-target="#app-main"
 										hx-swap="innerHTML"
 										hx-push-url="true"
 										class="scoped-link"
-									>Bracket</a>
+									>Teams</a>
+									<span class="scoped-sep" aria-hidden="true">·</span>
+									<a
+										href={ templ.SafeURL(leagueMatchupsURL(leagueKey)) }
+										hx-get={ leagueMatchupsURL(leagueKey) }
+										hx-target="#app-main"
+										hx-swap="innerHTML"
+										hx-push-url="true"
+										class="scoped-link"
+									>Matchups</a>
+									<span class="scoped-sep" aria-hidden="true">·</span>
+									<a
+										href={ templ.SafeURL(leagueDraftsURL(leagueKey)) }
+										hx-get={ leagueDraftsURL(leagueKey) }
+										hx-target="#app-main"
+										hx-swap="innerHTML"
+										hx-push-url="true"
+										class="scoped-link"
+									>Draft</a>
+									if season.Provider == archive.ProviderSleeper {
+										<span class="scoped-sep" aria-hidden="true">·</span>
+										<a
+											href={ templ.SafeURL(leagueBracketURL(leagueKey)) }
+											hx-get={ leagueBracketURL(leagueKey) }
+											hx-target="#app-main"
+											hx-swap="innerHTML"
+											hx-push-url="true"
+											class="scoped-link"
+										>Bracket</a>
+									}
+								</div>
+								if season.Provider != archive.ProviderSleeper {
+									<span class="scoped-note">No bracket archived from ESPN</span>
 								}
-							</div>
-							if season.Provider != archive.ProviderSleeper {
-								<span class="scoped-note">No bracket archived from ESPN</span>
+							</nav>
+							if canLineups {
+								<button
+									type="button"
+									hx-get={ homeChampionshipLineupsURL(season) }
+									hx-target={ "#" + homeChampionshipLineupTargetID(season) }
+									hx-swap="innerHTML"
+									data-panel-toggle="true"
+									aria-expanded="false"
+									aria-controls={ homeChampionshipLineupTargetID(season) }
+									aria-label={ "Inspect " + yrStr + " Championship lineups" }
+									class="enamel-btn shrink-0"
+								>
+									Lineups
+								</button>
 							}
-						</nav>
+						</div>
+						if canLineups {
+							<div id={ homeChampionshipLineupTargetID(season) } data-lineup-slot="true" class="matchup-drawer-slot"></div>
+						}
 					}
 				</article>
 			}

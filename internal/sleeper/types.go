@@ -228,12 +228,14 @@ type BracketMatchup struct {
 }
 
 type Matchup struct {
-	Starters     []string    `json:"starters"`
-	RosterID     int         `json:"roster_id"`
-	Players      []string    `json:"players"`
-	MatchupID    FlexibleInt `json:"matchup_id"`
-	Points       float64     `json:"points"`
-	CustomPoints *float64    `json:"custom_points"`
+	Starters       []string            `json:"starters"`
+	StartersPoints []*float64          `json:"starters_points"`
+	RosterID       int                 `json:"roster_id"`
+	Players        []string            `json:"players"`
+	PlayersPoints  map[string]*float64 `json:"players_points"`
+	MatchupID      FlexibleInt         `json:"matchup_id"`
+	Points         float64             `json:"points"`
+	CustomPoints   *float64            `json:"custom_points"`
 }
 
 type Player struct {
